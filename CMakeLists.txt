@@ -5,9 +5,25 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(harbour src/main.cpp src/images.cpp)
 target_include_directories(harbour PRIVATE third_party)
 if(EMSCRIPTEN)
-  target_include_directories(harbour PRIVATE ${CMAKE_BINARY_DIR}/include)
+  # Only import GLM's headers into Emscripten. Adding the entire host
+  # /usr/include directory would mix native and WebAssembly libc headers.
+  find_path(HOST_GLM glm/glm.hpp PATHS /usr/include /usr/local/include /opt/homebrew/include NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/include")
+  if(NOT EXISTS "${CMAKE_BINARY_DIR}/include/glm")
+    file(CREATE_LINK "${HOST_GLM}/glm" "${CMAKE_BINARY_DIR}/include/glm" SYMBOLIC COPY_ON_ERROR)
+  endif()
+  target_include_directories(harbour PRIVATE "${CMAKE_BINARY_DIR}/include")
+  file(GLOB_RECURSE HARBOUR_DATA CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/data/*")
+  set_property(TARGET harbour APPEND PROPERTY LINK_DEPENDS "${HARBOUR_DATA};${CMAKE_SOURCE_DIR}/web/shell.html")
   target_compile_options(harbour PRIVATE -fexceptions)
-  target_link_options(harbour PRIVATE -fexceptions -sUSE_GLFW=3 -sUSE_WEBGL2=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 --preload-file ${CMAKE_SOURCE_DIR}/data@data --shell-file ${CMAKE_SOURCE_DIR}/web/shell.html)
+  target_link_options(harbour PRIVATE -fexceptions -sUSE_GLFW=3 -sUSE_WEBGL2=1
+    -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1
+    -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -sEXPORTED_RUNTIME_METHODS=callMain
+    -sEXIT_RUNTIME=0 -sENVIRONMENT=web -sMINIFY_HTML=0
+    --preload-file "${CMAKE_SOURCE_DIR}/data@data"
+    --shell-file "${CMAKE_SOURCE_DIR}/web/shell.html")
+  configure_file(web/cover.jpg cover.jpg COPYONLY)
+  configure_file(assets/icon.svg icon.svg COPYONLY)
   set_target_properties(harbour PROPERTIES SUFFIX ".html")
 else()
   find_package(glfw3 REQUIRED)

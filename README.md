@@ -17,6 +17,18 @@ You need a desktop session, an OpenGL 3.3 driver, CMake 3.18+, a C++17 compiler,
 
 All runtime assets are under `data/`. There is no map service, API key, Python environment, or external game engine required to play. The game expects the project root as its working directory. The launcher handles that automatically.
 
+## Offline browser build
+
+With Emscripten, GLM, CMake, Ninja and Python 3 installed, run the following command from the project root.
+
+```sh
+./tools/build-web.sh
+```
+
+Open `dist/Harbour.html` in a desktop browser with WebGL 2 and hardware acceleration. It contains the same C++ game and compact world database. It works directly from disk. Allow enough memory to unpack the data. Use the seed and quality controls on the launch screen, then click to capture the mouse. The browser may reserve Esc for releasing the pointer. Click the scene to resume looking around. The browser uses a standard colour buffer and queues stereo audio with Web Audio.
+
+Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4` and `?mute`. A separate multi-file Emscripten build is under `build-web/`. The standalone HTML uses the output of that build and includes its JavaScript, game data and WebAssembly module.
+
 ## Explore
 
 | Controls | Action |

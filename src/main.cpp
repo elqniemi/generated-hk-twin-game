@@ -366,6 +366,7 @@ struct Harbour: Explore {
   glfwSwapBuffers(win);frame++;ignoreM=false;
  }
 };
+#include "browser.hpp"
 Harbour* app(GLFWwindow*w){return static_cast<Harbour*>(glfwGetWindowUserPointer(w));}
 int run(int argc,char**argv){
  auto g=std::make_unique<Harbour>();
@@ -401,7 +402,7 @@ int run(int argc,char**argv){
  });
  g->start();
 #ifdef __EMSCRIPTEN__
- emscripten_set_main_loop_arg([](void*p){glfwPollEvents();static_cast<Harbour*>(p)->render();},g.release(),0,1);
+ emscripten_set_main_loop_arg(webFrame,g.release(),0,1);
 #else
  while(!glfwWindowShouldClose(win)){glfwPollEvents();g->render();}
  g.reset();skyline.reset();skyline.landmarks.clear();glfwDestroyWindow(win);glfwTerminate();
@@ -410,5 +411,11 @@ int run(int argc,char**argv){
 }
 int main(int argc,char**argv){
  try{return run(argc,argv);}
- catch(const std::exception&e){std::cerr<<"Harbour failed to start. "<<e.what()<<std::endl;return 1;}
+ catch(const std::exception&e){
+  std::cerr<<"Harbour failed to start. "<<e.what()<<std::endl;
+#ifdef __EMSCRIPTEN__
+  EM_ASM({Module['failure'](UTF8ToString($0));},e.what());
+#endif
+  return 1;
+ }
 }

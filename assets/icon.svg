@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0d9488"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">GH</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+ <rect width="128" height="128" rx="26" fill="#0b1c2a"/>
+ <path fill="#ffc346" d="M66 14a38 38 0 0 0-35 53l33 47 33-47A38 38 0 0 0 66 14z"/>
+ <circle cx="64" cy="51" r="26" fill="#0b1c2a"/>
+ <path fill="none" stroke="#fffaf0" stroke-linecap="round" stroke-width="6" d="M51 36v30m26-30v30M51 51h26"/>
+ <path fill="none" stroke="#ffc346" stroke-width="4" stroke-linecap="round" d="M16 91h24m48 0h24m-91 10h25m36 0h25"/>
 </svg>

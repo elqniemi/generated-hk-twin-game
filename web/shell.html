@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09131c">
+<title>Harbour 香港</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--amber:#ffca51;--paper:#fbf9ed;--fog:#b8c5cb}
+html,body{height:100%;margin:0;overflow:hidden;background:#08121b;color:var(--paper);font:500 16px/1.45 system-ui,-apple-system,sans-serif}
+canvas,main{position:absolute;inset:0;width:100%;height:100%;outline:none;border:0}
+main{background:linear-gradient(90deg,rgba(5,14,24,.94),rgba(4,13,23,.68) 34%,rgba(4,13,23,.02) 79%),linear-gradient(0deg,#030d17bd,transparent 42%),url(cover.jpg) center/cover no-repeat;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:clamp(24px,6.6vw,148px);transition:opacity .32s ease;overflow:auto}
+main.hidden{opacity:0;pointer-events:none}
+header{display:flex;align-items:center;gap:12px;position:absolute;top:6.4vh;font-size:12px;text-transform:uppercase;letter-spacing:.21em;font-weight:650}
+header img{width:37px;height:37px}
+header span{color:var(--fog);font-size:13px;border-left:1px solid #fff4;padding-left:14px}
+section{width:min(420px,100%);margin-top:5vh}
+h1{font-size:clamp(56px,8vw,134px);letter-spacing:-.068em;font-weight:720;line-height:.98;margin:0 0 16px -5px}
+p{margin:0;color:#e3e7e7;font-size:clamp(15px,1.3vw,20px)}
+form{margin-top:clamp(22px,6vh,60px)}
+.row{display:flex;gap:12px}
+label{flex:1;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--fog)}
+input,select,button{display:block;width:100%;font:inherit;appearance:none;color:inherit;outline:none;border:1px solid #d5e0e747;background:#0b1c2ac9;border-radius:7px}
+input,select{font-size:16px;line-height:1.2;font-weight:560;padding:12px 14px;color:var(--paper);margin:7px 0 18px;font-variant-numeric:tabular-nums}
+select{appearance:auto;cursor:pointer}
+button{cursor:pointer;min-height:53px;padding:12px 18px;font-size:15px;font-weight:680;transition:background .16s}
+button.primary{display:flex;justify-content:space-between;align-items:center;color:#0c1a21;background:var(--amber);border:0}
+button.primary:hover{background:#ffda8b}
+button:hover{background:#214255}
+button:disabled{cursor:default;filter:saturate(.6)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#choose{margin-top:10px}
+#activity{margin-top:12px;color:#c5d2d7;font-size:13px;min-height:1.5em}
+#progress{height:2px;margin-top:8px;overflow:hidden}
+#progress div{height:100%;width:4%;background:var(--amber);transition:width .23s}
+#progress[hidden]{visibility:hidden;display:block}
+footer{display:flex;justify-content:space-between;align-items:center;position:absolute;bottom:5vh;left:6.6vw;right:6.6vw;font-size:12px;gap:20px;color:#d4dde1}
+footer div:last-child{font-size:14px;font-weight:600;letter-spacing:.02em}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline}
+#pointer{position:absolute;bottom:9vh;left:50%;transform:translateX(-50%);padding:10px 19px;border-radius:9px;background:#102231e8;font-size:14px;pointer-events:none}
+@media (max-width:620px),(max-height:620px){main{justify-content:flex-start;background-position:55% 60%;padding:25px}header,footer{position:static}section{margin:30px 0}footer{flex-wrap:wrap;font-size:11px}footer div:last-child{display:none}header{font-size:10px}}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" aria-label="Harbour first-person explorer"></canvas>
+<main id="intro">
+ <header><img src="icon.svg" alt="">Hong Kong<span lang="zh-Hant">香港</span></header>
+ <section>
+  <h1>Harbour</h1>
+  <p>Explore Hong Kong on foot, by rail or from above.</p>
+  <form id="launch">
+   <div class="row">
+    <label>World seed<input id="seed" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="852" required></label>
+    <label>Graphics<select id="quality"><option value="0">Fast</option><option value="1" selected>Balanced</option><option value="2">High</option></select></label>
+   </div>
+   <button class="primary" type="submit" id="start" disabled><span id="label">Loading Hong Kong…</span><span aria-hidden="true">→</span></button>
+   <button type="button" id="choose" disabled>Choose a starting place</button>
+   <div id="progress"><div></div></div>
+   <div role="status" id="activity">Preparing the offline world…</div>
+  </form>
+ </section>
+ <footer><div>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Lands Department, HKSAR · MTR · Wheels Transit</div><div>Mong Kok &nbsp; 旺角</div></footer>
+</main>
+<div id="pointer" hidden>Click to look around</div>
+<script>
+var $=function(id){return document.getElementById(id)};
+var statusText=$('activity'),query=new URLSearchParams(location.search);
+var started=false,playing=false,failed=false,locations=false;
+var activePlace=query.get('place')||'mong-kok';
+var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line'};
+if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
+if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query.get('seed');
+if(query.has('quality')&&/^[012]$/.test(query.get('quality')))$('quality').value=query.get('quality');
+function dimensions(){
+ const limit=[1280,1600,2200][Number($('quality').value)];
+ const scale=Math.min(devicePixelRatio||1,limit/innerWidth,limit*.73/innerHeight);
+ Module.width=Math.max(320,Math.round(innerWidth*scale));
+ Module.height=Math.max(240,Math.round(innerHeight*scale));
+}
+function progress(f){$('progress').firstElementChild.style.width=Math.max(4,100*f)+'%'}
+function failure(message){
+ if(failed)return;failed=true;
+ console.error(message);$('intro').classList.remove('hidden');
+ $('label').textContent='Reload Harbour';$('start').disabled=false;
+ $('choose').disabled=true;$('progress').hidden=true;
+ statusText.textContent=String(message).slice(0,320);
+}
+var Module={
+ canvas:$('canvas'),noInitialRun:true,
+ failure:failure,
+ print:function(text){console.log(text)},
+ printErr:function(text){console.warn(text)},
+ onAbort:function(reason){failure('Loading stopped. '+reason)},
+ setStatus:function(message){
+  if(started||failed)return;
+  const m=String(message).match(/([0-9.]+)\s*\/\s*([0-9.]+)/);
+  if(m&&Number(m[2])>0){const f=Number(m[1])/Number(m[2]);progress(f*.92);statusText.textContent='Loading world data · '+Math.round(100*f)+'%'}
+ },
+ onRuntimeInitialized:function(){
+  if(failed)return;
+  if(!document.createElement('canvas').getContext('webgl2')){failure('Harbour requires WebGL 2. Enable hardware acceleration or use the native build.');return}
+  progress(1);$('progress').hidden=true;
+  $('label').textContent='Explore '+places[activePlace];
+  $('start').disabled=$('choose').disabled=false;
+  statusText.textContent='WASD to move · M for the rail map · Esc for controls';
+  document.body.dataset.state='ready';
+ },
+ showGame:function(){
+  if(failed)return;
+  playing=true;$('intro').classList.add('hidden');$('canvas').focus();
+  document.body.dataset.state='playing';
+  if(!locations&&!document.pointerLockElement)$('pointer').hidden=false;
+ }
+};
+$('canvas').addEventListener('webglcontextlost',function(e){e.preventDefault();failure('The graphics context was lost. Reload and select Fast graphics.')});
+function start(choose){
+ if(failed){location.reload();return}
+ if(started||$('start').disabled)return;
+ started=true;locations=choose;
+ $('start').disabled=$('choose').disabled=true;
+ $('label').textContent='Generating the scene…';
+ statusText.textContent='Preparing streets, station geometry and lighting…';
+ dimensions();
+ try{
+  const a=new AudioContext({latencyHint:'interactive'});
+  Module.mixer=a;a.resume().catch(function(){});
+ }catch(e){console.warn('Audio unavailable')}
+ const seed=String(Math.min(4294967295,Number($('seed').value)||0));
+ let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value,'--seed',seed];
+ if(choose)args.push('--places');else args.push('--place',activePlace);
+ if(query.has('weather')&&/^[0-4]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
+ if(query.has('mute'))args.push('--mute');
+ requestAnimationFrame(function(){
+  setTimeout(function(){try{Module.callMain(args)}catch(e){if(e!=='unwind')failure(e.message||e)}},35);
+ });
+}
+$('launch').onsubmit=function(event){event.preventDefault();start(false)};
+$('choose').onclick=function(){if($('launch').reportValidity())start(true)};
+window.addEventListener('resize',dimensions);
+document.addEventListener('pointerlockchange',function(){
+ $('pointer').hidden=true;
+ if(playing&&!document.pointerLockElement)Module.lockReleased=1;
+});
+$('canvas').addEventListener('contextmenu',function(e){e.preventDefault()});
+window.addEventListener('keydown',function(e){if(playing&&['Tab','F3','Space','ArrowDown','ArrowUp'].includes(e.code))e.preventDefault()});
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

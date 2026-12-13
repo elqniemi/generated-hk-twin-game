@@ -25,7 +25,7 @@ struct Explore{
  }
  void reset(){
   r.temporal.reset();
-  rooms.reset();guide={};rail.riding=-1;rail.express=false;
+  rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
   chosen={};arrival=-1;player.flying=false;reload=true;
  }
  void home(){
@@ -130,7 +130,7 @@ struct Explore{
  void ride(Train tr){
   rail.board(tr);guide={};chosen={};arrival=-1;
   player.place(rail.services[tr.line].pos(tr.s),rail.viewYaw);
-  coach({},0.f);
+  coach({},0.f);boardGuide();
  }
  void sit(){
   if(!riding())return;
@@ -188,6 +188,7 @@ struct Explore{
   auto&svc=rail.services[ref.line];auto&stop=svc.stops[ref.index];
   auto v=player.p-stop.pad;
   if(abs(v.y)>1.18f||stop.platformDistance(player.p)>8.f)return {};
+  if(ui.journey.active()&&chosen.line>=0&&ref.line!=chosen.line)return {};
   return ref;
  }
  Train ready(ServiceRef ref)const{
@@ -216,7 +217,7 @@ struct Explore{
    rail.express=!rail.express;ui.notify(rail.express?"Travel speed   ×4":"Travel speed   ×1");return;
   }
   auto ref=onPlatform();
-  if(ref.line<0){ui.notify("Stand on a departure platform to wait");return;}
+  if(ref.line<0){ui.notify(ui.journey.active()?"Follow the dots to your departure platform":"Stand on a departure platform to wait");return;}
   if(ready(ref).line>=0)return;
   float dt=max(0.f,rail.wait(ref)-5);
   rail.tick(dt);r.time+=dt;
@@ -243,7 +244,12 @@ struct Explore{
    city.ensureStation(stop.station);
    auto p=stop.pad;
    auto face=unit(horiz(p-svc.pos(tr.s)));
+   int target=ui.journey.active()?ui.journey.destination:-1;
    reset();player.place(p,yawOf(face+svc.dir(tr.s)*.75f),stop.station);
+   if(target==stop.station){
+    directions();
+    ui.notify("Arrived at "+db.stations[target].en+"   /   "+db.stations[target].zh);
+   }else if(target>=0)routeTo(target);
    return;
   }
   vec3 dest;
@@ -265,6 +271,53 @@ struct Explore{
   if(player.mode==arrival)return onPlatform().line<0;
   return player.mode<0&&distance(player.p,approachPoint)<24;
  }
+ void endJourney(bool announce=true){
+  if(!ui.journey.active())return;
+  ui.journey={};guide={};chosen={};
+  if(announce)ui.notify("Trip guidance ended");
+ }
+ void walkToTrain(){
+  if(!ui.journey.active()||riding()||rooms.active()||player.flying)return;
+  auto&leg=ui.journey.legs.front();
+  auto&svc=rail.services[leg.from.line];auto&stop=leg.start(rail);
+  chosen=leg.from;
+  if(player.mode!=stop.station&&arrival!=stop.station)return;
+  auto m=city.station(stop.station);if(!m)return;
+  bool outside=player.mode!=stop.station;
+  vec3 start=outside?approachPoint:player.p;
+  guide={};
+  if(!outside&&stop.platformDistance(start)<2.1f&&abs(start.y-stop.pad.y)<1.17f)return;
+  string title=svc.line+(stop.number.empty()?string():"    /    Platform "+stop.number);
+  WalkGraph path(*m);
+  guide=path.toTrain(start,stop,title);
+  if(guide.points.empty()){ui.notify("Follow signs for "+title);return;}
+  if(outside)guide.points.insert(guide.points.begin(),start);
+  if(guide.lifts)ui.notify("Use E at the lift");
+ }
+ // An off-network trip starts by the nearest station's selected entrance,
+ // exactly as advertised in the map. Once inside a station, guidance always
+ // begins at the player's current floor. It never advances the rail clock.
+ bool routeTo(int dest){
+  int from=Journey::source(rail,player.mode,player.p);
+  if(player.mode<0&&!riding()&&entering())from=arrival;
+  if(from==dest&&!riding()){ui.notify("Already at "+db.stations[dest].en);return false;}
+  if(player.mode<0&&!riding()&&!entering())visitStreet(from);
+  auto plan=Journey::plan(rail,from,dest,player.p,player.mode<0);
+  if(!plan.active()){ui.notify("No connected service");return false;}
+  ui.journey=std::move(plan);guide={};chosen={};
+  walkToTrain();
+  return true;
+ }
+ void boardGuide(){
+  auto&trip=ui.journey;
+  if(!trip.active()||!riding())return;
+  auto&t=rail.onboard;
+  auto&leg=trip.legs.front();
+  if(leg.from.line!=t.line||t.next>leg.last){
+   routeTo(trip.destination);
+   ui.notify("Updated route via "+db.stations[rail.services[t.line].stops[t.next].station].en);
+  }else if(t.stop==leg.last&&t.open>.65f&&rail.express)rail.express=false;
+ }
  void directions(){
   if(!guide.points.empty()){guide={};return;}
   if(riding()||player.flying)return;
@@ -273,6 +326,7 @@ struct Explore{
    if(guide.points.empty())ui.notify("R    Return to street");
    return;
   }
+  if(ui.journey.active()){walkToTrain();return;}
   if(entering()){
    if(auto m=city.station(arrival)){
     WalkGraph network(*m);
@@ -314,7 +368,7 @@ struct Explore{
   float wasAirborne=player.jump;
   r.time+=dt*speed;rail.tick(dt*speed);
   if(riding()){
-   coach(in,dt);
+   coach(in,dt);boardGuide();
   }else if(rooms.active())rooms.tick(city,player,in,dt);
   else player.tick(city,in,dt);
   if(!player.flying&&player.jump==0&&player.slide<=0){
@@ -331,7 +385,7 @@ struct Explore{
    prompt+=(prompt.empty()?"":"     ·     ")+string(rail.seated?"X    Stand":"X    Sit");
   }else if(player.mode>=0){
    auto ref=onPlatform();
-   sub="Concourse    /    G for exit";
+   sub=ui.journey.active()?"Concourse    /    G for platform":"Concourse    /    G for exit";
    if(ref.line>=0){
     auto&svc=rail.services[ref.line];auto&stop=svc.stops[ref.index];
     sub=svc.line+"    /    Platform "+stop.number+"    /    "+svc.terminal();

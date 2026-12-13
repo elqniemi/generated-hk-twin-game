@@ -69,6 +69,13 @@ struct WalkGraph{
   }
   if(!reverse)std::reverse(result.points.begin(),result.points.end());return result;
  }
+ Path toTrain(vec3 start,const Stop&stop,const string&label)const{
+  auto path=route(start,{{stop.pad,label}});
+  if(path.points.empty())return path;
+  float gap=distance(path.points.back(),stop.pad);
+  if(gap>.025f)path.points.push_back(stop.pad);
+  path.length+=gap;return path;
+ }
  // Prefer a real boarding point on the connected part of this level.
  // The final few metres from the graph vertex to the pad are included.
  Path departure(const Metro&m,vec3 p)const{

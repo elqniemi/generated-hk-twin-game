@@ -40,6 +40,8 @@ Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4`
 | Page Up, Page Down | Change floor in a building |
 | X | Sit or rise in a carriage |
 | M | Search the railway map by name or station code |
+| Ctrl+Enter on the map | Follow a guided ride to the selected station |
+| J | End trip guidance |
 | P | Pick a starting view, including malls, homes, offices and trails |
 | T | Wait for a train, or switch ride speed between normal and 4× |
 | G | Show or hide a route to a departure platform, exit or nearby station |
@@ -53,12 +55,15 @@ Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4`
 | F12 | Save a PNG screenshot in the native game |
 | Esc | Open settings, change seed, view sway or rendering quality |
 
-The map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for the station entrance. At some stations you arrive on a footbridge or in a terminal passage. Press G to follow the route dots to a platform. A building entrance is an interaction near its façade. Face the building and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
+The map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for the station entrance. Select a destination to see a highlighted route, an estimated time in the simulation and the changes. Ctrl+Enter starts a guided ride. In a station or train it continues from where you are. Elsewhere it starts at the entrance of the nearest station, sometimes on a footbridge or in a terminal passage. Follow the route dots, use T to wait, and press E when the train doors open. The guide names your stop and shows how to change platforms. Press G to restore the path, or J to stop guidance.
+
+A building entrance is an interaction near its façade. Face the building and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
 
 ## Reproduce a view
 
 ```sh
 ./play --seed 852 --place braemar --weather 1
+./play --station MOK --street --to OCP
 ./play --place mikiki --floor 1
 ./play --station MOK --line TWL --platform 2 --dwell 5
 ./play --station MOK --line TWL --platform 2 --ride 42 --seated

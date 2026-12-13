@@ -9,7 +9,7 @@ struct Options {
  int width=1440,height=900,frames=0,quality=2,weather=0;
  bool benchmarkWalk=false,choosePlaces=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string film,audio;
- string capture,station,line,platform,branch,layer,place;
+ string capture,station,line,platform,branch,layer,place,destination;
  int floor=0;
  std::optional<float> ride,dwell,time,yaw,pitch,scale;
  float fov=66,bob=1;int lens=0;
@@ -44,6 +44,7 @@ struct Options {
    else if(opt=="--seed")seed=u32(stoul(value()));
    else if(opt=="--station")station=upper(value());
    else if(opt=="--line")line=upper(value());
+   else if(opt=="--to")destination=upper(value());
    else if(opt=="--branch")branch=upper(value());
    else if(opt=="--platform")platform=value();
    else if(opt=="--street")street=true;
@@ -77,6 +78,7 @@ const char* usage=R"(Harbour   香港
                      office, home, peak, cecil, summit, train
   --enter [--floor N]   Enter the building in front of the current position
   --station MOK [--line TWL --platform 2 --branch TWL] [--street]
+  --to CODE          Guide a trip or preview it with --map
   --ride SECONDS     Travel on the selected service, from the arrival time
   --seated           Sit on the nearest bench during --ride
   --dwell SECONDS    Stand on the platform at this offset from arrival
@@ -160,8 +162,12 @@ struct Harbour: Explore {
    if(options.floor!=rooms.plan.level)floorStep(options.floor-rooms.plan.level);
   }
   if(options.drone&&!player.flying){drone();ui.until=0;}
+  if(!options.destination.empty()&&!options.map)routeTo(stationId(options.destination));
   camera();
-  if(options.map)ui.showMap(player.mode>=0?player.mode:db.nearest(player.p));
+  if(options.map){
+   ui.showMap(Journey::source(rail,player.mode,player.p));
+   if(!options.destination.empty())ui.choose(stationId(options.destination),true);
+  }
   if(options.menu)ui.panel=MENU;
   if(options.choosePlaces)ui.panel=PLACES;
   if(options.guide)directions();
@@ -191,9 +197,10 @@ struct Harbour: Explore {
  }
  void panel(Panel p){
   if(p==MAP){
-   int id=player.mode>=0?player.mode:db.nearest(player.p);
+   int id=Journey::source(rail,player.mode,player.p);
    ui.showMap(id);
-   for(size_t i=0;i<rail.departures[id].size();i++)if(rail.departures[id][i].line==chosen.line)ui.departure=i;
+   if(ui.journey.active())ui.choose(ui.journey.destination,true);
+   else for(size_t i=0;i<rail.departures[id].size();i++)if(rail.departures[id][i].line==chosen.line)ui.departure=i;
   }else if(p==MENU){ui.editSeed=false;ui.seedInput=to_string(seed);}
   ui.panel=p;pointerMode();acc=0;jump=false;last=glfwGetTime();
  }
@@ -208,6 +215,7 @@ struct Harbour: Explore {
    case OPENMAP:panel(MAP);break;
    case OPENPLACES:panel(PLACES);break;
    case VISIT:visitPlace(ui.spot);ui.notify(places.at(ui.spot).name);panel(PLAY);break;
+   case PLANTRIP:if(routeTo(ui.selected))panel(PLAY);break;
    case TRAVEL:platform(rail.departures.at(ui.selected).at(ui.departure));panel(PLAY);break;
    case STREET:visitStreet(ui.selected);panel(PLAY);break;
    case RESET:home();panel(PLAY);break;
@@ -233,7 +241,7 @@ struct Harbour: Explore {
   if(v.empty())return;
   int id=v.front();
   for(auto j:v)if(db.stations[j].code==upper(ui.query)||upper(db.stations[j].en)==upper(ui.query))id=j;
-  ui.choose(id,false);
+  ui.choose(id,true);
  }
  void type(u32 c){
   if(ui.panel==MAP&&c>=32&&c<0x110000){
@@ -272,7 +280,7 @@ struct Harbour: Explore {
   }
   if(ui.panel==MAP){
    if(code==GLFW_KEY_ESCAPE){panel(PLAY);return;}
-   if(code==GLFW_KEY_ENTER&&!repeat&&!ui.matches().empty()){act((mods&GLFW_MOD_SHIFT)?STREET:TRAVEL);return;}
+   if(code==GLFW_KEY_ENTER&&!repeat&&!ui.matches().empty()){act((mods&GLFW_MOD_CONTROL)?PLANTRIP:(mods&GLFW_MOD_SHIFT)?STREET:TRAVEL);return;}
    if(code==GLFW_KEY_BACKSPACE&&!ui.query.empty()){
     size_t i=ui.query.size()-1;while(i>0&&(ui.query[i]&192)==128)i--;
     ui.query.erase(i);search();return;
@@ -281,7 +289,7 @@ struct Harbour: Explore {
     auto list=ui.matches();if(list.empty())return;
     int index=std::find(list.begin(),list.end(),ui.selected)-list.begin();
     index=clamp(index+(code==GLFW_KEY_UP?-1:1),0,int(list.size())-1);
-    ui.choose(list[index],false);ui.scroll=max(0,index-3);
+    ui.choose(list[index],true);ui.scroll=max(0,index-3);
    }
    if(code==GLFW_KEY_RIGHT||code==GLFW_KEY_LEFT||code==GLFW_KEY_TAB){
     int n=rail.departures[ui.selected].size();
@@ -312,6 +320,7 @@ struct Harbour: Explore {
    case GLFW_KEY_X:if(riding())sit();break;
    case GLFW_KEY_T:wait();break;
    case GLFW_KEY_G:directions();break;
+   case GLFW_KEY_J:endJourney();break;
    case GLFW_KEY_B:lens=1-lens;ui.notify(lens?"Camcorder":player.flying?"Drone":"Eyes");break;
    case GLFW_KEY_R:if(rooms.active())leaveBuilding();else visitStreet(player.mode>=0?player.mode:db.nearest(player.p));break;
    case GLFW_KEY_V:r.weather=(r.weather+1)%5;ui.notify(skies[r.weather]);break;

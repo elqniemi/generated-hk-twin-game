@@ -22,6 +22,20 @@ On foot, press **T** to advance to the approach and **E** to board when the door
 
 The map uses the directed service geometry. The in-car strip follows each pattern's own stop sequence. The LOHAS Park branch (`TKS`) continues beyond Tiu Keng Leng to North Point using the through OSM service. The operator CSV lists the shorter branch. East Rail includes Lok Ma Chau (`LMC`) and a Lo Wu variant via Racecourse (`RAC`) that skips Fo Tan. Racecourse is always available in this game. There is no event calendar, operating-hours model or live train feed in the client.
 
+## Guided journeys
+
+In the rail map, select a destination. **Trip** fits the route and **Fit** restores the whole network. **Ctrl+Enter** begins a guided trip. **Enter** and **Shift+Enter** retain instant platform and street travel. The on-screen instructions follow the current service, tell you where to leave the train and draw the path to the next boarding point. Press **G** to toggle the walking path and **J** to end guidance. Leaving the train early or staying aboard past the indicated stop recalculates the itinerary. At the final station, dots lead toward a mapped exit.
+
+```sh
+./build/harbour --station MOK --line TWL --platform 2 --map --to OCP
+./build/harbour --station MOK --street --to OCP
+./build/harbour --station MOK --line TWL --platform 2 --ride 39 --to OCP --seated
+```
+
+The planner in `src/journey.hpp` searches a graph whose vertices are directional service stops. It evaluates feasible downstream alighting points using the seed-specific headways, arrival and departure times, an estimate of walking distance and extra time for changing levels. A different direction or branch at a shared platform gets its own state. The estimate allows a minute for entry when starting outside a station. The walking guide uses the station’s full 3D pedestrian graph once its geometry is loaded. Estimates exclude the walk out of the destination station. Interchanges use a shared station code. Some real-world out-of-station walking connections can be faster. The game has no fare zones or operating hours.
+
+`harbour_journey` checks all 9,506 ordered station pairs and 278 onboard next-stop routes on each of two seeds. Every scheduled boarding and exit must have a corresponding train with open doors. `harbour_arrivals` walks all 278 departing service choices from the 98 selected entrances. The movement checks use ten-centimetre walking steps and the mapped lift connections.
+
 ## Evidence and limits
 
 * MTR Corporation Limited supplies the [line and station dataset](https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities). The [operator CSV](https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv) checked on 13 December 2026 UTC was byte-identical to the local input. Its SHA-256 was `e0e781152e2e6c5f6d7763262acbae76577b71ca4c66b4b7b72a97252175e0c3`.

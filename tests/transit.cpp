@@ -67,6 +67,63 @@ bool transfers(Explore&g){
  return stations==21&&pairs==164&&boards==pairs;
 }
 
+// Use the guide and production boarding interaction for whole journeys.
+// Test the actual selected platform, next transfer, and destination exit.
+bool guidedTrips(Explore&g){
+ auto&rail=g.rail;auto&w=g.player;
+ int rides=0,done=0,changes=0;
+ for(string code:{"OCP","AIR","DIS","KET","TUM","LMC","LHP","RAC","TIK","TUC","WKS","POA"}){
+  int from=db.ids.at("MOK"),dest=db.ids.at(code);
+  g.platform(rail.departures[from].front(),6);
+  if(!g.routeTo(dest))return false;
+  int count=0;
+  while(g.ui.journey.active()&&++count<=9){
+   auto leg=g.ui.journey.legs.front();
+   auto&svc=rail.services[leg.from.line];
+   string label="MOK to "+code+" via "+db.stations[w.mode].code+" "+svc.line;
+   auto path=g.guide;
+   if(!path.points.empty()&&!walk(g,*g.city.station(w.mode),path,label))return false;
+   g.trim();
+   if(g.onPlatform().line!=leg.from.line){std::cerr<<label<<" wrong platform\n";return false;}
+   // Advance to the service on its real simulated headway, including
+   // just-open doors, then cross the threshold using E.
+   g.wait();
+   for(int i=0;i<3400&&g.ready(g.onPlatform()).line<0;i++)rail.tick(.25f);
+   g.interact();
+   if(!g.riding()||rail.riding!=leg.from.line){std::cerr<<label<<" failed boarding\n";return false;}
+   double arrival=double(svc.offset)+double(rail.run)*svc.period+svc.stops[leg.last].arrive;
+   g.tick({},float(arrival-rail.clock+3));
+   if(rail.onboard.stop!=leg.last||rail.onboard.open<.65f){std::cerr<<label<<" wrong stop\n";return false;}
+   g.interact();rides++;
+   if(g.riding()||w.mode!=leg.end(rail).station){std::cerr<<label<<" wrong exit\n";return false;}
+   if(w.mode!=dest)changes++;
+  }
+  if(w.mode!=dest||g.ui.journey.active()||g.guide.points.empty())return false;
+  done++;
+ }
+ std::cout<<done<<" guided trips, "<<rides<<" boardings and "<<changes<<" guided changes\n";
+ // Deliberately pass the first destination. The guide should recover
+ // from the onboard state, then update again when we alight early.
+ if(done!=12||changes<8)return false;
+ int from=db.ids.at("MOK"),dest=db.ids.at("YMT");
+ for(auto ref:rail.departures[from]){
+  auto&line=rail.services[ref.line];int next=ref.index+1;
+  if(next+1>=int(line.stops.size())||line.stops[next].station!=dest)continue;
+  g.platform(ref,-4);g.ride(line.state(rail.clock,0));g.routeTo(dest);
+  if(!g.ui.journey.active()||g.ui.journey.legs.front().last!=next)return false;
+  g.tick({},float(line.stops[next].depart+double(line.offset)+6.-rail.clock));
+  if(!g.ui.journey.active()||g.ui.journey.legs.front().last<=next)return false;
+  g.tick({},float(line.stops[next+1].arrive+double(line.offset)+2.-rail.clock));
+  g.interact();
+  if(g.riding()||g.ui.journey.destination!=dest||g.chosen.line<0)return false;
+  g.endJourney(false);
+  if(g.ui.journey.active()||!g.guide.points.empty()||g.chosen.line>=0)return false;
+  std::cout<<"Guidance recovered after a missed stop and early exit\n";
+  return true;
+ }
+ return false;
+}
+
 // Exercise the production boarding, ride and exit code without a GL context.
 // We intentionally build the same generated columns as the renderer does.
 int main(int argc,char**argv){
@@ -166,5 +223,6 @@ int main(int argc,char**argv){
  std::cout<<"stops "<<stops<<", route legs "<<trips<<", supported pads "<<supported<<", obstructed pads "<<blocked<<"\nexit routes "<<exits<<"/"<<routes<<", walkable "<<guides<<", terminal holds "<<terminals<<", train failures "<<bad<<"\n";
  std::cout<<supportedDoors<<" departure door positions on a floor, "<<readyDoors<<" ready to board\n";
  bool interchanges=transfers(g);
+ if(!guidedTrips(g))return 1;
  return !interchanges||supportedDoors<10891||readyDoors!=supportedDoors||bad||trips!=278||stops!=304||terminals!=26||guides!=stops||supported!=stops||blocked;
 }

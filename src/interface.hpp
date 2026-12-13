@@ -1,6 +1,7 @@
 #pragma once
 #include "interiors.hpp"
 #include "places.hpp"
+#include "journey.hpp"
 #include <cctype>
 const u32 paper=0xf5f4e9,muted=0xa7bbc5,ink=0x0b1621,amber=0xffce52,red=0xe34847,mint=0x79ebce;
 const map<string,string> lineNames={{"AEL","Airport Express"},{"TWL","Tsuen Wan"},{"KTL","Kwun Tong"},{"ISL","Island"},{"TML","Tuen Ma"},{"EAL","East Rail"},{"DRL","Disneyland Resort"},{"TKL","Tseung Kwan O"},{"TCL","Tung Chung"},{"SIL","South Island"}};
@@ -70,8 +71,10 @@ struct Canvas{
  }
 };
 enum Panel{PLAY,MAP,MENU,PLACES};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP};
 struct Interface:Canvas{
+ Journey journey;
+ bool frameRoute=false;
  Panel panel=PLAY;Action action=NONE;bool debug=false,hidden=false,editSeed=false;
  float zoom=.025f,scroll=0;int selected=0,departure=0,spot=0;
  const Railway*network=nullptr;
@@ -83,7 +86,10 @@ struct Interface:Canvas{
   selected=station;filter=query="";panel=MAP;scroll=0;departure=0;
   fit();
  }
- void fit(){zoom=min((w-450)/34250.f,(h-204)/31650.f);pan={-6400,-7280};}
+ void fit(){
+  frameRoute=false;
+  zoom=min((w-450)/34250.f,(h-224)/32600.f);pan={-6400,-6330};
+ }
  vector<int> matches(){
   vector<int> choices;
   for(int j=0;j<int(db.stations.size());j++){
@@ -107,11 +113,105 @@ struct Interface:Canvas{
    auto&deps=network->departures.at(i);
    for(size_t n=0;n<deps.size();n++)if(network->services[deps[n].line].line==filter){departure=n;break;}
   }
-  if(focus){pan=flat(db.stations[i].platform);zoom=max(zoom,.08f);}
+  frameRoute=focus;
+ }
+ void fitTrip(const Railway&r,const Journey&trip){
+  vec2 low(1e6f),high(-1e6f);
+  for(auto&leg:trip.legs){
+   auto&svc=r.services[leg.from.line];
+   for(int k=leg.start(r).point;k<=leg.end(r).point;k+=4){
+    vec2 p=flat(svc.path[k].p);low=min(low,p);high=max(high,p);
+   }
+   for(int i:{leg.start(r).station,leg.end(r).station}){
+    auto p=flat(db.stations[i].platform);low=min(low,p);high=max(high,p);
+   }
+  }
+  if(trip.active()){
+   zoom=clamp(min((w-571)/max(10.f,high.x-low.x),(h-316)/max(10.f,high.y-low.y)),.009f,.28f);
+   pan=(low+high)*.5f+vec2(8,40)/zoom;
+  }else{
+   pan=flat(db.stations[selected].platform);zoom=max(zoom,.08f);
+  }
+  frameRoute=false;
+ }
+ // Draw the proposed ride over the geographic alignment, before station
+ // dots and labels. Keep the line colour visible on the dark map.
+ void tripTrace(const Railway&rail,const Journey&trip){
+  for(const auto&leg:trip.legs){
+   auto&svc=rail.services[leg.from.line];
+   int start=leg.start(rail).point,end=leg.end(rail).point;
+   for(int pass=0;pass<2;pass++){
+    vec2 a=mapAt(svc.path[start].p);
+    for(int k=start+1;k<=end;++k){
+     vec2 b=mapAt(svc.path[k].p);
+     if(k!=end&&distance(a,b)<2.2f)continue;
+     if(max(a.x,b.x)>317&&min(a.x,b.x)<w+6&&min(a.y,b.y)<h+6&&max(a.y,b.y)>-6){
+      float size=pass?5.f:8.f;u32 color=pass?lineColor(svc.line):paper;
+      line(a,b,size,color);dot(b,size*.5f,color);
+     }
+     a=b;
+    }
+   }
+   for(auto i:{leg.start(rail).station,leg.end(rail).station}){
+    auto p=mapAt(db.stations[i].platform);dot(p,10,amber);dot(p,8,ink);
+   }
+  }
+ }
+ void tripPreview(const Railway&rail,const Journey&trip,bool moving){
+  if(!trip.active())return;
+  float x=322,y=h-170;
+  rect(x,y,w-x,74,0x192f3d,.99f);
+  rect(x,y,w-x,1,0x375667);
+  string origin=rail.riding>=0?"On this train":moving?"From here":"Start at "+db.stations[trip.origin].en+" entrance";
+  int minutes=max(1,int(ceil(trip.duration()/60)));
+  string change=trip.changes()==0?"Direct":to_string(trip.changes())+(trip.changes()==1?" change":" changes");
+  text(x+21,y+21,16,origin+"    ·    "+to_string(minutes)+" min    ·    "+change,paper,w-x-218);
+  string steps;
+  for(auto&leg:trip.legs){
+   const auto&line=rail.services[leg.from.line];
+   if(!steps.empty())steps+="    /    ";
+   steps+=line.line+"   "+db.stations[leg.end(rail).station].en;
+  }
+  text(x+21,y+48,15,steps,mint,w-x-218);
+  if(button(w-193,y+16,174,42,rail.riding>=0||moving?"Guide my ride":"Start at entrance",true))action=PLANTRIP;
+ }
+ void tripStatus(const Railway&rail){
+  if(!journey.active())return;
+  auto&leg=journey.legs.front();auto&svc=rail.services.at(leg.from.line);
+  bool aboard=rail.riding>=0;
+  bool arrived=aboard&&rail.onboard.stop==leg.last;
+  string goal=db.stations[journey.destination].en;
+  string dest=db.stations[leg.end(rail).station].en;
+  string instruction;
+  if(aboard){
+   int stops=leg.last-rail.onboard.next+(rail.onboard.stop<0?1:0);
+   instruction=arrived?(rail.onboard.open>.65f?"E   Leave at ":"Arriving at ")+dest:
+              to_string(stops)+(stops==1?" stop to ":" stops to ")+dest;
+  }else{
+   auto number=leg.start(rail).number;
+   instruction=svc.line+(number.empty()?string():"   P"+number)+"   /   "+svc.terminal();
+  }
+  string note;
+  if(aboard&&journey.legs.size()>1){
+   auto&next=journey.legs[1];
+   note="Change to "+rail.services[next.from.line].line;
+   if(!next.start(rail).number.empty())note+="   P"+next.start(rail).number;
+  }else if(!aboard&&journey.changes())note="Change at "+dest;
+  else note=aboard?"Final leg":"Direct service";
+  float widthPx=clamp(54.f+max(width(instruction)*16,width(goal)*18),248.f,370.f);
+  round(23,99,widthPx,88,8,ink,.91f);
+  rect(23,111,3,64,lineColor(svc.line));
+  text(41,118,17,"To "+goal,paper,widthPx-30);
+  text(41,143,16,instruction,arrived?amber:mint,widthPx-30);
+  text(41,168,13,note+"     /     J   End trip",muted,widthPx-30);
  }
  void mapScreen(City&city,Walker&player){
   auto&rail=city.rail;network=&rail;
   const float side=322;
+  int origin=Journey::source(rail,player.mode,player.p);
+  auto proposed=Journey::plan(rail,origin,selected,player.p,player.mode<0);
+  if(frameRoute)fitTrip(rail,proposed);
+  float lower=h-(proposed.active()?170:96);
   rect(0,0,w,h,0x091724);
   auto top=mapAt({-35000,0,-28000});
   float tw=63780*zoom,th=48030*zoom;
@@ -125,24 +225,26 @@ struct Interface:Canvas{
    for(auto&t:svc.path){
     vec2 b=mapAt(t.p);if(length(b-a)<2.7f)continue;
     if(max(a.x,b.x)>side-5&&min(a.x,b.x)<w+5&&min(a.y,b.y)<h+5&&max(a.y,b.y)>-5){
-     line(a,b,3.8f,lineColor(svc.line));dot(b,1.9f,lineColor(svc.line));
+     float opacity=proposed.active()?.44f:1.f;
+     line(a,b,3.8f,lineColor(svc.line),opacity);dot(b,1.9f,lineColor(svc.line),opacity);
     }a=b;
    }
   }
+  tripTrace(rail,proposed);
   int hoverId=-1;float best=12;int current=player.mode>=0?player.mode:db.nearest(player.p);
   auto choices=matches();
   for(int j=0;j<int(db.stations.size());j++){
    auto&s=db.stations[j];vec2 p=mapAt(s.platform);
-   if(p.x<side||p.x>w+10||p.y<-8||p.y>h-91)continue;
+   if(p.x<side||p.x>w+10||p.y<-8||p.y>lower+5)continue;
    bool ok=filter.empty()||s.lines.find(filter)!=string::npos;
    if(!ok)continue;
    float rad=s.lines.size()>3?5.f:3.85f;
    dot(p,rad+1.25f,ink);dot(p,rad,paper);if(rad>4)dot(p,rad*.48f,ink);
    float d=distance(p,mouse);if(d<best){best=d;hoverId=j;}
   }
-  if(hoverId>=0&&click&&mouse.x>side&&mouse.y<h-97)choose(hoverId,false);
+  if(hoverId>=0&&click&&mouse.x>side&&mouse.y<lower-1)choose(hoverId,false);
   hoverStation=hoverId;
-  vector<vec4> labels={{side,0,side+255,61},{w-70,12,w,202}};
+  vector<vec4> labels={{side,0,side+255,61},{w-70,12,w,proposed.active()?243.f:202.f}};
   // Reserve the station symbols first, then fit each label on a free side.
   // The selected station and the one under the pointer take priority.
   vector<vec2> reserved;
@@ -152,7 +254,7 @@ struct Interface:Canvas{
   }
   auto name=[&](int i,bool important){
    if(i<0)return;auto&s=db.stations[i];auto p=mapAt(s.platform);
-   if(p.x<side||p.x>w+1||p.y<14||p.y>h-100)return;
+   if(p.x<side||p.x>w+1||p.y<14||p.y>lower-4)return;
    if(!filter.empty()&&s.lines.find(filter)==string::npos)return;
    float fs=important?17.f:14.f;float widthPx=width(s.en)*fs;
    vec2 base;
@@ -160,14 +262,14 @@ struct Interface:Canvas{
    for(vec2 v:{vec2(11,0),vec2(-widthPx-11,0),vec2(9,-15),vec2(9,15),
                vec2(-widthPx-9,15),vec2(-widthPx-9,-15),vec2(-widthPx*.5f,-20),vec2(-widthPx*.5f,20)}){
     float x=p.x+v.x,y=p.y+v.y;
-    if(x<side+6||x+widthPx>w-7||y<14||y>h-111)continue;
+    if(x<side+6||x+widthPx>w-7||y<14||y>lower-14)continue;
     bool ok=true;
     for(auto l:labels)if(x<l.z+5&&x+widthPx>l.x-5&&y>l.y-10&&y<l.w+10)ok=false;
     if(!important)for(auto q:reserved)if(q.x>x-8&&q.x<x+widthPx+8&&abs(q.y-y)<13)ok=false;
     if(ok){base={x,y};placed=true;break;}
    }
    if(!placed&&!important)return;
-   if(!placed)base={clamp(p.x+12,side+8,w-12-widthPx),clamp(p.y-17,14.f,h-111)};
+   if(!placed)base={clamp(p.x+12,side+8,w-12-widthPx),clamp(p.y-17,14.f,lower-14)};
    float x=base.x,y=base.y;
    labels.push_back({x,y-9,x+widthPx,y+9});
    if(important){dot(p,9,amber);dot(p,5,ink);}
@@ -176,13 +278,18 @@ struct Interface:Canvas{
   };
   if(hoverId!=selected)name(hoverId,true);
   name(selected,true);
-  for(int pass=0;pass<2;pass++)for(int j:choices)if(j!=selected&&j!=hoverId&&((db.stations[j].lines.size()>3)==(pass==0)))name(j,false);
+  for(auto&leg:proposed.legs){
+   int id=leg.start(rail).station;
+   if(id!=hoverId&&id!=selected)name(id,false);
+  }
+  for(int pass=0;pass<2;pass++)for(int j:choices)if(j!=selected&&j!=hoverId&&!std::any_of(proposed.legs.begin(),proposed.legs.end(),[&](const Journey::Leg&leg){return leg.start(rail).station==j;})&&((db.stations[j].lines.size()>3)==(pass==0)))name(j,false);
   auto me=mapAt(player.p);dot(me,9,ink);mark(me,7,mint,player.yaw);
   round(side+18,18,231,38,7,ink,.96f);text(side+32,37,15,"HONG KONG   /   港鐵網絡",paper,209);
   if(button(w-64,18,45,38,"×"))action=RESUME;
   if(button(w-64,69,45,38,"+"))zoom=min(.63f,zoom*1.38f);
   if(button(w-64,112,45,38,"−"))zoom=max(.011f,zoom/1.38f);
   if(button(w-64,155,45,38,"Fit"))fit();
+  if(proposed.active()&&button(w-64,198,45,38,"Trip"))frameRoute=true;
   // Search and line filters
   rect(0,0,side,h,0x101d28);
   icon(34,37,17);text(63,31,23,"Rail network");text(63,53,13,"98 STATIONS    /    10 LINES",muted);
@@ -226,6 +333,7 @@ struct Interface:Canvas{
   }
   rect(15,h-43,side-30,1,0x354854);
   text(18,h-23,13,"SCROLL LIST    /    DRAG MAP    /    ESC",muted);
+  tripPreview(rail,proposed,player.mode>=0);
   auto&st=db.stations[selected];auto&deps=rail.departures[selected];
   if(deps.empty()){text(side+24,h-50,18,"No platform service");return;}
   if(departure>=int(deps.size()))departure=0;
@@ -388,6 +496,7 @@ struct Interface:Canvas{
    m.tri({41,58,0},{61,58,0},{51,71,0},{amber,UI,1});dot({51,54},4,ink);
   }
   text(81,45,22,name,paper,header-95);text(81,70,14,sub,muted,header-94);
+  if(!player.flying&&!rooms.active())tripStatus(rail);
   if(!player.flying){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
   if(rail.riding<0){
    round(w-299,h-58,274,34,6,ink,.82f);badge(w-289,h-41,"P");text(w-258,h-41,15,"Places");badge(w-201,h-41,"M");text(w-170,h-41,15,"Network");badge(w-99,h-41,"Esc");text(w-57,h-41,14,"Menu",paper,31);

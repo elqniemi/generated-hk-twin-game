@@ -9,7 +9,7 @@ int main(int argc,char**argv){
  if(quick)city.quality=0;
  const char*filter=argc>(quick?2:1)?argv[quick?2:1]:nullptr;
  std::cout<<std::fixed<<std::setprecision(2);
- int routed=0,platforms=0;
+ int routed=0,platforms=0,legs=0,walked=0;
  int entrances=0,spawns=0,street=0,entered=0,blocked=0,stuck=0,walkways=0,reconstructed=0;
  for(int i=0;i<int(db.stations.size());i++){
   const auto&s=db.stations[i];
@@ -60,14 +60,15 @@ int main(int argc,char**argv){
    if(w.mode==i&&distance(w.p,t.p)<.17f){
     entered++;
     WalkGraph network(m);
-    auto path=network.departure(m,w.p);
+    auto entrance=w;
+    auto verify=[&](Path path){
+     w=entrance;
     if(filter){
      int index=0;
      for(auto q:path.points)std::cerr<<index++<<"  "<<q.x<<"  "<<q.y<<"  "<<q.z<<"\n";
      std::cerr<<"path "<<path.length<<" m to "<<path.goal<<"\n";
     }
     if(!path.points.empty()){
-     routed++;
      bool reached=true;
      for(auto q:path.points){
       vec3 start=w.p;
@@ -90,9 +91,22 @@ int main(int argc,char**argv){
       }
       if(!reached)break;
      }
-     if(reached&&w.mode==i)platforms++;
+     if(reached&&w.mode==i)return true;
      else if(reached)std::cout<<" left station";
     }else std::cout<<" no route";
+     return false;
+    };
+    auto path=network.departure(m,w.p);
+    if(!path.points.empty())routed++;
+    if(verify(path))platforms++;
+    for(auto ref:city.rail.departures[i]){
+     auto&svc=city.rail.services[ref.line];auto&stop=svc.stops[ref.index];
+     if(ref.index+1==int(svc.stops.size()))continue;
+     ++legs;
+     auto guide=network.toTrain(entrance.p,stop,svc.line);
+     if(verify(guide)&&distance(w.p,stop.pad)<.2f)++walked;
+     else std::cout<<" missed "<<svc.line<<" platform "<<stop.number;
+    }
    }
    else{std::cout<<"stuck "<<dist(w.p,t.p)<<"m";stuck++;}
   }else std::cout<<"fallback "<<a.cost<<" "<<dist(a.spawn,a.target)<<"m";
@@ -102,7 +116,8 @@ int main(int argc,char**argv){
    std::cout<<t.label<<" @ "<<t.p.x<<" "<<t.p.y<<" "<<t.p.z<<" out "<<t.n.x<<" "<<t.n.z<<" w "<<t.width<<" dh "<<t.ground-t.p.y<<" run "<<t.run<<"\n";
   }
  }
+ std::cout<<walked<<"/"<<legs<<" named departures walked from selected entrances\n";
  std::cout<<routed<<" routes from selected entrances, "<<platforms<<" walked to a platform\n";
  std::cout<<entrances<<" doorways, "<<spawns<<" street visits, "<<street<<" entrances, "<<walkways<<" covered or elevated, "<<reconstructed<<" missing an external match, "<<entered<<" walked, "<<blocked<<" blocked, "<<stuck<<" stuck\n";
- return stuck+blocked==0&&spawns>0&&entered==spawns&&platforms==spawns?0:1;
+ return walked==legs&&stuck+blocked==0&&spawns>0&&entered==spawns&&platforms==spawns?0:1;
 }

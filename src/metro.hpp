@@ -57,7 +57,9 @@ struct Groups{
   auto&c=parts[{1048576+int(floor(p.x/9)),int(floor(p.z/9)),int(floor(p.y/3))}];
   c.closeDetail=true;return c.m;
  }
- void bake(){for(auto&item:parts)item.second.bake();}
+ void bake(PacketList::Kind kind=PacketList::General){
+  for(auto&item:parts){item.second.gpu.packets.kind=kind;item.second.bake();}
+ }
  void select(const Camera&c,float range,vector<GPU*>&draw,vector<Light>&lights,float vert=9){
   // The other end of a flight can be more than a storey away. Admit the
   // landing visible through the well without drawing every floor between.
@@ -142,6 +144,7 @@ void stair(Mesh&m,vec3 a,vec3 b,float w,bool escalator,bool tunnel=false){
 #include "fitout_access.hpp"
 #include "fitout_walls.hpp"
 #include "fitout_clearance.hpp"
+inline void alignRailScreens(const Station&,vector<Feature>&);
 struct Metro{
  fitout::Survey survey;
  fitout::Finish finish;
@@ -158,6 +161,7 @@ struct Metro{
   id=station;s=db.stations.at(id);tileColor=mosaic(s);
   survey.load(id);finish.choose(s,tileColor);
   data=db.metro.load({id,0});
+  alignRailScreens(s,data);
   float longest=0;
   for(auto&f:data){
    if(f.k==7&&!f.sub)floors.push_back(&f);
@@ -171,6 +175,16 @@ struct Metro{
    if(f.k==12)links.push_back(&f);
   }
   doorways=publicThresholds(entries,floors,links,ramps);
+  for(auto&f:db.access.load({station,0})){
+   auto t=Threshold::link(f,links);t.label=exitCode(f.name);
+   doorways.erase(std::remove_if(doorways.begin(),doorways.end(),[&](const auto&u){
+    return distance(u.p,t.p)<.8f;
+   }),doorways.end());
+   doorways.push_back(t);
+  }
+  ramps.erase(std::remove_if(ramps.begin(),ramps.end(),[&](auto f){
+   return apronLink(*f,doorways);
+  }),ramps.end());
   if(graphics)build();
  }
  vec3 axis(const Feature&floor)const{
@@ -243,6 +257,13 @@ struct Metro{
   }
   fitout::finishWall(m,p,r,w,h,tileColor,finish);
   if(w<1.6f)return;
+  // Never fix a poster or an equipment panel across an outside opening.
+  // The wall is trimmed to the final reveal later in compose().
+  for(auto&t:doorways){
+   if(abs(t.p.y-p.y)>.48f)continue;
+   auto q=foot(t.p,a,b);
+   if(t.along(q)>-max(1.24f,t.depth)&&t.along(q)<t.run+2&&abs(t.lateral(q))<t.width*.5f+.64f)return;
+  }
   auto&detail=rooms.detail(p);
   for(auto&unit:survey.fixtures)if(unit.sub==5){
    auto pt=(unit.p[0]+unit.p[1])*.5f;
@@ -422,7 +443,7 @@ struct Metro{
    }
    if(f.k==9){
     auto q=f.p[1];
-    if(f.flags){
+    if(f.flags&&p.y<db.ground(p)-.42f&&!apronLink(f,doorways)){
      auto r=out(unit(horiz(q-p)));float l=dist(p,q);
      holes.push_back({(p+q)*.5f,r,f.a*.65f,l*.5f+.19f,p.y+.13f,q.y+3.1f});
     }
@@ -430,18 +451,39 @@ struct Metro{
   }
   fittings();
   for(auto&t:doorways){
+   if(t.walkway){
+    auto center=(t.p+t.outer())*.5f;
+    // Keep an elevated or underground connection visible from the street
+    // and from its covered approach. Its floor has independent hit testing.
+    holes.push_back({center-t.n*.742f,t.r,t.width*.5f+.146f,t.run*.5f+.824f,
+                     min(t.p.y,t.ground)-.08f,max(t.p.y,t.ground)+3.42f});
+    continue;
+   }
    thresholdMesh(street.get(t.p),t,s);
    // Restrict cutting to the clear opening. The apron itself and the
    // stainless lintel are drawn after the clipped street geometry.
-   float run=t.run-.04f,depth=3.1f;
-   holes.push_back({t.p+t.n*((run-depth)*.5f),t.r,t.width*.5f+.107f,
-                    (run+depth)*.5f,t.p.y+.084f,max(t.p.y+3.39f,t.ground+2.42f)});
+   float run=t.run-.04f,depth=max(3.1f,t.depth);
+   float half=max(t.width,t.shaftWidth)*.5f;
+   holes.push_back({t.p+t.n*((run-depth)*.5f),t.r,half+(t.depth>0?.258f:.107f),
+                    (run+depth)*.5f,t.p.y+.016f,max(t.p.y+3.405f,t.ground+2.42f)});
+   if(t.depth>0)holes.push_back({t.p+t.n*.221f,t.r,max(half+.391f,1.34f),
+                                   .527f,t.p.y+2.409f,t.p.y+3.473f});
+   if(t.ground<t.p.y-.29f){
+    // On a raised entrance remove railings from the entire flight.
+    // Protect the lower street slab just below the foot of the stairs.
+    holes.push_back({t.p+t.n*(run*.5f),t.r,t.width*.5f+.207f,run*.5f,
+                     t.ground+.207f,t.p.y+.2f});
+   }
   }
   furnish();
   platformSigns();
   vector<fitout::Passage> cuts;
   for(auto f:ramps)if(dist(f->p[0],f->p[1])>.095f)cuts.emplace_back(*f);
   size_t stairCuts=cuts.size();
+  for(auto&t:doorways){
+   cuts.emplace_back(t);
+   cuts.emplace_back(t,true);
+  }
   for(auto f:links)for(size_t i=1;i<f->p.size();i++){
    auto a=f->p[i-1],b=f->p[i];float l=dist(a,b);
    if(l<.095f||abs(a.y-b.y)>max(.26f,l*.124f))continue;
@@ -449,6 +491,7 @@ struct Metro{
    if(fitout::crossesWall(path,walls))cuts.push_back(path);
   }
   for(auto&item:rooms.parts)fitout::trim(item.second.m,cuts);
+  for(auto&t:doorways)if(t.walkway)thresholdMesh(rooms.get((t.p+t.outer())*.5f),t,s);
   // Some recorded stair approaches double back under the flight. Reserve
   // room only for a through route, never for a redundant survey spur.
   cuts.erase(cuts.begin()+stairCuts,cuts.end());

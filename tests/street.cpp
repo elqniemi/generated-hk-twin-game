@@ -8,14 +8,37 @@ static void require(bool test,const string&what){
 }
 int main(){
  db.init();
+ int stops=0,flagged=0,canopies=0,instructions=0;bool mk343=false;
  int nameplates=0,markers=0,gaps=0,segments=0,decks=0,samples=0,signs=0,joins=0,miss=0,painted=0;
  float worst=0,deckGrade=0;
  bool bilingual=false,walked=false,passedBelow=false;
  map<array<int,3>,float> levels;
  for(auto&[k,dir]:db.streets.index){
-  auto tile=db.streets.load(k);
+  auto tile=db.streets.load(k);auto routes=db.stops.load(k);
   for(auto&f:tile){
    require(!f.p.empty(),"empty street record");
+   if(f.k==4&&f.sub==4){
+    auto info=std::find_if(routes.begin(),routes.end(),[&](auto&v){return v.id==f.id;});
+    require(info!=routes.end()&&info->p.size()==1&&dist(f.p[0],info->p[0])<.025f,"unmatched bus stop");
+    auto flag=bus::Board(&*info);
+    stops++;flagged+=!flag.lines.empty();canopies+=flag.roof;
+    for(auto&line:flag.lines){
+     require(!line.number.empty(),"blank route");
+     instructions+=!line.terminus.empty();
+    }
+    for(auto c:utf8(info->name))if(!db.glyphs.count(c))miss++;
+    if(flag.code=="MK343"){
+     require(!flag.roof&&!flag.seats&&flag.lines.size()==5,"incorrect shelter at Sai Yeung Choi Street South");
+     mk343=true;
+    }
+    if(stops%101==0){
+     Mesh m,detail;auto q=db.floorPoint(f.p[0]);
+     bus::build(m,detail,q,X,f,&*info);
+     require(!m.idx.empty()&&!m.boxes.empty(),"empty flag");
+     for(auto&v:m.v)if((v.color>>24)==LABEL)
+      require(v.pos.y>q.y+.5f&&v.pos.y<q.y+3.18f&&dist(v.pos,q)<4.3f,"unmounted bus sign");
+    }
+   }
    if(f.k==4&&f.sub==11){
     nameplates++;
     auto t=split(f.name,'|');
@@ -96,6 +119,8 @@ int main(){
   <<" marking gaps, "<<miss<<" missing glyphs, "<<decks<<" decks, "<<joins<<" joins, "<<segments<<" surface segments, "
   <<samples<<" samples, peak grades "<<worst<<" ground, "<<deckGrade<<" deck.\n";
  require(segments>300000&&samples>1500000&&gaps>25000&&decks>3000&&joins>500,"incomplete street coverage");
+ std::cout<<stops<<" stop flags, "<<flagged<<" with routes, "<<canopies<<" canopies, "<<instructions<<" destination pairs\n";
+ require(stops>10000&&flagged>9000&&canopies>2200&&instructions>24000&&mk343,"stop coverage");
  require(nameplates>7500&&signs>400&&bilingual&&miss==0,"street label coverage");
  require(walked&&passedBelow,"bridge walking support or underpass failed");
 }

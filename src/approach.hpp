@@ -1,21 +1,56 @@
 #pragma once
 #include "navigation.hpp"
+#include "arrival_sight.hpp"
 struct Approach{vec3 spawn,target;int door;float cost;};
+inline int arrivalMode(const Metro&m,int door){
+ if(door<0||!m.doorways[door].walkway)return -1;
+ return m.doorways[door].walkway==4?-2:-3;
+}
 inline Approach approach(City&city,const Metro&m,const Walker&player){
   const Station&s=m.s;
   int found=-1;float best=1e8f;vec3 spawn=city.surfacePoint(s.street),target=spawn;
-  const auto&doors=m.doorways;
+  const auto&doors=m.doorways;WalkGraph graph(m);
   auto blocked=[&](vec3 q){return player.insideBuilding(city,q,.29f);};
   for(auto&t:doors){
-   for(float h:{5.8f,7.36f,4.36f,9.3f,3.32f}){
-    for(float side:{0.f,-.29f,.29f,-.58f,.58f}){
+   auto toTrain=graph.departure(m,t.p);
+   float pathCost=toTrain.points.empty()?280.f:
+     abs(toTrain.points.front().y-t.p.y)>.62f?190.f:distance(toTrain.points.front(),t.p)>4?22.f:0.f;
+   if(t.walkway){
+    float along=min(t.run-.34f,max(6.39f,1.3f*t.width));
+    auto q=mix(t.p,t.outer(),along/t.run);
+    float score=pathCost-14.f+1.6f*(!t.anchored);
+    if(score>=best)continue;
+    int index=int(&t-doors.data());
+    Walker test;test.place(q,0,arrivalMode(m,index));
+    int steps=int(ceil(dist(q,t.p)/.067f));
+    for(int j=1;j<=steps;j++)
+     if(!test.move(city,horiz(mix(q,t.p,float(j)/steps)-test.p)))break;
+    if(test.mode!=m.id||distance(test.p,t.p)>.17f)continue;
+    best=score;spawn=q;target=t.p;found=index;
+    continue;
+   }
+   // Include the whole lintel at a normal field of view, even on a
+   // large interchange opening. Narrow shop-lined pavements can force
+   // a closer or off-axis approach.
+   ArrivalSight sight(city,m,t);
+   float ideal=clamp(4.63f+.54f*t.width,5.86f,11.38f);
+   for(float h:{ideal,5.8f,7.36f,4.36f,9.3f,3.32f,11.8f,2.4f,14.f}){
+    for(float side:{0.f,-.29f,.29f,-.58f,.58f,-.96f,.96f}){
      if(h<t.run+.56f)continue;
      vec3 q=city.surfacePoint(t.p+(t.n+t.r*side)*h);
-     float score=abs(h-6.1f)*.39f+abs(side)*1.7f+abs(t.ground-t.p.y)*1.62f+
+     float score=pathCost+(t.depth>0?-4.f:0.f)+abs(h-ideal)*.51f+abs(side)*1.97f+abs(t.ground-t.p.y)*1.62f+
+                 max(0.f,t.width*.74f+.74f-h)*3.3f+max(0.f,t.run+2.25f-h)*1.17f+
                  dist(s.platform,t.p)*.008f+(t.surveyed?0.f:7.f)-min(6.f,t.width)*.24f;
      if(score>=best)continue;
      if(blocked(q))continue;
-     if(score>=best)continue;
+     score+=sight.penalty(q);
+     if(score>=best+2.21f)continue;
+     auto tile=city.tiles.find(key(q));
+     if(tile!=city.tiles.end()){
+      int surface=tile->second->survey.atPoint(q);
+      if(streets::raised(surface))score-=2.2f;
+      if(surface==1||surface==2)score+=7.24f;
+     }
      for(auto&other:doors){
       if(dist(t.p,other.p)<.8f)continue;
       if(other.includes(q,1.3f))score+=18;
@@ -37,15 +72,17 @@ inline Approach approach(City&city,const Metro&m,const Walker&player){
       if(abs(db.ground(u)-u.y)>1.24f&&d>t.run)score+=9;
       for(auto f:m.walls){
        if(abs(f->p.front().y-u.y)>2.13f)continue;
+       if(d<t.front()&&abs(t.lateral(u))<t.foreWidth()-.1f)continue;
        if(dist(foot(u,f->p[0],f->p[1]),u)<.54f)score+=19;
       }
       for(auto f:m.ramps){
+       if(f==t.flight&&d>.08f)continue;
        auto a=foot(u,f->p[0],f->p[1]);
        if(abs(a.y-u.y)<1.86f&&dist(a,u)<f->a*.59f)score+=12;
       }
       if(score>=best)break;
      }
-     if(score>=best||score>104.f)continue;
+     if(score>=best)continue;
      // Ray clearance alone misses small steps and entrances sandwiched
      // between two towers. Rehearse the same walking steps the player takes.
      Walker test;

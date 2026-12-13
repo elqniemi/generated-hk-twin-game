@@ -79,6 +79,7 @@ struct Skyline {
     m.quad(at(p,bottom),at(q,bottom),q,p,{tint,45},{0,0},{round(dist(p,q)*.4f),floors});
    }
   }
+  cell.geo.gpu.packets.kind=PacketList::Skyline;
   cell.detail=lod;cell.geo.bake();
  }
  void reset(){visible.clear();}

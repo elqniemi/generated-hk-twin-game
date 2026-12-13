@@ -235,7 +235,7 @@ void corner(Mesh& m,vec3 a,vec3 b,vec3 r,float low,float top,const Architecture&
  m.box(at(p,top-.159f)+n*.116f,r,w,.254f,.196f,{t.accent,METAL});
 }
 } // namespace retail
-void shell(Mesh& m,const Feature& f,const Architecture& t,bool far){
+void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economical=false){
  if(f.sub>=10){landmark(m,f);return;}
  auto roof=f.p;
  for(auto& p:roof)p.y=f.b;
@@ -265,11 +265,11 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far){
   if(f.b<=floorH+.01f)continue;
   if(t.style==3||e.w<1.6f){
    m.quad(at(a,floorH),at(b,floorH),at(b,f.b),at(a,f.b),material,{0,0},{e.w*.28f,(f.b-floorH)*.28f});
-  }else if(t.curtain||t.arcade)frontage::tower(m,e,t,floorH,far);
-  else frontage::flats(m,e,t,floorH,far);
-  if(!far&&e.w>4)m.box(at(e.center,f.b-.135f),e.r,e.w,.34f,.34f,{t.paint,CONCRETE});
+  }else if(t.curtain||t.arcade)frontage::tower(m,e,t,floorH,far||economical);
+  else frontage::flats(m,e,t,floorH,far||economical);
+  if(!far&&!economical&&e.w>4)m.box(at(e.center,f.b-.135f),e.r,e.w,.34f,.34f,{t.paint,CONCRETE});
  }
- if(!far&&f.b-f.a>20){
+ if(!far&&!economical&&f.b-f.a>20){
   RNG rng(f.id+3);vec3 c(0);for(auto p:roof)c+=p;c/=float(roof.size());
   m.block(c+Y*1.32f,4.6f,2.64f,4.4f,{0x989d9a,CONCRETE});
   if(rng.yes(.68f))m.tube(c+Y*2.7f,c+Y*4.9f,1.36f,1.36f,chrome,10);

@@ -23,7 +23,7 @@ struct Shader{
    string source="#version 330 core\n";
 #endif
    if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
-   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl")+slurp("data/fitout.glsl");
+   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl");
    if(file=="world.frag")source+=slurp("data/facade.glsl");
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
    GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
@@ -41,6 +41,7 @@ struct RectHole{vec3 center,r;float hw,hd,lo,hi;};
 #include "occlusion.hpp"
 struct Camera{
  Coverage coverage;
+ float focal=750;
  vec3 eye{},dir=vec3(0,0,-1);float fov=71,roll=0,interior=0;
  mat4 vp,inv;
  array<vec4,6> planes;
@@ -64,6 +65,7 @@ struct Camera{
   }
  }
 };
+#include "temporal.hpp"
 struct Weather{float day=.19f,cloud=.8f,wet=1,rain=.62f;};
 const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0}};
 const string skies[]={"Blue hour","Clear noon","Midnight","Monsoon","Sunset"};
@@ -73,6 +75,7 @@ struct Renderer{
  Shader world,spare,sky,post,ui;
  bool fast=false,hdr=false;
  Sunlight sunlight;
+ Temporal temporal;
  GLuint blank=0,fbo=0,depth=0,scene=0,tex[16]={};
  bool profile=false;
  double prevStamp=0;
@@ -123,7 +126,7 @@ struct Renderer{
  void configureMaterial(){
   world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
   world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("landmark",11);world.set("dome",12);
-  world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
+  world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
  }
  void init(){
   std::cerr<<"Renderer: "<<glGetString(GL_RENDERER)<<std::endl;
@@ -138,7 +141,7 @@ struct Renderer{
   configureMaterial();
   sky.use();sky.set("dome",12);
   post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);
-  ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("destinations",10);
+  ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("destinations",10);ui.set("depthTex",7);
   glGenFramebuffers(1,&fbo);glGenTextures(1,&depth);glGenTextures(1,&scene);
  }
  void resize(int ww,int hh){
@@ -182,12 +185,13 @@ struct Renderer{
    skyIndex=weather;loadTexture(12,"sky"+to_string(weather)+".jpg");
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
-  cam.update(float(sw)/sh);
+  cam.update(float(sw)/sh);cam.focal=.5f*h/tan(radians(cam.fov*.5f));
+  temporal.begin(*this);
   triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   if(cam.interior<.99f){uniforms(sky);fullscreen();}
-  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);mark("sky");
+  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);mark("sky");
  }
  void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){
   world.set("inside",int(interior));
@@ -225,11 +229,14 @@ struct Renderer{
  }
  void finish(){
   layers();mark("glass");
-  glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,sw,sh);
+  glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:0);glViewport(0,0,sw,sh);
   glDisable(GL_DEPTH_TEST);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,scene);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,quality>0?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
   if(quality>0)glGenerateMipmap(GL_TEXTURE_2D);
-  mark("post_mips");uniforms(post);post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);fullscreen();mark("composite");
+  mark("post_mips");uniforms(post);post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
+  post.set("temporalPhase",temporal.active?temporal.phase:-1);
+  fullscreen();mark("composite");
+  temporal.finish(*this);mark("temporal");
  }
  void hud(Mesh&m,vec2 size){
   if(m.idx.empty())return;

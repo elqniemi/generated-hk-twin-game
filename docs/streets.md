@@ -37,3 +37,19 @@ Source archives, intermediate layers and the glyph inventory stay under `raw/sur
 ## Regression test
 
 Run `build/harbour_streetscape` to validate every tile, both languages of all surveyed plates, and a distributed sample of generated surfaces. Run `build/harbour_street` from the repository root. The test scans the packed game data, samples the interpolated road surfaces, checks continuity across bridge chunks, checks glyph coverage and tests walking above and beneath a bridge. It does not check every possible walking route or verify the ground truth of inferred geometry.
+
+## Bus stop furniture
+
+`tools/stop_flags.py` reads the [Hong Kong OSM extract](https://download.geofabrik.de/asia/china/hong-kong.html) used by the street compiler. The offline table contains 10,840 stops and 45,195 stop and route pairs. At 10,303 sites at least one route number came from the stop's `route_ref` tag or a direct route relation membership. There are 26,959 pairs with a single observed terminus. A flag shows up to twelve route numbers. Where a destination is missing or ambiguous, the lower card repeats the local stop name. The simulation makes no prediction of service times.
+
+The round flags, pole-mounted codes and glass-covered information cases use procedural dimensions and generic lettering. [Street photography on Sai Yeung Choi Street South](https://www.trip.com/travel-guide/attraction/hong-kong/sai-yeung-choi-street-s-98954/) and [Citybus signs in Mong Kok](https://www.itjigoku.com/entry/cb-na21) informed the proportions. The meshes use the recorded stop coordinates and orient towards the adjoining carriageway. The reference photographs are not included in the world.
+
+Of the stops marked with a shelter, 2,405 get roof structures and 232 share a roof with an adjacent stop within 4.12 m. A tagged separate shelter is not automatically placed over the pole. Seats and tactile paving require positive tags. The source does not describe the complete footprint, angle or support placement of every shelter. An untagged stop can be missing real street furniture.
+
+To regenerate the table and lettering after updating the street extract, run these from the project root.
+
+```sh
+.venv/bin/python tools/stop_flags.py
+.venv/bin/python tools/letters.py
+build/harbour --ground 552 -101.4 2.935 .2 --weather 1 --fov 38
+```

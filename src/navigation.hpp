@@ -69,6 +69,22 @@ struct WalkGraph{
   }
   if(!reverse)std::reverse(result.points.begin(),result.points.end());return result;
  }
+ // Prefer a real boarding point on the connected part of this level.
+ // The final few metres from the graph vertex to the pad are included.
+ Path departure(const Metro&m,vec3 p)const{
+  Path best;float least=1e9;
+  for(auto&board:m.survey.boards)if(board.departing()){
+   auto label=board.line+(board.number.empty()?"":"   /   Platform "+board.number);
+   auto way=route(p,{{board.pad,label}});
+   if(way.points.empty())continue;
+   float gap=distance(board.pad,way.points.back());
+   float cost=way.length+gap+way.lifts*34.f;
+   if(cost>=least)continue;
+   if(gap>.025f)way.points.push_back(board.pad);
+   way.length+=gap;least=cost;best=std::move(way);
+  }
+  return best;
+ }
  Path exit(const Metro&m,vec3 p,bool reverse=false)const{
   vector<pair<vec3,string>> goals;for(auto f:m.entries)goals.push_back({f->p[0],f->name});
   auto path=route(p,goals,reverse);
@@ -99,13 +115,39 @@ float rampDistance(vec3 p,const Feature&f,float* height=nullptr){
  if(height)*height=q.y;return dist(p,q);
 }
 struct Hit{float height=0,score=1e6f;int mode=-1;bool slope=false;};
-Hit floorAt(const Metro&m,vec3 p,float step=.63f){
- Hit h;
+Hit floorAt(const Metro&m,vec3 p,float step=.63f,vec3 movement=vec3(0)){
+ Hit h;float alignment=1;
  for(auto f:m.ramps){
   float y;float d=rampDistance(p,*f,&y);
   if(d>f->a*.5f+.09f||abs(p.y-y)>step)continue;
   float score=d*.27f+abs(p.y-y)*.57f;
-  if(score<h.score)h={y,score,m.id,true};
+  // At a folded stair, two sloping routes can share the same landing
+  // and nearly the same horizontal projection. Use the first step away
+  // from that landing to distinguish the flights, then follow the grade.
+  if(len2(movement)>.00001f){
+   auto a=f->p[0],b=f->p[1];
+   if(distance(p,b)<distance(p,a))std::swap(a,b);
+   auto axis=unit(horiz(b-a));
+   if(distance(a,p)<.43f&&dot(movement,axis)>0)
+    score+=min(.19f,max(0.f,1.f-dot(unit(movement),axis))*19.f);
+  }
+  if(score<h.score){
+   h={y,score,m.id,true};
+   alignment=abs(dot(unit(horiz(f->p[1]-f->p[0])),unit(movement)));
+  }
+ }
+ // The first metre of a stair can overhang the horizontal return
+ // corridor. When walking down that corridor, stay on its measured
+ // centreline until the overlapping stair passes out of reach.
+ if(h.slope&&alignment<.978f&&abs(h.height-p.y)>.007f&&len2(movement)>.00001f){
+  auto heading=unit(movement);
+  for(auto f:m.links)for(size_t i=1;i<f->p.size();i++){
+   auto a=f->p[i-1],b=f->p[i];
+   if(abs(a.y-p.y)>.105f||abs(b.y-p.y)>.105f||abs(a.y-b.y)>.045f)continue;
+   if(abs(dot(unit(horiz(b-a)),heading))<.988f)continue;
+   auto q=foot(p,a,b);
+   if(dist(q,p)<.087f&&abs(q.y-p.y)<.074f)return {q.y,0.f,m.id,false};
+  }
  }
  if(h.slope&&h.score<.39f)return h;
  for(auto f:m.floors){
@@ -167,6 +209,10 @@ struct Walker{
   c.interior=indoors()?smoothstep(.2f,3.8f,dh):0;
  }
  bool insideBuilding(const City&city,vec3 q,float margin=.18f)const{
+  // An entrance under a podium roof is an accessible void in the solid
+  // building footprint. Only bypass the footprint at the link's true level.
+  for(auto&m:city.stations)for(auto&t:m->doorways)
+   if(t.linkContains(q,margin))return false;
   for(auto&[k,t]:city.tiles){
    if(t->lod<2||dist(center(k),q)>232)continue;
    for(auto&f:t->buildings){
@@ -186,12 +232,13 @@ struct Walker{
   next=mode;y=ground;
   // At a portal, respect the actual walking surface of the apron even
   // where the sampled terrain lies above or below the station floor.
-  if(mode>=-1&&abs(current-ground)<4.4f){
+  if(mode>=-3){
    const Threshold*hit=nullptr;float closest=1e6f;int station=-1;
    for(auto&m:city.stations){
     if(mode>=0&&mode!=m->id)continue;
     if(dist(q,m->s.platform)>620)continue;
     for(auto&t:m->doorways){
+     if((mode<-1||abs(current-ground)>=4.4f)&&!t.walkway)continue;
      if(!t.includes(q)||abs(t.height(q)-current)>.52f)continue;
      float delta=t.along(q)-t.along(p);
      if(mode==-1&&t.along(q)<-.09f&&delta>=0)continue;
@@ -201,13 +248,18 @@ struct Walker{
    }
    if(hit){
     y=hit->height(q);float d=hit->along(q);
-    next=d<.12f?station:d>hit->run-.06f?-1:mode;
+    if(hit->walkway){
+     // An internal path can cross this link again before it reaches
+     // the platform. Keep the station floor connected at side openings.
+     next=(d<.12f||(mode==station&&d<hit->run-.38f))?station:hit->walkway==4?-2:-3;
+    }
+    else next=d<.12f?station:d>hit->run-.06f?-1:mode;
     return true;
    }
   }
   if(mode>=0){
    auto*m=city.station(mode);if(!m)return false;
-   Hit h=floorAt(*m,q);
+   Hit h=floorAt(*m,q,.63f,horiz(q-p));
    if(h.mode>=0){
     for(auto c:m->columns)if(abs(c.y-q.y)<1.9f&&dist(c,q)<.75f)return false;
     y=h.height;return true;

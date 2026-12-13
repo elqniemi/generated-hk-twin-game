@@ -1,0 +1,44 @@
+# Camera, image quality and capture
+
+**Eyes** is the normal first-person camera. Use the wheel or square brackets to adjust its vertical field of view from 35° to 108°. The settings menu includes walking sway. The gait combines foot phase, lateral sway, a repeatable step variation and a brief landing response. **B** switches to the camcorder, including scan lines, tracking error, lens distortion, chromatic bleed and scratches. **F** starts a free-flight drone and remembers the walking position. Use Space to climb, Ctrl to descend and F again to return.
+
+## Rendering modes
+
+* **Fast** renders the world at 58% of the window dimensions. It keeps the geometry, shop photography and text. Native Fast also tests groups of triangles and individual instances against the camera and a conservative building visibility buffer. It drops some fine trim, very thin objects and distant details. It uses a simpler lighting pass.
+* **Balanced** starts at 84%. It uses material normal and roughness maps, sky and sun visibility maps, contact occlusion and screen-space reflection. It integrates subpixel samples from earlier frames at the full display resolution.
+* **High** starts at the display resolution. It increases geometry range, near detail, lighting resolution, crowd budget and occlusion sampling. Native Balanced and High preserve bright highlights in a floating-point intermediate buffer. The WebGL build uses RGBA8.
+
+All settings keep the interface at window resolution. Override the internal size with `--scale`. The cost of the scene also depends on the number of building edges, surfaces, fittings, moving vehicles and characters in view. F3 displays the internal resolution and the number of triangles submitted for the last frame.
+
+## Temporal sampling
+
+Balanced and High jitter the projection inside a pixel. A second shader compares the new image to the previous view, correcting for camera motion and rejecting mismatched depth. It clips historical brightness and chroma to a small neighbourhood of the current image before a mild sharpening pass. The interface and raw player position remain outside the sample sequence. Teleports, seed and weather changes, large camera cuts and resizing invalidate history. Independently moving objects have no per-object motion vectors. Moving glass, train doors, foliage and reflections can still ghost or shimmer. The camcorder uses its own intentionally unstable image.
+
+Use `--no-taa` to disable temporal integration. For a single native still, Balanced evaluates two samples and High four, with the simulation held at exactly the requested time. Choose `--samples 1` for one ordinary spatial sample or increase to 16. The same renderer, build, world pack, seed, time, viewpoint, controls and settings should reproduce the same picture. A live temporal sequence depends on the previous frames. Different drivers may round differently.
+
+## Make a still
+
+Press H to hide the interface and **F12** to write a PNG under `shots/` in the native game. To reproduce a precise image from the repository root, try the following commands.
+
+```sh
+mkdir -p shots
+build/harbour --seed 852 --time 2 --place mong-kok --weather 0 --quality 2 \
+  --fov 56 --size 1920 1080 --samples 8 --no-hud --capture shots/rain.png
+build/harbour --station MOK --line TWL --platform 2 --dwell 5 --no-hud \
+  --size 1920 1080 --capture shots/platform.png
+```
+
+## Record a local replay with stereo sound
+
+The native capture utility needs FFmpeg with H.264 and AAC support or Python's optional `imageio-ffmpeg` package. A graphical session is required for OpenGL. Headless Linux users can prefix each command with `xvfb-run -a`.
+
+```sh
+python3 tools/film.py --seconds 6.4 --move walk --pan -14 --tilt -3 \
+  shots/mong-kok.mp4 -- --place mong-kok --weather 0 --quality 2 --fov 58
+python3 tools/film.py --seconds 13.5 --pan 51 --tilt 1 shots/ride.mp4 -- \
+  --station MOK --line TWL --platform 2 --ride 14.5 --yaw -.19 --quality 2
+```
+
+Options before the output path configure the replay. Arguments after the separator configure the game. Use `--hud` to include overlays. The tool streams the native frame buffer to the encoder, mixing 1,600 stereo samples per frame at 48 kHz. A 30 FPS recording uses fixed time steps and may take longer than real time to generate. For a performance measurement use `--benchmark 180` or `--benchmark-walk 180` in the game and check the reported average and 95th percentile frame times.
+
+Supply `--track path.txt` for per-frame controls. Each nonempty line specifies forward, strafe and vertical input in the range from −1 to 1, yaw and pitch deltas in radians, and a string of keys. Use a dash for no keys. S means sprint, Q super sprint, J jump and C crouch. E, X, G, F, T, B, N and V trigger the corresponding game action on that frame. Lines starting with a hash are comments. Track length determines movie length.

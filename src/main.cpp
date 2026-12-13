@@ -1,11 +1,14 @@
 #include "exploration.hpp"
+#include "recording.hpp"
 #include <iomanip>
 #include <limits>
 #include <optional>
 
 struct Options {
+ int samples=0;bool temporal=true;
  int width=1440,height=900,frames=0,quality=2,weather=0;
  bool benchmarkWalk=false,choosePlaces=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
+ string film,audio;
  string capture,station,line,platform,branch,layer,place;
  int floor=0;
  std::optional<float> ride,dwell,time,yaw,pitch,scale;
@@ -23,10 +26,15 @@ struct Options {
    if(opt=="--size"){width=clamp(stoi(value()),320,8192);height=clamp(stoi(value()),240,8192);}
    else if(opt=="--help"||opt=="-h")help=true;
    else if(opt=="--capture")capture=value();
+#ifndef __EMSCRIPTEN__
+   else if(opt=="--film"){film=value();audio=value();}
+#endif
    else if(opt=="--benchmark"||opt=="--benchmark-walk"){
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
    }
    else if(opt=="--quality")quality=clamp(stoi(value()),0,2);
+   else if(opt=="--samples")samples=clamp(stoi(value()),1,16);
+   else if(opt=="--no-taa")temporal=false;
    else if(opt=="--scale")scale=clamp(number(),.25f,2.f);
    else if(opt=="--weather"){weather=clamp(stoi(value()),0,4);atmosphere=true;}
    else if(opt=="--place")place=value();
@@ -61,7 +69,7 @@ struct Options {
    else throw std::runtime_error("Unknown flag "+opt+"  (see --help)");
   }
  }
- bool batch()const{return frames>0||!capture.empty();}
+ bool batch()const{return frames>0||!capture.empty()||!film.empty();}
 };
 const char* usage=R"(Harbour   香港
   --places           Open the illustrated destination browser
@@ -79,10 +87,14 @@ const char* usage=R"(Harbour   香港
   --seed N --time SEC --weather 0..4 --quality 0..2 --scale 0.25..2
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
   --drone --camcorder --map --menu --guide --no-hud --stats --mute
-  --capture FILE.png --benchmark FRAMES --benchmark-walk FRAMES
+  --capture FILE.png [--samples 1..16] --no-taa
+  --benchmark FRAMES --benchmark-walk FRAMES
 )";
 
 struct Harbour: Explore {
+#ifndef __EMSCRIPTEN__
+ Recording record;
+#endif
  GLFWwindow* win=nullptr;
  Options options;
  double last=0,startup=0,lastFPS=0,acc=0;
@@ -100,6 +112,7 @@ struct Harbour: Explore {
  void start(){
   double loading=glfwGetTime();
   init();r.init();
+  r.temporal.enabled=options.temporal;
   setQuality(options.quality);r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
   view=options.fov;bob=options.bob;lens=options.lens;
   int w,h;glfwGetFramebufferSize(win,&w,&h);r.resize(w,h);ui.start(w,h,{},false);
@@ -152,7 +165,14 @@ struct Harbour: Explore {
   if(options.menu)ui.panel=MENU;
   if(options.choosePlaces)ui.panel=PLACES;
   if(options.guide)directions();
-  if(!options.batch()){sound.open();if(options.mute)sound.toggle();}
+#ifndef __EMSCRIPTEN__
+  if(!options.film.empty())record.open(options.film,options.audio,sound,options.mute);
+#endif
+  if(!options.batch()){
+   sound.enabled=!options.mute;
+   sound.paused=true;
+   sound.open();
+  }
   pointerMode();
   auto p=player.p;
   std::cerr<<std::fixed<<std::setprecision(3)<<"Loaded "<<db.stations.size()<<" stations, "<<rail.services.size()<<" services in "<<glfwGetTime()-loading<<" s.\n"
@@ -239,6 +259,9 @@ struct Harbour: Explore {
  void press(int code,int action,int mods){
   if(action==GLFW_RELEASE)return;
   bool repeat=action==GLFW_REPEAT;
+#ifndef __EMSCRIPTEN__
+  if(code==GLFW_KEY_F12&&!repeat){record.shooting=true;return;}
+#endif
   if(code==GLFW_KEY_F11&&!repeat){fullscreen();return;}
   if(ui.panel==PLACES){
    if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_P){panel(PLAY);return;}
@@ -335,10 +358,13 @@ struct Harbour: Explore {
   if(now-lastFPS>.55){ui.fps=fpsFrames/(now-lastFPS);fpsFrames=0;lastFPS=now;}
   int w,h,ww,hh;glfwGetFramebufferSize(win,&w,&h);glfwGetWindowSize(win,&ww,&hh);
   if(w<=0||h<=0||ww<=0||hh<=0)return;
-  ui.now=now-startup;ui.start(w,h,pointer*vec2(float(w)/ww,float(h)/hh),click);click=false;
+  ui.now=options.batch()?frame/30.:now-startup;ui.start(w,h,pointer*vec2(float(w)/ww,float(h)/hh),click);click=false;
   r.resize(w,h);
   if(ui.panel==PLAY){
    auto in=input();
+#ifndef __EMSCRIPTEN__
+   if(record.active())in=record.apply(*this);
+#endif
    if(options.benchmarkWalk){in.fwd=1;in.sprint=true;}
    constexpr double dt=1./120;
    acc+=options.batch()?(frame==0?0:1./30):delta;
@@ -346,18 +372,34 @@ struct Harbour: Explore {
    trim();
   }
   if(ui.panel!=MAP&&ui.panel!=PLACES){
-   camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");r.begin();if(rooms.active())rooms.draw(r);else city.draw(r);r.finish();
-   sound.rain=presets[r.weather].rain*(1-r.cam.interior);
-   sound.indoor=r.cam.interior;sound.road=rooms.active()?0.f:clamp(1-city.nearestCar/25.f,0.f,1.f);
-   sound.speed=riding()?rail.onboard.speed:0;
+   camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
+   bool still=!options.capture.empty()&&options.frames==0;
+   int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens==0?
+     (options.samples?options.samples:r.quality==2?4:2):1;
+   r.temporal.total=samples;
+   for(int pass=0;pass<samples;pass++){
+    r.temporal.still=still?pass+1:0;
+    r.begin();if(rooms.active())rooms.draw(r);else city.draw(r);r.finish();
+   }
   }else{glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,w,h);glDisable(GL_DEPTH_TEST);}
+  if(sound.active){
+   if(ui.panel==PLAY)sound.update(*this,presets[r.weather],nature::habitat(),mobility::detail::fleet);
+   sound.paused=ui.panel!=PLAY;
+  }
   display();
   if(ui.soundToggle){sound.toggle();ui.soundToggle=false;}
   if(ui.action!=NONE){auto a=ui.action;ui.action=NONE;act(a);}
   if(options.batch())glFinish();
   if(frame==0&&options.batch())std::cerr<<r.triangles<<" triangles, "<<r.draws<<" draws, GL "<<glGetError()<<", first frame "<<(glfwGetTime()-now)*1000<<" ms\n";
+#ifndef __EMSCRIPTEN__
+  if(record.shooting)record.photo(r,ui);
+  if(record.active()){
+   record.write(r,sound);
+   if(size_t(frame+1)>=record.track.size())glfwSetWindowShouldClose(win,GLFW_TRUE);
+  }
+#endif
   if(frame>=3&&options.frames>0)frameTimes.push_back((glfwGetTime()-now)*1000);
-  if(options.batch()&&(options.frames==0||frame>=options.frames+2)){
+  if(options.film.empty()&&options.batch()&&(options.frames==0||frame>=options.frames+2)){
    if(!options.capture.empty())r.capture(options.capture);
    if(frameTimes.size()){
     if(options.benchmarkWalk)std::cerr<<"Final position "<<player.p.x<<" "<<player.p.y<<" "<<player.p.z<<"\n";

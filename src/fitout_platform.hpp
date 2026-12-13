@@ -104,10 +104,12 @@ void screen(Mesh&m,Mesh&detail,const Feature&f,vec3 a,vec3 b,int serial,const St
  // Recessed track box. Advertisements across the track show through the
  // glass when the platform is empty. Keep the train's swept volume clear.
  auto back=p-n*4.56f;
- m.rect(back+Y*1.29f,r*(w+.15f),Y*4.86f,0x151b21);
+ // A track on a neighbouring platform can pass through the decorative
+ // recess. Preserve the platform face and keep the adjacent bore open.
+ if(f.b>=0)m.rect(back+Y*1.29f,r*(w+.15f),Y*4.86f,0x151b21);
  m.rect(p+Y*(h+.01f)-n*2.27f,r*(w+.1f),n*4.65f,0x242d36);
  m.rect(p-Y*1.134f-n*2.26f,r*(w+.1f),n*4.62f,0x242d36);
- if(w>5.f){
+ if(w>5.f&&f.b>=0){
   auto t=back+n*.041f+Y*1.42f;
   m.rect(t,r*3.79f,Y*2.19f,0x505054);
   m.image(t+n*.016f,r*3.65f,Y*2.06f,POSTER,rng.i(9),3,.35f);

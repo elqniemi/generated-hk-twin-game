@@ -25,6 +25,7 @@ void main(){
  vec3 n=normalize(N);
  if(dot(v,n)<0.)n=-n;
  if(inside==0&&dist<53.){
+  if(hasStationMask!=0&&dist<31.&&inStation(P))discard;
   for(int i=0;i<24;i++){
    if(i>=numHoles)break;
    vec2 r=holes[i].zw,l=P.xz-holes[i].xy;

@@ -1,50 +1,85 @@
 #pragma once
-#include "base.hpp"
+#include "sound_mixer.hpp"
+#include <type_traits>
 #ifndef __EMSCRIPTEN__
-#include <SDL2/SDL_audio.h>
 #include <SDL2/SDL.h>
 #endif
-#include <atomic>
-struct Sound{
- bool enabled=true,active=false;
+
+struct Sound {
+ static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
+ std::atomic<bool> enabled{true},paused{false};
+ std::atomic<bool> resume{false};
+ bool active=false;
+ // Keep the original scalar controls available to small embedders. A
+ // published scene replaces continuous scalars, step and tone remain live.
  std::atomic<float> rain{0},indoor{0},speed{0},road{0},step{0},tone{0};
+ hk_sound::Listener listener;
+ hk_sound::Mailbox mailbox;
+ hk_sound::SpeechBank speech;
+ hk_sound::Mixer mixer;
+ bool hasScene=false;
+ u32 legacySeed=852;
 #ifndef __EMSCRIPTEN__
  SDL_AudioDeviceID device=0;
  static void callback(void*ctx,Uint8*buf,int bytes){
-  auto&self=*static_cast<Sound*>(ctx);self.generate(reinterpret_cast<float*>(buf),bytes/8);
+  static_cast<Sound*>(ctx)->generate(reinterpret_cast<float*>(buf),bytes/8);
  }
 #endif
- float time=0,lo=0,smooth=0,foot=0,chime=0,phase=0,pan=0;
- u32 state=5631;
- void generate(float*dst,int count){
-  float dr=rain.load(),sub=indoor.load(),train=speed.load(),car=road.load();
-  if(step.exchange(0)>0)foot=1;
-  if(tone.exchange(0)>0)chime=1;
-  for(int j=0;j<count;j++){
-   time+=1.f/48000;phase+=2*PI*(42+train*4.4f)/48000.f;if(phase>6.2832f)phase-=2*PI;
-   state=state*1664525u+1013904223u;float noise=float(state>>8)/8388608-1;
-   lo+=(noise-lo)*.014f;smooth+=(noise-smooth)*.17f;
-   float rainBed=dr*(.058f*smooth+.023f*(noise-smooth));
-   float engine=(.16f+.15f*car+train*.011f)*lo+(.007f*car+.011f*sub+.00062f*train)*sinf(phase);
-   float f=(sinf(phase*1.73f)*.04f+.18f*lo+.09f*smooth)*foot;foot*=.99931f;
-   float bell=.062f*chime*(sinf(2*PI*660*time)+.67f*sinf(2*PI*880*time));chime*=.99993f;
-   float sample=rainBed+engine+f+bell;
-   dst[j*2]=sample;dst[j*2+1]=sample*.94f+pan*.06f;pan=noise*dr*.05f;
-   if(time>4)time-=4;
-  }
+
+ // Game thread. Call after the visible scene and nearby train list update.
+ template<class Game,class WeatherType,class Habitat,class Fleet=std::nullptr_t>
+ void update(const Game&game,const WeatherType&w,const Habitat&habitat,Fleet fleet=nullptr){
+  auto scene=listener.map(game,w,habitat);
+  if constexpr (!std::is_same_v<Fleet,std::nullptr_t>)listener.harbour(scene,game,fleet);
+  mailbox.publish(scene);
  }
+
+ // Audio thread only, except on the single-threaded browser client.
+ void generate(float*dst,int count){
+  if(count<=0)return;
+  if(!enabled.load(std::memory_order_acquire)||paused.load(std::memory_order_acquire)){
+   std::fill_n(dst,2*count,0.f);return;
+  }
+  if(resume.exchange(false)){
+   // Time can keep passing while SDL is paused. Never resume a half
+   // spoken destination or the tail of a footfall from a previous scene.
+   mixer.pa={};mixer.bell={};mixer.fade=0;
+   for(auto&shoe:mixer.shoes)shoe.gain=0;
+  }
+  hk_sound::Scene s;
+  if(mailbox.receive(s)){
+   hasScene=true;mixer.update(s,speech);
+  }else if(!hasScene){
+   s.world=legacySeed;
+   s.rain=s.wet=rain.load();s.inside=indoor.load();s.road=road.load();
+   s.speed=speed.load();s.train=s.speed>0?1.f:0.f;s.aboard=s.speed>0;
+   s.floor=s.aboard?hk_sound::Floor::Vinyl:s.inside>.5f?hk_sound::Floor::Tile:hk_sound::Floor::Street;
+   mixer.update(s,speech);
+  }
+  mixer.strike(step.exchange(0));
+  if(tone.exchange(0)>0)mixer.bell.strike(698.46f,.075f,.15f,true);
+  mixer.generate(dst,count,speech);
+ }
+
  void open(){
+  if(active)return;
+  legacySeed=seed;
+  speech.load("data/sound.hk",db.stations);
 #ifndef __EMSCRIPTEN__
   if(SDL_InitSubSystem(SDL_INIT_AUDIO))return;
-  SDL_AudioSpec want{};want.freq=48000;want.format=AUDIO_F32SYS;want.channels=2;want.samples=1024;want.callback=callback;want.userdata=this;
+  SDL_AudioSpec want{};want.freq=hk_sound::hz;want.format=AUDIO_F32SYS;
+  want.channels=2;want.samples=1024;want.callback=callback;want.userdata=this;
   device=SDL_OpenAudioDevice(nullptr,0,&want,nullptr,0);
-  if(device){active=true;SDL_PauseAudioDevice(device,0);}
+  if(device){active=true;SDL_PauseAudioDevice(device,!enabled);}
 #else
   active=true;
 #endif
  }
  void toggle(){
-  enabled=!enabled;
+  bool starting=!enabled;
+  step=0;tone=0;
+  if(starting)resume=true;
+  enabled=starting;
 #ifndef __EMSCRIPTEN__
   if(device)SDL_PauseAudioDevice(device,!enabled);
 #endif

@@ -12,6 +12,18 @@ struct Passage {
  const Feature* source;
  vec3 delta;
  Passage(const Feature&f):Passage(f.p[0],f.p[1],&f){}
+ bool doorway=false;
+ Passage(const Threshold&t,bool apron=false):Passage(t.p-t.n*(apron?-.038f:max(1.05f,t.depth)),t.p+t.n*(apron?t.front():max(2.45f,t.run))){
+  doorway=true;
+  float half=apron?t.foreWidth():max(t.width,t.shaftWidth)*.5f+.122f;
+  limit[2]=limit[3]=half;
+  limit[4]=apron?3.92f:3.46f;
+  limit[5]=apron?.243f:-.055f;
+  if(apron)limit[1]=0;
+  auto radius=abs(t.r)*half+abs(t.n)*.16f;
+  lo=min(origin,origin+delta)-radius-Y*.26f;
+  hi=max(origin,origin+delta)+radius+Y*(limit[4]+.02f);
+ }
  Passage(vec3 a,vec3 b,const Feature*flight=nullptr):origin(a),source(flight),delta(b-a){
   auto d=unit(horiz(delta)),r=out(d);
   float run=dist(a,b),half=flight?flight->a*.5f+.049f:.542f;
@@ -182,7 +194,7 @@ void trim(Mesh&m,const vector<Passage>&passages,const Feature*self=nullptr){
   bool split=false;
   if((b.color>>24)!=33)for(auto c:nearby){
    if(!c->overlaps(b.center-r,b.center+r))continue;
-   if(c->crosses(b,.72f)||c->crosses(b,1.62f)){split=true;break;}
+   if(c->doorway||c->crosses(b,.72f)||c->crosses(b,1.62f)){split=true;break;}
   }
   if(split)expand(m,b);else m.boxes[count++]=b;
  }

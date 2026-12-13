@@ -4,7 +4,7 @@ uniform sampler2D scene,depthTex;
 uniform mat4 vp;
 uniform vec2 pixel;
 uniform float rain,interior,fade;
-uniform int lens;
+uniform int lens,temporalPhase;
 float linearDepth(float d){return .075/(1.-d*(1.-.075/6400.));}
 uniform int hdr;
 float luminance(vec3 x){return dot(x,vec3(.236,.669,.095));}
@@ -45,7 +45,7 @@ float contactOcclusion(vec2 p,float depth,float z){
  float radius=mix(.54,1.67,smoothstep(.02,23.,z));
  float screen=clamp(.64*radius/(max(.26,z)*pixel.y),2.,54.);
  float rnd=fract(52.982*fract(dot(vec2(.06711,.005837),gl_FragCoord.xy)));
- float angle=6.283*rnd;
+ float angle=6.283*rnd+float(max(0,temporalPhase))*2.399963;
  vec2 dir=vec2(cos(angle),sin(angle));
  float sum=0.;
  int steps=quality>=2?15:8;
@@ -98,7 +98,7 @@ void main(){
  vec3 col=raw.rgb;
  float depth=texture(depthTex,tc).x,z=linearDepth(depth);
  if(quality>0){
-  col=antialias(col,tc);
+  col=mix(col,antialias(col,tc),temporalPhase>=0?.31:1.);
   float ao=contactOcclusion(tc,depth,z);
   if(z<112.&&depth<.99999)col*=mix(ao,1.,smoothstep(68.,112.,z));
  }
@@ -125,7 +125,7 @@ void main(){
   vec3 r=reflect(d,normalize(vec3(rip,1.,rip*.6)));
   float hit=0.;vec3 ref=vec3(0.);
   if(quality>0){
-   float ds=max(.06,z*.03),t=ds*(1.+hash(gl_FragCoord.xy));
+   float ds=max(.06,z*.03),t=ds*(1.+hash(gl_FragCoord.xy+float(max(temporalPhase,0))*.7161));
    for(int i=0;i<31;i++){
     vec4 h=vp*vec4(p+t*r,1.);
     vec2 u=h.xy/h.w*.5+.5;
@@ -160,7 +160,7 @@ void main(){
  else col=col*(1.07+.19*col)/(1.+.22*col+.14*col*col);
  vec2 v=tc-.5;
  col*=1.-.36*dot(v,v);
- col+=(hash(tc/pixel)-.5)*.013;
+ if(temporalPhase<0)col+=(hash(tc/pixel)-.5)*.013;
  if(lens==1){
   float frame=floor(time*25.);
   vec2 p=floor(original*vec2(728.,486.));

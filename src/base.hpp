@@ -129,7 +129,7 @@ struct Pack{
 struct Station{string code,zh,en,lines;vec3 platform,street;float yaw;};
 struct Route{string code;vector<int> stops;};
 struct Atlas{
- Pack terrain,blocks,streets,paths,metro,structures,traffic;
+ Pack terrain,blocks,streets,paths,metro,structures,traffic,access,stops;
  vector<Station> stations;vector<Route> lines;
  unordered_map<string,int> ids;
  map<Key,array<int16_t,1024>> dem;
@@ -138,7 +138,7 @@ struct Atlas{
  unordered_map<u32,Glyph> glyphs;
  vec2 glyphSize;
  void init(){
-  terrain.open("terrain");blocks.open("blocks");streets.open("streets");paths.open("paths");metro.open("metro");structures.open("structures");traffic.open("traffic");
+  terrain.open("terrain");blocks.open("blocks");streets.open("streets");paths.open("paths");metro.open("metro");structures.open("structures");traffic.open("traffic");access.open("access");stops.open("stops");
   {
    auto h=slurp("data/contours.hk");
    horizon.resize(3188*2401);

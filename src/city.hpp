@@ -4,6 +4,7 @@
 #include "rail.hpp"
 #include "skyline.hpp"
 #include "streetscape.hpp"
+#include "concourse_mask.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby; Passages bridges;
@@ -18,7 +19,7 @@ struct Tile{
    if(skyline.has(f.id))continue;
    if(level==0&&f.b-f.a<13)continue;
    Architecture t(f);
-   shell(shells.get(at(f.p[0],0),lod>=2?38.f:96.f),f,t,lod<2);
+   shell(shells.get(at(f.p[0],0),lod>=2?38.f:96.f),f,t,lod<2,quality==0);
   }
   auto&g=ground.get(center(k),160.f);
   Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod);
@@ -45,9 +46,10 @@ struct Tile{
    survey.discardVectors();
   }
   natureTile(g,fixtures,k,lod);
-  shells.bake();ground.bake();roadsGeo.bake();fixtures.bake();nearby.bake();
+  shells.bake(PacketList::Block);ground.bake(PacketList::Ground);roadsGeo.bake();fixtures.bake();nearby.bake();
  }
  void props(){
+  const auto stops=db.stops.load(k);
   for(auto&f:roads){
    vec3 p=f.p[0];auto&m=fixtures.get(p,48);
    if(f.k==4){
@@ -60,11 +62,18 @@ struct Tile{
     vec3 d=X;float best=1e6;
     for(auto&rd:roads)if(rd.k==2&&rd.sub<=6&&!(rd.flags&96))for(size_t i=1;i<rd.p.size();i++){
      auto a=rd.p[i-1],b=rd.p[i];float l=dist(p,foot(p,a,b));
-     if(l<best){best=l;d=unit(horiz(b-a));}
+     if(l<best){
+      best=l;d=unit(horiz(b-a));
+      if(dot(out(d),foot(p,a,b)-p)<0)d=-d;
+     }
     }
     auto q=db.floorPoint(p,streets::top(survey.atPoint(p)));
     if(f.sub==3&&!survey.nearLayer(p,streets::Lamp,7.f))streetlight(m,q,out(d),true);
-    if(f.sub==4)busStop(m,q,d,f.name);
+    if(f.sub==4){
+     const Feature* info=nullptr;
+     for(auto&stop:stops)if(stop.id==f.id){info=&stop;break;}
+     bus::build(m,nearby.get(p,11),q,d,f,info);
+    }
     if(f.sub==5)bench(m,q,d);
     if(f.sub==6){m.tube(q,q+Y*.94f,.28f,.24f,0xff8423);m.tube(q+Y*.76f,q+Y*.83f,.26f,.26f,rubber);}
     if(f.sub==10&&!survey.nearLayer(p,streets::Tree,2.4f))tree(m,q,f.id,5.4f,true);
@@ -100,6 +109,7 @@ struct Facing{
  vec3 a,b;int level;Cluster geo;unsigned seen=0;
 };
 struct City{
+ ConcourseMask stationMask;
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
  vector<std::unique_ptr<Metro>> stations;
@@ -115,11 +125,16 @@ struct City{
   stations.insert(at,std::move(m));
  }
  void reset(){skyline.reset();tiles.clear();faces.clear();stations.clear();origin=focus=vec3(1e6);}
+ static vec3 focusOf(vec3 p){return round(p/vec3(4,16,4))*vec3(4,16,4);}
+ static constexpr float stationRadius=522.f;
+ static int tileLevel(float d,int quality){
+  return d<(quality==0?219:248)?2:d<(quality==0?294:420)?1:0;
+ }
  void update(vec3 eye,bool full=false,bool underground=false){
   // LOD and coverage depend only on a fixed world grid. Never use the
   // previous camera as the origin of a new neighbourhood. Otherwise walking
   // in from another side leaves extra detail and stale shadows behind.
-  eye=round(eye/vec3(4,16,4))*vec3(4,16,4);
+  eye=focusOf(eye);
   if(!full&&!streaming&&eye==focus&&underground==below)return;
   streaming=false;focus=eye;below=underground;
   skyline.init();
@@ -127,7 +142,6 @@ struct City{
   if(origin!=horizonCenter&&!underground){
    origin=horizonCenter;Mesh m;horizon(m,origin,quality);far.upload(m);
   }
-  constexpr float stationRadius=522.f;
   stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){
    return dist(m->s.platform,eye)>=stationRadius;
   }),stations.end());
@@ -145,7 +159,7 @@ struct City{
   std::sort(pending.begin(),pending.end());
   int made=0;
   for(auto [d,a]:pending){
-   int l=d<(quality==0?219:248)?2:d<(quality==0?294:420)?1:0;
+   int l=tileLevel(d,quality);
    auto it=tiles.find(a);
    if(it!=tiles.end()&&it->second->lod==l)continue;
    if(!full&&made++>1){streaming=true;break;}
@@ -200,7 +214,7 @@ struct City{
   bool car=width>1.5f;
   Paint paint(0x040808,SHADOW,car?2:1);
   size_t end=m.idx.size(),first=m.v.size();
-  Surface::groundPoly(m,{p-u-v,p+u-v,p+u+v,p-u+v},paint,car?.098f:.091f,1);
+  Surface::groundPoly(m,{p-u-v,p+u-v,p+u+v,p-u+v},paint,car?.098f:p.y-db.ground(p)+.01f,1);
   for(size_t j=first;j<m.v.size();j++){
    vec3 q=m.v[j].pos-p;m.v[j].uv=vec2(dot(q,r)/width,dot(q,d)/depth)+.5f;
   }
@@ -232,6 +246,13 @@ struct City{
     float dis=distance(eye,p);
     if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||
        !c.intersects(p-vec3(.8f,.2f,.8f),p+vec3(.8f,2.4f,.8f)))continue;
+    if(!inside){
+     bool inWell=false;
+     for(auto&station:stations)for(auto&t:station->doorways)
+      if(t.along(p)>-max(1.f,t.depth)&&t.along(p)<t.run+.44f&&
+         abs(t.lateral(p))<max(t.width,t.shaftWidth)*.5f+.47f)inWell=true;
+     if(inWell)continue;
+    }
     people.push_back({p,d,phase,dis,id,!inside&&presets[r.weather].rain>.3f,inside});
    }
   };
@@ -280,7 +301,7 @@ struct City{
    bool overlap=false;for(auto q:drawn)if(dist(w.p,q)<.86f)overlap=true;
    if(overlap)continue;
    drawn.push_back(w.p);nearestPerson=min(nearestPerson,w.dist);
-   crowd.walker(peopleMesh,w.p,w.d,w.dist,w.phase,w.id,w.wet);
+   crowd.walker(peopleMesh,w.p,w.d,w.dist*(quality==0?1.92f:1.f),w.phase,w.id,w.wet);
    if(w.inside)peopleMesh.pane(w.p+Y*.013f,out(w.d)*.872f,w.d*1.204f,{0x0b1216,SHADOW,1});
    else contact(peopleMesh,w.p,w.d,.87f,1.304f);
   }
@@ -358,18 +379,26 @@ struct City{
   std::sort(holes.begin(),holes.end(),[&](auto&a,auto&b){
    return len2(a.center-c.eye)<len2(b.center-c.eye);
   });
-  r.environment(false,lights,holes);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
+  // Opening volumes cut static fill, never commuters or moving vehicles.
+  r.environment(false,lights);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
+  if(!holes.empty())r.environment(false,lights,holes);
+  stationMask.bind(r,stations);
   r.mark("cars");for(auto g:draws)r.draw(*g);r.mark("fronts");
-  draws.clear();
-  for(auto&[k,t]:tiles){
-   t->shells.select(c,quality==0?264:quality==1?590:900,draws,lights,1200);
-   t->ground.select(c,quality==0?286:quality==1?505:900,draws,lights,1200);
-   t->roadsGeo.select(c,quality==0?88:quality==1?241:430,draws,lights,880);
-  }
-  for(auto g:draws)r.draw(*g);
+  vector<pair<float,Tile*>> order;
+  for(auto&[k,t]:tiles)order.emplace_back(len2(center(k)-c.eye),t.get());
+  std::stable_sort(order.begin(),order.end(),[](auto&a,auto&b){return a.first<b.first;});
+  auto submit=[&](Groups Tile::*member,float distance,const char*stage){
+   draws.clear();
+   for(auto&[d,t]:order)(t->*member).select(c,distance,draws,lights,1200);
+   for(auto g:draws)r.draw(*g);
+   r.mark(stage);
+  };
+  submit(&Tile::shells,quality==0?264:quality==1?590:900,"blocks");
+  submit(&Tile::roadsGeo,quality==0?88:quality==1?241:430,"streets");
+  submit(&Tile::ground,quality==0?286:quality==1?505:900,"surface");
   r.mark("bulk");skyline.draw(r);r.mark("skyline");r.draw(far);r.mark("land");
   // Door lintels and steps occupy the openings we cut into street geometry.
-  r.world.set("numHoles",0);
+  r.world.set("hasStationMask",0);r.world.set("numHoles",0);
   for(auto g:portals)r.draw(*g);
  }
 };

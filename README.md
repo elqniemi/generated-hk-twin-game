@@ -42,7 +42,7 @@ Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4`
 | M | Search the railway map by name or station code |
 | P | Pick a starting view, including malls, homes, offices and trails |
 | T | Wait for a train, or switch ride speed between normal and 4× |
-| G | Guide to an exit or nearby station |
+| G | Show or hide a route to a departure platform, exit or nearby station |
 | R | Leave a building or return to the nearest station street |
 | F | Launch the drone or return to your original position |
 | Space and Ctrl in flight | Ascend and descend |
@@ -50,9 +50,10 @@ Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4`
 | Mouse wheel or [ and ] | Adjust vertical field of view |
 | V, N | Change weather, toggle audio |
 | H, F3, F11 | Hide the interface, view performance, toggle fullscreen |
+| F12 | Save a PNG screenshot in the native game |
 | Esc | Open settings, change seed, view sway or rendering quality |
 
-The map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for street level. A building entrance is an interaction near its façade. Face the building and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
+The map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for the station entrance. At some stations you arrive on a footbridge or in a terminal passage. Press G to follow the route dots to a platform. A building entrance is an interaction near its façade. Face the building and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
 
 ## Reproduce a view
 
@@ -68,6 +69,8 @@ The map supports dragging, wheel zoom, search and platform selection. Use Enter 
 ```
 
 A place selects an atmosphere and a camera position. For exact coordinates, use `--ground X Z YAW PITCH` or `--at X Y Z YAW PITCH`. The game uses metres east, up and south relative to the Hong Kong 1980 grid at 835000 E, 820000 N. Angles are in radians. A seed fixes the generated details for a given data snapshot. Use the same view, time, weather and quality for a visual comparison. Rendering can vary across drivers.
+
+See [camera, temporal sampling and recording](docs/rendering.md) for still and stereo movie commands.
 
 ## Tests
 
@@ -87,6 +90,6 @@ The pack covers 98 rapid-transit stations on ten MTR lines, with 26 directional 
 
 Surveyed floor shapes and mapped shop observations take precedence where available. Entry points, shop allocation, unknown heights, interiors, furniture, pedestrian movement and traffic can be approximate. Entering buildings and switching their floors loads a local plan. Not every mapped part has an accessible approach. Photographic materials, real landmarks and procedural details coexist with simplified distant buildings. The model is for exploration and should not be used for navigation.
 
-See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [streets and bridges](docs/streets.md), [shops and façades](docs/facade.md), [hiking terrain](docs/nature.md), [station interiors](docs/fitout.md), [commuters](docs/citizens.md) and [road and harbour traffic](docs/mobility.md).
+See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [streets and bridges](docs/streets.md), [shops and façades](docs/facade.md), [hiking terrain](docs/nature.md), [station approaches](docs/entrances.md), [station interiors](docs/fitout.md), [track and service geometry](docs/services.md), [sound](docs/sound.md), [commuters](docs/citizens.md) and [road and harbour traffic](docs/mobility.md).
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Geographic data also supplied by the Lands, Highways and Transport Departments, Government of the Hong Kong Special Administrative Region, MTR Corporation and Wheels Transit.

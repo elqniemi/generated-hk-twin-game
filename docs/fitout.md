@@ -25,7 +25,7 @@ The converter can take `--maps PATH` and `--output PATH`. It writes one temporar
 | 13 | 741 lift doors, 792 turnstile openings, 232 toilet openings, 68 service units, 1,571 shop frontages, 45 bank anchors and 1,149 barrier segments |
 | 14 | 304 boarding records with service ID, stop index, line, platform number, ordered station codes, boarding point, track centre and tangent |
 | 15 | 41,529 nearby choices of exit and train direction, sampled along indoor paths |
-| 16 | 3,733 level approach segments for the tactile guides |
+| 16 | 3,762 level approach segments for the tactile guides |
 
 The counts describe source records. Fitting a reader, ticket machine, sign or seat also requires enough usable floor and clearance from the walk. The station surfaces and public routes come from the [Lands Department indoor maps](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-indoor-map) and [indoor pedestrian network](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1742809197336_78665). The boarding and direction references derive from Harbour’s rail pack. See [the map and data acknowledgements](sources.md) for Lands Department, MTR Corporation, Wheels Transit, OpenStreetMap contributors and asset credits. Keep those notices with the derived data.
 
@@ -47,7 +47,7 @@ Fixtures, step subdivision, ceiling systems and placement of ads are procedural 
 
 ## Verification
 
-The native Release tests passed with 304 supported pads, 304 walkable guided exits, 278 travel legs, zero blocked pads and zero train failures. The additional geometry check found 304 clear guides and verified centre-door hardware on every boarding record. Assembling all stations separately counted 11,422,306 triangles including instanced boxes and both detail levels. Of those, 3,531,634 belong to close detail. These are aggregate offline counts.
+The native Release tests passed with 304 supported pads, 304 walkable guided exits, 278 travel legs, zero blocked pads and zero train failures. The additional geometry check found 304 clear guides and verified centre-door hardware on every boarding record. Assembling all stations separately counted 11,333,724 triangles including instanced boxes and both detail levels. Of those, 3,492,041 belong to close detail. These are aggregate offline counts.
 
 An isolated station build ran under Xvfb with Mesa llvmpipe, LLVM 22.1.2, 12 worker threads, seed 852, Fast, no HUD, station finish shader, a 1280 × 720 window and a 742 × 417 internal render. Each stationary sample used 105 frames at dwell 5. Mong Kok TWL platform 2 averaged 30.5 FPS, Kai Tak platform 1 averaged 35.3, Admiralty platform 1 averaged 50.5 and Tsim Sha Tsui platform 1 averaged 28.0. A separate Mong Kok walking pass averaged 35.2 FPS. Repeating Tsim Sha Tsui at 960 × 540 (556 × 313 internal) gave 35.8 FPS. The 30 FPS target is sensitive to scene complexity and CPU contention. The first Mong Kok frame submitted 36,927 triangles including the train and crowd, compared with 48,579 using the prior station renderer in the same scene.
 

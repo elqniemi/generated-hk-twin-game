@@ -15,6 +15,7 @@ struct Explore{
  Sound sound;
  Renderer r;
  ServiceRef chosen;
+ int arrival=-1;vec3 approachPoint{};
  int lens=0;
  float view=66,bob=1;
  bool reload=true;
@@ -23,8 +24,9 @@ struct Explore{
   db.init();city.crowd.load();rail.load();rooms.init();ui.seedInput=to_string(seed);
  }
  void reset(){
+  r.temporal.reset();
   rooms.reset();guide={};rail.riding=-1;rail.express=false;
-  chosen={};player.flying=false;reload=true;
+  chosen={};arrival=-1;player.flying=false;reload=true;
  }
  void home(){
   reset();player.place(db.floorPoint({549.8f,0,-104}),3.f);
@@ -58,6 +60,7 @@ struct Explore{
   }
  }
  void setQuality(int q){
+  r.temporal.reset();
   city.quality=r.quality=clamp(q,0,2);
 #ifndef __EMSCRIPTEN__
   PacketList::enabled=q==0&&!std::getenv("HARBOUR_NO_PACKETS");
@@ -97,7 +100,12 @@ struct Explore{
   // approach rather than proximity to the platform centre.
   city.update(db.floorPoint(s.platform),true);
   auto [spawn,target,door,cost]=approach(city,m,player);
-  player.place(spawn,yawOf(unit(horiz(target-spawn),forward(s.yaw))));
+  player.place(spawn,yawOf(unit(horiz(target-spawn),forward(s.yaw))),arrivalMode(m,door));
+  if(door>=0){arrival=id;approachPoint=target;}
+  if(door>=0&&m.doorways[door].walkway){
+   auto&t=m.doorways[door];
+   ui.notify((t.walkway==4?"Subway":t.walkway==2?"Footbridge":"Concourse")+string("   /   ")+s.en+"   "+t.label);
+  }
   player.pitch=clamp(atan2(target.y-spawn.y+.055f,max(3.f,dist(target,spawn))),-.19f,.17f);
   reload=true;
  }
@@ -120,7 +128,7 @@ struct Explore{
   rail.meet(ref,eta);
  }
  void ride(Train tr){
-  rail.board(tr);guide={};chosen={};
+  rail.board(tr);guide={};chosen={};arrival=-1;
   player.place(rail.services[tr.line].pos(tr.s),rail.viewYaw);
   coach({},0.f);
  }
@@ -242,7 +250,7 @@ struct Explore{
   if(lift(dest)){player.place(dest,player.yaw,player.mode);sound.tone=1;return;}
   auto ref=onPlatform();auto tr=ready(ref);
   if(tr.line<0){wait();return;}
-  ride(tr);sound.tone=1;
+  ride(tr);
  }
  void drone(){
   if(rooms.active()){ui.notify("Leave the building to fly");return;}
@@ -252,6 +260,11 @@ struct Explore{
    ui.notify("Drone    /    Space to rise    ·    Ctrl to descend    ·    F to return");
   }else{player=anchor;reload=true;ui.notify("Back on foot");}
  }
+ bool entering()const{
+  if(arrival<0||riding()||rooms.active()||player.flying)return false;
+  if(player.mode==arrival)return onPlatform().line<0;
+  return player.mode<0&&distance(player.p,approachPoint)<24;
+ }
  void directions(){
   if(!guide.points.empty()){guide={};return;}
   if(riding()||player.flying)return;
@@ -259,6 +272,17 @@ struct Explore{
    guide=rooms.route(player);
    if(guide.points.empty())ui.notify("R    Return to street");
    return;
+  }
+  if(entering()){
+   if(auto m=city.station(arrival)){
+    WalkGraph network(*m);
+    guide=network.departure(*m,player.mode==arrival?player.p:approachPoint);
+    if(!guide.points.empty()){
+     if(player.mode!=arrival)guide.points.insert(guide.points.begin(),approachPoint);
+     if(guide.lifts)ui.notify("Use E at the lift");
+     return;
+    }
+   }
   }
   if(auto m=city.station(player.mode)){
    WalkGraph graph(*m);guide=graph.exit(*m,player.p);
@@ -287,14 +311,16 @@ struct Explore{
  void tick(Controls in,float dt){
   float speed=rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
   float phase=player.phase;
-  bool doors=riding()&&rail.onboard.open>.5f;
+  float wasAirborne=player.jump;
   r.time+=dt*speed;rail.tick(dt*speed);
   if(riding()){
    coach(in,dt);
-   if(doors!=(rail.onboard.open>.5f))sound.tone=1;
   }else if(rooms.active())rooms.tick(city,player,in,dt);
   else player.tick(city,in,dt);
-  if(int(phase/PI)!=int(player.phase/PI)&&player.jump==0)sound.step=1;
+  if(!player.flying&&player.jump==0&&player.slide<=0){
+   if(wasAirborne>0)sound.step=1.55f;
+   else if(int(phase/PI)!=int(player.phase/PI))sound.step=1;
+  }
  }
  void display(){
   string prompt,sub=skies[r.weather]+"   /   "+(player.flying?"Drone":player.mode==-2?"Subway":player.mode==-3?"Footbridge":player.mode==-4?"Bridge":lens==1?"Camcorder":"Street");
@@ -314,7 +340,10 @@ struct Explore{
    }
    vec3 target;if(lift(target))prompt="E    Take lift "+string(target.y>player.p.y?"up":"down");
   }
-  if(!riding()&&player.mode<0&&ui.panel==PLAY)prompt=rooms.prompt(city,player);
+  if(entering()&&ui.panel==PLAY){
+   sub=db.stations[arrival].en+"   /   Entrance";
+   if(prompt.empty()&&guide.points.empty())prompt="G    Guide to a departure platform";
+  }else if(!riding()&&player.mode<0&&ui.panel==PLAY)prompt=rooms.prompt(city,player);
   if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying);
   else ui.hud(city,player,r,guide,prompt,sub,rooms);
   r.hud(ui.m,{ui.w,ui.h});

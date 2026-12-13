@@ -31,7 +31,7 @@ struct Canvas{
    }
   }
  }
- void dot(vec2 c,float radius,u32 color,float alpha=1){m.rect(vec3(c,0),X*radius*2.f,-Y*radius*2.f,{color,UICIRCLE,alpha});}
+ void dot(vec2 c,float radius,u32 color,float alpha=1,float range=0){m.rect(vec3(c,range),X*radius*2.f,-Y*radius*2.f,{color,UICIRCLE,alpha});}
  void line(vec2 a,vec2 b,float width,u32 color,float alpha=1){
   vec2 d=b-a;if(length(d)<.1f)return;
   auto n=normalize(vec2(-d.y,d.x))*width;
@@ -399,7 +399,8 @@ struct Interface:Canvas{
    center(w*.5f,y,17,prompt,amber,widthPx-16);
   }
   if(!guide.points.empty()){
-   auto p=guide.points.back();float range=distance(p,player.p);
+   float range=distance(player.p,guide.points.front());
+   for(size_t j=1;j<guide.points.size();j++)range+=distance(guide.points[j-1],guide.points[j]);
    string title=guide.goal+"    "+to_string(int(range))+" m";
    float w0=width(title)*15+36;round(w-w0-24,24,w0,36,6,ink,.86f);center(w-w0*.5f-24,42,15,title,mint);
    vec3 last=player.p;float d=0;
@@ -412,7 +413,7 @@ struct Interface:Canvas{
      vec4 clip=r.cam.vp*vec4(pos-r.cam.eye,1);if(clip.w<.5f)continue;
      vec2 pix=(vec2(clip.x,-clip.y)/clip.w+1.f)*.5f*vec2(w,h);
      float radius=clamp(23.f/clip.w,1.5f,6.f);
-     dot(pix,radius+1.6f,ink,.58f);dot(pix,radius,mint,.95f);
+     dot(pix,radius+1.6f,ink,.58f,clip.w);dot(pix,radius,mint,.95f,clip.w);
     }last=q;d+=l;
    }
   }

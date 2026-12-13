@@ -263,16 +263,7 @@ void bench(Mesh&m,vec3 p,vec3 r){
   m.box(a+Y*.52f-n*.32f,r,.08f,.94f,.065f,dark);
  }
 }
-void busStop(Mesh&m,vec3 p,vec3 r,string name){
- vec3 n=out(r);
- for(float side:{-1.6f,1.6f})m.box(p+r*side+Y*1.3f,r,.085f,2.6f,.095f,chrome);
- m.box(p+Y*2.54f+n*.42f,r,3.98f,.15f,1.27f,0xc73132);
- m.box(p+Y*2.39f+n*.86f,r,3.74f,.25f,.09f,0xbb151b);
- m.sign(p+Y*2.39f+n*.915f,r,3.56f,.24f,name.empty()?"巴士站|Bus stop":name);
- m.box(p+r*1.02f+Y*1.3f,r,1.03f,1.8f,.14f,dark);
- m.image(p+r*1.02f+Y*1.3f+n*.081f,r*.958f,Y*1.73f,POSTER,2,3,.65f);
- bench(m,p-r*.56f+n*.17f,r);
-}
+#include "bus_stop.hpp"
 // A 20 m heightfield follows the viewer. At each ring boundary the odd
 // samples are interpolated on the coarser triangle edge so there are no cracks.
 void horizon(Mesh&m,vec3 p,int quality){

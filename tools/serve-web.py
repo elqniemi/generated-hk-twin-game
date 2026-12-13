@@ -6,6 +6,7 @@ No directory listings, dynamic filesystem traversal, cookies or telemetry.
 """
 import argparse
 import gzip
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 from pathlib import Path
@@ -15,21 +16,29 @@ CHUNK=4*1024*1024
 SCRIPT="""<script>
 (async function(){
  const total=__LENGTH__,block=__BLOCK__,count=Math.ceil(total/block);
+ const checksums=__CHECKSUMS__,build='__VERSION__';
  let bytes=new Uint8Array(total),loaded=0,next=0;
  async function work(){
   while(next<count){
    const i=next++,start=i*block;
    for(let attempt=0;;attempt++){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),60000);
     try{
-     const r=await fetch('world-'+i+'.bin',{cache:'force-cache'});
+     const r=await fetch('world-'+i+'.bin',{cache:attempt?'reload':'force-cache',signal:controller.signal});
      if(!r.ok)throw Error('HTTP '+r.status);
      const data=new Uint8Array(await r.arrayBuffer());
      if(data.length!==Math.min(total-start,block))throw Error('Incomplete file');
+     if(globalThis.crypto&&crypto.subtle){
+      const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+      const hex=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+      if(hex!==checksums[i])throw Error('World data failed its integrity check');
+     }
      bytes.set(data,start);loaded+=data.length;break;
     }catch(error){
      if(attempt>=3)throw error;
      await new Promise(resolve=>setTimeout(resolve,500*2**attempt));
-    }
+    }finally{clearTimeout(timer)}
    }
    if(!failed){
     progress(.94*loaded/total);
@@ -39,9 +48,10 @@ SCRIPT="""<script>
  }
  await Promise.all(Array.from({length:5},work));
  Module.getPreloadedPackage=function(){const result=bytes.buffer;bytes=null;return result};
+ Module.locateFile=(path,base)=>base+path+'?build='+build;
  statusText.textContent='Starting WebGL 2…';
  const script=document.createElement('script');
- script.src='harbour.js';script.onerror=()=>failure('Unable to load the game. Reload to try again.');
+ script.src='harbour.js?build='+build;script.onerror=()=>failure('Unable to load the game. Reload to try again.');
  document.body.appendChild(script);
 })().catch(err=>failure('Download interrupted. Reload to resume. '+err.message));
 </script>"""
@@ -49,7 +59,11 @@ SCRIPT="""<script>
 def snapshot(root):
     data=(root/'harbour.data').read_bytes()
     html=(root/'harbour.html').read_text(encoding='utf-8')
-    js=SCRIPT.replace('__LENGTH__',str(len(data))).replace('__BLOCK__',str(CHUNK))
+    digest=lambda b:hashlib.sha256(b).hexdigest()
+    sums=[digest(data[i:i+CHUNK]) for i in range(0,len(data),CHUNK)]
+    version=digest((root/'harbour.js').read_bytes()+(root/'harbour.wasm').read_bytes())[:16]
+    js=(SCRIPT.replace('__LENGTH__',str(len(data))).replace('__BLOCK__',str(CHUNK))
+        .replace('__CHECKSUMS__',repr(sums)).replace('__VERSION__',version))
     html,n=re.subn(r'<script\s+[^>]*src="(?:\./)?harbour\.js"[^>]*>\s*</script>',lambda _:js,html)
     if n!=1:
         raise ValueError('Missing game loader')

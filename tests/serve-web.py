@@ -30,6 +30,8 @@ try:
             conn.close()
     html=load('?quality=0&place=macchina&enter')
     assert b'Module.getPreloadedPackage' in html and b'Loading Hong Kong' in html
+    assert not any(key in html for key in (b'__VERSION__',b'__LENGTH__',b'__CHECKSUMS__',b'__BLOCK__'))
+    assert load('harbour.js?build=123')==(build/'harbour.js').read_bytes()
     assert b'WASD' in html and not load('harbour.wasm',method='HEAD')
     for name in ['cover.jpg','icon.svg','harbour.wasm','harbour.js']:
         assert load(name)==(build/name).read_bytes(),name
@@ -38,6 +40,7 @@ try:
     h=sha256()
     with ThreadPoolExecutor(max_workers=5) as pool:
         for chunk in pool.map(load,[f'world-{i}.bin' for i in range(count)]):
+            assert sha256(chunk).hexdigest().encode() in html
             h.update(chunk)
     assert h.hexdigest()==sha256(data.read_bytes()).hexdigest()
     for bad in ['../README.md','%2e%2e/README.md','.git/config','src/main.cpp','harbour.data',

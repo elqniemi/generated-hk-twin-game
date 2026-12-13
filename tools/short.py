@@ -75,9 +75,9 @@ def cards(path):
         line(a+.05,b,'City',rf'\move({x-2},{y+51},{x-2},{y+43},0,230)\fs72\fad(125,190)',title)
     slug(.1,5.83,'IN-GAME FOOTAGE    /    SEED 852','Hong Kong at 1:1 scale',width=862)
     slug(10.03,13.89,'OPENSTREETMAP   +   HONG KONG SURVEYS','Procedural 3D streets',width=960)
-    slug(22,25.89,'RIDE THE MTR','98 stations on 10 lines',width=910)
-    slug(26,29.89,'WALKABLE INTERIORS','280,434 building parts',width=920)
-    slug(30.06,32.96,'WAN CHAI    /    灣仔','Macchina',width=580)
+    slug(22,23.98,'RIDE THE MTR','98 stations on 10 lines',width=910)
+    slug(24.02,27.98,'WALKABLE INTERIORS','280,434 building parts',width=920)
+    slug(28.06,32.96,'WAN CHAI    /    灣仔','Macchina',width=580)
     line(39.49,44,'Shape',r'\pos(0,0)\p1\fad(300,0)\c&H1D1008&\alpha&H55&',
          'm 0 0 l 1920 0 1920 1080 0 1080',0)
     line(39.55,44,'Title',r'\pos(967,414)\fs110\fsp18\fad(290,0)','HARBOUR')
@@ -112,12 +112,16 @@ def render():
         result=dest/'short.mp4'
         sound(cuts,dest/'short.wav')
         cards(dest/'short.ass')
-        filters='ass=short.ass,fade=t=out:s=1039:n=16,scale=in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p'
+        filters=('ass=short.ass,fade=t=out:s=1039:n=16,'
+                 'scale=in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv:'
+                 'flags=lanczos+accurate_rnd+full_chroma_int,format=yuv420p,'
+                 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709')
         cmd=[*FF,'-v','warning','-xerror','-filter_threads','2','-f','rawvideo','-pix_fmt','yuv444p',
              '-video_size','1920x1080','-framerate',str(RATE),'-i','pipe:0','-i','short.wav',
              '-map','0:v','-map','1:a','-vf',filters,'-fps_mode','passthrough',
              '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-color_range','tv',
-             '-c:v','libx264','-preset','fast','-crf','16','-maxrate','22M','-bufsize','33M',
+             '-c:v','libx264','-x264-params','colorprim=bt709:transfer=bt709:colormatrix=bt709',
+             '-preset','fast','-crf','16','-maxrate','22M','-bufsize','33M',
              '-threads:v','6','-pix_fmt','yuv420p','-c:a','aac','-b:a','256k','-ar',str(HZ),
              '-metadata','title=Harbour 香港   /   Hong Kong at 1:1 scale',
              '-metadata','comment=Gameplay footage. Seed 852. Original score Harbour Light.',

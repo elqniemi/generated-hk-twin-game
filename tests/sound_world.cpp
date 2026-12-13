@@ -69,7 +69,9 @@ void walk(Explore&g,const string&file,vec3 start,float yaw){
  g.player.place(g.city.surfacePoint(start),yaw);
  // Enable the same seeded vehicle sampling without City::populate's GPU
  // uploads. Its proximity hint is otherwise reset to 100 for headless use.
- g.city.nearestCar=30.999f;g.r.time=23;g.r.weather=3;
+ // At this light phase a pair of vehicles passes the entrance before
+ // braking on Argyle Street. Phase 23 now tests a quiet red light.
+ g.city.nearestCar=30.999f;g.r.time=6.75f;g.r.weather=3;
  constexpr int frames=hz/30,blocks=14*30;
  vector<int16_t> pcm;
  if(!file.empty())pcm.reserve(2*frames*blocks);

@@ -14,11 +14,11 @@ float noise(vec2 p){
 uniform sampler2D dome;
 uniform int weather;
 vec3 airColor(){
- if(weather==0)return vec3(.258,.33,.442);
- if(weather==1)return vec3(.695,.773,.838);
+ if(weather==0)return vec3(.234,.322,.456);
+ if(weather==1)return vec3(.609,.710,.813);
  if(weather==2)return vec3(.082,.107,.177);
  if(weather==3)return vec3(.603,.647,.667);
- return vec3(.877,.679,.516);
+ return vec3(.879,.661,.495);
 }
 vec3 sky(vec3 d){
  float facing=weather==4?.871:.224;

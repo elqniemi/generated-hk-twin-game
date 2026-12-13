@@ -30,11 +30,11 @@ struct Explore{
  }
  void home(){
   reset();player.place(db.floorPoint({549.8f,0,-104}),3.f);
-  player.pitch=.089f;rail.clock=2;r.time=2;
+  player.pitch=.089f;rail.clock=r.time=68.38f;
  }
  void visitPlace(int index){
   const auto&t=places.at(index);
-  reset();r.weather=t.weather;r.time=rail.clock=2;
+  reset();r.weather=t.weather;r.time=rail.clock=t.code=="mong-kok"?68.38f:2.f;
   if(t.code=="train"){
    int id=db.ids.at("MOK");
    for(auto ref:rail.departures[id]){

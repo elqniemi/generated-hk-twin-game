@@ -1,0 +1,42 @@
+// Fixed world-space drops. Only the volume edges wrap as the lens moves.
+// A short strip approximates each trajectory over a finite shutter time.
+uniform float rain,day,time,nearFade,seed,alphaScale;
+uniform vec3 eye,lightCenter;
+uniform vec2 viewport;
+uniform mat4 vp,zenithVP;
+uniform sampler2DShadow zenithDepth;
+out vec2 st;
+out vec4 tint;
+vec3 particle(float ordinal){
+ vec3 v=fract(ordinal*vec3(.10319,.10302,.09737));
+ v+=dot(v,v.yzx+33.33);
+ return fract((v.xxy+v.yzz)*v.zyx);
+}
+void main(){
+ float id=float(gl_VertexID/6)+seed;
+ int k=gl_VertexID%6;
+ vec3 q=particle(id+4.23),s=particle(id+.7313);
+ float wind=.69+.31*sin(.81*time);
+ vec3 speed=vec3((1.78+.61*wind)*rain,-(5.3+4.2*s.y),rain*(-.87-.61*wind));
+ vec3 size=vec3(29.,18.,29.);
+ vec3 p=mod((q-.5)*size+time*vec3(2.2*rain,speed.y,speed.z)+vec3(.39*sin(time*.81),0.,0.)-eye+size*.5,size)-size*.5;
+ float len=length(p);
+ float strength=smoothstep(nearFade,nearFade+1.4,len)*(1.-smoothstep(8.7,14.,len));
+ strength*=1.-smoothstep(6.7,9.,abs(p.y));
+ vec4 a=vp*vec4(p,1.);
+ if(a.w<.14||strength<.001||any(greaterThan(abs(a.xy),vec2(a.w+.87)))){
+  gl_Position=vec4(0.,0.,-2.,1.);st=vec2(0.);tint=vec4(0.);return;
+ }
+ vec3 overhead=(zenithVP*vec4(p+eye-lightCenter,1.)).xyz*.5+.5;
+ strength*=textureLod(zenithDepth,vec3(overhead.xy,overhead.z-.000071),0.);
+ float shutter=.014+.023*s.z;
+ vec4 b=vp*vec4(p-speed*shutter,1.);
+ vec2 direction=(b.xy/max(.01,b.w)-a.xy/a.w)*viewport;
+ vec2 across=vec2(direction.y,-direction.x)/max(.001,length(direction));
+ st=vec2(k==0||k==3||k==5?-1.:1.,k==2||k==4||k==5?1.:0.);
+ vec4 pos=mix(a,b,st.y);
+ pos.xy+=across*st.x*pos.w*(1.09+.63*s.z)/viewport;
+ gl_Position=pos;
+ vec3 reflected=mix(vec3(.41,.541,.72),vec3(.793,.862,.974),day);
+ tint=vec4(reflected,strength*alphaScale*(.056+.254*s.x*s.x)*(.42+rain*.58));
+}

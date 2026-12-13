@@ -1,8 +1,10 @@
 #pragma once
 #include "passages.hpp"
 #include "ambient.hpp"
+#include "traffic.hpp"
 #include "rail.hpp"
 #include "skyline.hpp"
+#include "distant.hpp"
 #include "streetscape.hpp"
 #include "concourse_mask.hpp"
 struct Tile{
@@ -113,7 +115,7 @@ struct City{
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
  vector<std::unique_ptr<Metro>> stations;
- GPU far;vec3 origin=vec3(1e6),focus=vec3(1e6);
+ Distant distant;GPU far,sea;vec3 origin=vec3(1e6),focus=vec3(1e6);
  int quality=2;
  bool below=false,streaming=false;
  unsigned revision=0;
@@ -141,6 +143,7 @@ struct City{
   auto horizonCenter=round(horiz(eye)/80.f)*80.f;
   if(origin!=horizonCenter&&!underground){
    origin=horizonCenter;Mesh m;horizon(m,origin,quality);far.upload(m);
+   m.clear();m.rect(at(origin,.69f),X*13600.f,Z*13600.f,{0x527588,SEA});sea.upload(m);
   }
   stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){
    return dist(m->s.platform,eye)>=stationRadius;
@@ -220,6 +223,19 @@ struct City{
   }
   m.transparent.insert(m.transparent.end(),m.idx.begin()+end,m.idx.end());m.idx.resize(end);
  }
+ // Project the headlamp and brake-light return onto the same triangulated
+ // road surface as the car, with the brighter end next to each lamp.
+ static void lightPool(Mesh&m,vec3 start,vec3 direction,float w,float length,Paint color){
+  auto r=out(direction);auto s=start+r*w*.36f,t=start-r*w*.36f;
+  vec3 end=start+direction*length;
+  size_t endIdx=m.idx.size(),first=m.v.size();
+  Surface::groundPoly(m,{s,t,end-r*w,end+r*w},color,.102f,1);
+  for(size_t j=first;j<m.v.size();j++){
+   vec3 q=m.v[j].pos-start;
+   m.v[j].uv=vec2(dot(q,r)/w,dot(q,direction)/length);
+  }
+  m.transparent.insert(m.transparent.end(),m.idx.begin()+endIdx,m.idx.end());m.idx.resize(endIdx);
+ }
  void populate(Renderer&r){
   auto&c=r.cam;auto eye=c.eye;auto time=r.time;
   peopleMesh.clear();carsMesh.clear();
@@ -262,22 +278,18 @@ struct City{
   if(c.interior<.99f)for(auto&[k,t]:tiles)if(t->lod==2&&dist(center(k),eye)<231){
    for(auto&f:t->paths)if(!(f.flags&8))walks(f,false);
    for(auto&f:t->loops)if(seen.insert(f.id).second){
-    RNG rng(f.id+374);
-    int count=max(1,int(f.a/117.f));float speed=rng.range(5.2f,9.3f);
-    float clock=time*speed+f.a*rng.f();
-    for(int j=0;j<count;j++){
-     auto id=rng.next();int kind=rng.i(10);
-     float t=clock+j*f.a/count;
+    roadflow::vehicles(f,time,[&](const roadflow::Car&vehicle,roadflow::Motion motion,float t){
+     auto id=vehicle.id;
+     auto type=vehicle.type;
+     float width=vehicle.width,depth=vehicle.length;
      vec3 d=X;
      auto p=along(f.p,t,f.a,d);float dis=dist(p,eye);
-     if(dis>108)continue;
+     if(dis>108)return;
      vec3 ahead=along(f.p,t+2.6f,f.a,d),behind=along(f.p,t+f.a-2.6f,f.a,d);d=unit(horiz(ahead-behind));
      p=db.floorPoint(p,.074f);
      auto grade=unit(db.floorPoint(ahead)-db.floorPoint(behind),d);
      nearestCar=min(nearestCar,distance(p,eye));
-     if(dot(p-eye,c.dir)<-5||!c.intersects(p-vec3(6.1f,1,6.1f),p+vec3(6.1f,4.9f,6.1f)))continue;
-     int type=kind<4?1:kind==9?2:kind==8?3:0;
-     float width=type==2?2.54f:type==3?2.28f:1.88f,depth=type==2?11.2f:type==3?7.05f:4.83f;
+     if(dot(p-eye,c.dir)<-5||!c.intersects(p-vec3(6.1f,1,6.1f),p+vec3(6.1f,4.9f,6.1f)))return;
      vec3 axis=d*((depth-width)*.5f);
      Body body{p-axis,p+axis,width};
      bool overlap=false;
@@ -287,11 +299,23 @@ struct City{
       if(min(min(distance(a,body.a),distance(b,body.b)),min(distance(c,other.a),distance(e,other.b)))
          <.5f*(width+other.width)+.44f){overlap=true;break;}
      }
-     if(overlap)continue;
+     if(overlap)return;
      cars.push_back(body);
-     mobility::roadAtSpeed(carsMesh,p,grade,type,id,dis,time,quality,speed);
+     bool braking=motion.speed<.18f||motion.accel<-.5f;
+     vec3 turnDir;
+     along(f.p,t+min(11.f,5.5f+.63f*motion.speed),f.a,turnDir);
+     float turn=dot(turnDir,out(d));
+     int indicator=abs(turn)>.459f&&fract(time*1.48f+float(id%11)*.091f)<.487f?(turn>0?1:-1):0;
+     float steer=.58f*dot(out(d),unit(horiz(ahead-p),d));
+     mobility::roadAtTravel(carsMesh,p,grade,type,id,dis,motion.travel,quality,braking,indicator,steer);
      contact(carsMesh,p,d,width*1.41f,depth+1.15f);
-    }
+     if(quality>0&&dis<48&&presets[r.weather].day<.94f)for(int side:{-1,1}){
+      vec3 offset=out(d)*((width*.5f-.25f)*side);
+      lightPool(carsMesh,p+offset+d*(depth*.5f-.2f),d,1.56f,7.5f,{0xffedcc,61,.19f});
+      lightPool(carsMesh,p+offset-d*(depth*.5f-.16f),-d,.58f,braking?3.7f:2.6f,
+         {side==indicator?0xff9113u:0xff2210u,61,braking?.44f:.184f});
+     }
+    });
    }
   }
   std::sort(people.begin(),people.end(),[](auto&a,auto&b){return a.dist<b.dist;});
@@ -397,9 +421,23 @@ struct City{
   submit(&Tile::shells,quality==0?264:quality==1?590:900,"blocks");
   submit(&Tile::roadsGeo,quality==0?88:quality==1?241:430,"streets");
   submit(&Tile::ground,quality==0?286:quality==1?505:900,"surface");
-  r.mark("bulk");skyline.draw(r);r.mark("skyline");r.draw(far);r.mark("land");
+  r.mark("bulk");
+  bool cached=PacketList::enabled&&!std::getenv("HARBOUR_NO_DISTANT")&&
+      c.interior<.01f&&abs(c.dir.y)<.958f&&c.fov<95.f&&abs(c.roll)<.071f;
+  if(cached)for(auto&[id,s]:skyline.landmarks)
+   if(len2(c.eye-clamp(c.eye,s.lo,s.hi))<sq(113.f)&&c.intersects(s.lo,s.hi)){cached=false;break;}
+  if(cached){
+   distant.draw(r,origin,[&]{skyline.draw(r);r.draw(far);});r.skyPending=false;
+   // The distant pass clears local light uniforms on a cache miss. Restore
+   // them on every frame so a still camera and a returning one agree.
+   r.environment(false,lights);
+  }else{
+   skyline.draw(r);r.mark("skyline");r.draw(far);
+  }
   // Door lintels and steps occupy the openings we cut into street geometry.
   r.world.set("hasStationMask",0);r.world.set("numHoles",0);
+  r.draw(sea);r.mark("land");
+  r.streetRain=true;r.covered=rail.riding>=0;
   for(auto g:portals)r.draw(*g);
  }
 };

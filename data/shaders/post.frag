@@ -34,7 +34,7 @@ vec3 antialias(vec3 c,vec2 p){
  vec3 edge=(t<low||t>high)?a:b;
  return mix(c,edge,.57+.16*isolated);
 }
-float contactOcclusion(vec2 p,float depth,float z){
+float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
  // Reconstruct the local tangent plane. A constant-depth difference is not
  // a valid occlusion test on a sloping platform, wall or hillside.
  vec3 origin=pointAt(p,depth);
@@ -59,10 +59,18 @@ float contactOcclusion(vec2 p,float depth,float z){
   float normalDot=dot(n,v)*inversesqrt(l2);
   float relative=l2/(radius*radius);
   float sampleOcclusion=max(.0,normalDot-.096);
-  sum+=sampleOcclusion*max(.0,1.-relative)/(1.+2.*relative);
+  float occlusion=sampleOcclusion*max(.0,1.-relative)/(1.+2.*relative);
+  sum+=occlusion;
+  // Share the occlusion rays with a short-range one-bounce estimate.
+  // Bright shopfronts and sunlit walls tint the nearby pavement.
+  if(quality==2&&occlusion>.02&&z<48.){
+   vec3 incoming=textureLod(scene,q,2.).rgb;
+   bounce+=min(incoming*incoming,vec3(2.2))*occlusion;
+  }
   dir=mat2(-.737,.676,-.676,-.737)*dir;
  }
  float ao=sum/float(steps);
+ bounce*=3.7/float(steps);
  return clamp(1.-2.41*ao,.445,1.);
 }
 vec3 film(vec3 x){
@@ -74,9 +82,26 @@ vec3 film(vec3 x){
  vec3 t=sqrt(max(mapped,vec3(.0)));
  float l=luminance(t);
  float k=smoothstep(.25,1.32,luminance(y));
- t=mix(vec3(l),t,.947+.027*k);
+ t=mix(vec3(l),t,.916+.067*k);
+ vec3 shadows=vec3(.986,1.,1.029);
+ vec3 highlights=vec3(1.019,1.007,.984);
+ t*=mix(shadows,highlights,smoothstep(.04,.83,l));
  t=t*(1.048+.025*t)-.021;
  return t;
+}
+// A drop is tied to a ground cell and simulation time. A second offset
+// lattice lets two expanding rings cross without camera-space swimming.
+vec2 rings(vec2 p,float t){
+ vec2 cell=floor(p);
+ float q=hash(cell+seed);
+ vec2 center=vec2(q,hash(cell*.874+.75))*.54+.23;
+ vec2 v=fract(p)-center;
+ float d=length(v),age=fract(t+q*7.);
+ float radius=age*(.112+.118*q);
+ float width=clamp(.015+fwidth(d)*.48,.013,.043);
+ float a=(d-radius)/width;
+ float pulse=a*exp(-a*a*1.52)*smoothstep(.0,.11,age)*(1.-age);
+ return v/max(.008,d)*pulse;
 }
 void main(){
  vec2 original=tc;
@@ -99,8 +124,12 @@ void main(){
  float depth=texture(depthTex,tc).x,z=linearDepth(depth);
  if(quality>0){
   col=mix(col,antialias(col,tc),temporalPhase>=0?.31:1.);
-  float ao=contactOcclusion(tc,depth,z);
-  if(z<112.&&depth<.99999)col*=mix(ao,1.,smoothstep(68.,112.,z));
+  vec3 bounce=vec3(0.);
+  float ao=contactOcclusion(tc,depth,z,bounce);
+  if(z<112.&&depth<.99999){
+   col*=mix(ao,1.,smoothstep(68.,112.,z));
+   col=sqrt(col*col+(.011+.215*col)*bounce);
+  }
  }
  if(raw.a>.935&&z<4600.){
   vec3 p=pointAt(tc,depth);
@@ -122,7 +151,12 @@ void main(){
   vec3 p=pointAt(tc,depth),d=normalize(p);
   vec2 q=(p.xz+eye.xz)*1.1;
   float rip=(noise(q*4.)-.5)*.014+(noise(q*1.5)-.5)*.026;
-  vec3 r=reflect(d,normalize(vec3(rip,1.,rip*.6)));
+  vec2 slope=vec2(rip,rip*.6);
+  if(quality>0&&rain>.01&&interior<.01&&z<27.&&raw.a>.27){
+   vec2 wave=rings(q*1.18,.98*time)+rings(q*1.36+.56,time*1.447);
+   slope+=wave*rain*.28*(1.-smoothstep(8.,27.,z))*smoothstep(.145,.75,raw.a);
+  }
+  vec3 r=reflect(d,normalize(vec3(slope.x,1.,slope.y)));
   float hit=0.;vec3 ref=vec3(0.);
   if(quality>0){
    float ds=max(.06,z*.03),t=ds*(1.+hash(gl_FragCoord.xy+float(max(temporalPhase,0))*.7161));
@@ -138,7 +172,8 @@ void main(){
     t+=ds;ds*=1.14;
    }
   }
-  vec2 mir=vec2(tc.x+rip*.15,clamp(1.-tc.y+rip,.0,1.));
+  vec4 projected=vp*vec4(r,0.);
+  vec2 mir=clamp(projected.xy/max(.02,projected.w)*.5+.5,vec2(.002),vec2(.998));
   vec3 blur=textureLod(scene,mir,quality>0?3.:0.).rgb;
   ref=mix(blur,ref,hit);
   col=mix(col,ref,raw.a*(.46+.47*pow(1.-abs(d.y),3.)));
@@ -149,7 +184,7 @@ void main(){
   bloom+=max(vec3(0.),textureLod(scene,tc,6.).rgb-.59)*.153;
   col+=bloom*(hdr==1?.63:1.);
  }
- if(rain>.0&&interior<.99){
+ if(quality==0&&rain>.0&&interior<.99){
   vec2 p=tc*vec2(131.,8.);
   p.x+=p.y*.9;p.y+=time*9.;
   float v=hash(floor(p));

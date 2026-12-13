@@ -4,9 +4,11 @@
 
 ## Rendering modes
 
-* **Fast** renders the world at 58% of the window dimensions. It keeps the geometry, shop photography and text. Native Fast also tests groups of triangles and individual instances against the camera and a conservative building visibility buffer. It drops some fine trim, very thin objects and distant details. It uses a simpler lighting pass.
+* **Fast** renders the world at 58% of the window dimensions. It keeps the geometry, shop photography and text. Native Fast also tests groups of triangles and individual instances against the camera and a conservative building visibility buffer. It drops some fine trim, very thin objects and distant details. It uses a simpler lighting pass. On a level or moderately tilted lens, native Fast reprojects a depth image for the distant skyline. The source position and angle snap to a fixed world grid, independently of the direction of approach. Steep views, extreme lenses and nearby landmarks use direct drawing. Set `HARBOUR_NO_DISTANT=1` to compare.
 * **Balanced** starts at 84%. It uses material normal and roughness maps, sky and sun visibility maps, contact occlusion and screen-space reflection. It integrates subpixel samples from earlier frames at the full display resolution.
 * **High** starts at the display resolution. It increases geometry range, near detail, lighting resolution, crowd budget and occlusion sampling. Native Balanced and High preserve bright highlights in a floating-point intermediate buffer. The WebGL build uses RGBA8.
+
+On Balanced and High, rain falls in the scene. The sky depth map shelters drops under roofs and the ground shader scatters expanding ripples through puddles. Screen-space reflections use the current frame and fade as the reflected surface leaves the view. Rain and ripples are driven by world coordinates, seed and simulation time.
 
 All settings keep the interface at window resolution. Override the internal size with `--scale`. The cost of the scene also depends on the number of building edges, surfaces, fittings, moving vehicles and characters in view. F3 displays the internal resolution and the number of triangles submitted for the last frame.
 

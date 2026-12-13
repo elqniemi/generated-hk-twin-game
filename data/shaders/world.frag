@@ -31,17 +31,29 @@ vec2 visibility(vec3 n,float diff,float dist){
   a+=texture(solarDepth,q+vec3(stepB,0.))+texture(solarDepth,q-vec3(stepB,0.));
   lit=mix(a*.25,1.,fade);
  }
- vec3 u=(zenithVP*vec4(p+n*.94,1.)).xyz*.5+.5;
- float skyfade=smoothstep(.37,.48,max(abs(u.x-.5),abs(u.y-.5)));
- u.z-=.00056;
- vec2 dx=vec2(.006,.011),dy=vec2(-dx.y,dx.x);
- float skyView=texture(zenithDepth,u)*1.6;
- skyView+=texture(zenithDepth,u+vec3(dx,0.))+texture(zenithDepth,u-vec3(dx,0.));
- skyView+=texture(zenithDepth,u+vec3(dy,0.))+texture(zenithDepth,u-vec3(dy,0.));
- u.z-=.003;
- skyView+=texture(zenithDepth,u+vec3(.039,.015,0.))+texture(zenithDepth,u+vec3(-.039,-.015,0.));
- skyView+=texture(zenithDepth,u+vec3(-.015,.039,0.))+texture(zenithDepth,u+vec3(.015,-.039,0.));
- return vec2(lit,mix(skyView/9.6,1.,skyfade));
+ // Approximate the visible sky over a street with samples heading
+ // towards the horizon. Each ring tests a higher point on an ascending
+ // ray. Weight the azimuth towards the hemisphere faced by a vertical wall.
+ vec3 u=(zenithVP*vec4(p+n*.43,1.)).xyz*.5+.5;
+ float skyfade=smoothstep(.316,.479,max(abs(u.x-.5),abs(u.y-.5)));
+ u.z-=.000346;
+ float visibility=texture(zenithDepth,u)*1.5;
+ float weight=1.5;
+ vec2 v=vec2(.807,.591);
+ float s=quality==2?1./218.:1./162.;
+ vec2 outward=(zenithVP*vec4(n,0.)).xy/(2.*s);
+ int rays=quality==2?15:9;
+ for(int k=0;k<15;k++){
+  if(k>=rays)break;
+  float t=(float(k)+.4)/float(rays);
+  float sweep=.34+20.*t*t;
+  float rise=.29+sweep*(1.56-.95*t);
+  float a=clamp(1.+1.47*dot(outward,v),.024,2.);
+  visibility+=a*texture(zenithDepth,u+vec3(v*sweep*s,-rise/1410.));
+  weight+=a;
+  v=mat2(-.73737,.67549,-.67549,-.73737)*v;
+ }
+ return vec2(lit,mix(visibility/weight,1.,skyfade));
 }
 float seam(vec2 st,float scale){
  vec2 p=abs(fract(st)-.5);
@@ -79,6 +91,14 @@ void main(){
    vec4 t=limits[i];
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
+ }
+ if(M==61){
+  float t=clamp(uv.y,0.,1.);
+  float a=abs(uv.x)/(.38+.62*t);
+  float mask=(1.-smoothstep(.0,.97,a))*(1.-smoothstep(.0,1.,t));
+  float grit=texture(surfaces,vec3(P.xz*.691,11.)).g;
+  frag=vec4(C*(.89+.31*grit),mask*E*(1.-day*.88)*(.54+wet*.52));
+  return;
  }
  if(M==58){
   float t=mod(time+(E>3.?27.:0.),54.);
@@ -190,20 +210,27 @@ void main(){
   albedo=mix(mix(C*.3,g,.89),concrete,rim*(1.-.49*isGlass));
   albedo+=vec3(.86,.64,.41)*lit*.72*(1.-rim);
   if(abs(n.y)>.9)albedo=C*.74;
-  emit=.11+lit*.92*(1.-rim);
+  float service=hash(floor(C.xy*255.)+seed);
+  float street=1.-smoothstep(4.,94.+service*58.,P.y);
+  float grain=hash(floor(P.xz*.052)+floor(P.y*.104)*.675+seed);
+  albedo*=vec3(.94,.955,.988)*(.895+.135*service+.17*grain)*(1.-.42*street);
+  emit=.074+lit*1.03*(1.-rim);
  }else if(M==46){
   vec2 loc=(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.);
   vec3 image=texture(landscape,loc).rgb;
-  float vegetation=smoothstep(.011,.082,image.g-image.r);
+  // DOPM100 includes the skylight and atmospheric veil of the original
+  // photograph. Remove that cyan cast before applying the simulated sky.
+  vec3 ground=max(vec3(.018),image*vec3(1.13,.955,1.008)-vec3(.062,.119,.153));
+  float vegetation=smoothstep(.025,.132,P.y*.00072+image.g-image.r-.23*image.r);
   vec2 q=P.xz;
-  float forest=.31*noise(q*.018)+.59*noise(q*.154)+.24*noise(q*.418);
-  float relief=clamp(.17+.85*n.y,.16,1.);
-  vec3 hill=mix(image*vec3(.87,.99,.8),vec3(.11,.23,.118),vegetation*.4);
-  hill*=.64+.69*forest;
-  vec3 urban=image*vec3(.95,.97,1.)*(.79+.44*noise(q*.065));
-  albedo=mix(urban,hill,vegetation)*1.32*relief;
-  if(max(image.r,max(image.g,image.b))>.957)albedo=vec3(.15,.26,.18)*(.6+forest*.7);
-  emit=.052;
+  float canopy=.36*noise(q*.016)+.41*noise(q*.084)+.23*noise(q*.267);
+  float relief=clamp(.24+.78*n.y,.26,1.);
+  vec3 hill=mix(ground*vec3(.8,1.,.86),vec3(.073,.151,.093),vegetation*.46);
+  hill*=.38+1.17*canopy;
+  vec3 urban=ground*vec3(.86,.917,1.015)*(.56+.72*noise(q*.05));
+  albedo=mix(urban,hill,vegetation)*1.12*relief;
+  if(max(image.r,max(image.g,image.b))>.957)albedo=vec3(.114,.205,.117)*(.57+canopy*.74);
+  emit=.023;
  }else if(M>=34&&M<=38){
   natureMaterial(M,uv,P,N,dist,n,albedo,rough);
  }else if(M==52){
@@ -248,20 +275,32 @@ void main(){
     albedo*=.829+.233*grit+.178*noise(q*.4);
     if(M==57)albedo*=1.-.15*seam(P.xz*vec2(.34,.181),.0035);
    }else if(M>=53)albedo*=.853+.27*noise(P.xz*.54);
-   float water=noise(q*.34)+.27*noise(q*1.65)+.1*noise(q*6.);
-   float puddle=smoothstep(.68,.76,water)*wet;
+   float carrier=texture(surfaces,vec3(q*.048,11.)).r;
+   float wetSurface=noise(q*.35+.46*carrier)+.31*noise(q*1.71)+.106*noise(q*5.7);
+   float water=wetSurface-.1*det.z+.05*carrier;
+   float puddle=smoothstep(.686,.752,water)*wet;
+   float spall=texture(surfaces,vec3(P.xz*1.164,12.)).r;
+   albedo*=(.73+.306*noise(q*.139)+.263*spall);
+   if(road){
+    float dust=texture(surfaces,vec3(q*.453,13.)).g;
+    float bitumen=smoothstep(.435,.6,dust)*smoothstep(.42,.694,carrier);
+    albedo=mix(albedo,albedo*vec3(.617,.592,.578),.77*bitumen);
+    rough=clamp(rough+.25*(spall-.56)-.16*bitumen,.23,.91);
+    albedo*=vec3(.929,.945,.94);
+   }
    albedo*=1.-.33*wet-.14*puddle;
    rough=mix(rough,.05,puddle);
-   shine=(road?.32:.16)*wet+.52*puddle;
+   shine=(road?.235:.119)*wet+(.385+.298*carrier)*puddle;
    n=normalize(mix(n,vec3(0,1,0),.9*puddle));
   }
   if(M==10||M==31){
    vec3 image=texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb;
    float m=noise(P.xz*.19);
+   image=max(vec3(.026),image*vec3(.95,.858,.908)-vec3(.035,.087,.11));
    float green=smoothstep(.016,.083,image.g-image.r);
    if(M==10)albedo*=.59+.47*m;
    float distanceFade=smoothstep(69.,423.,dist);
-   albedo=mix(albedo,image*vec3(1.13,1.22,1.1)*(.78+.46*m),distanceFade*.93);
+   albedo=mix(albedo,image*vec3(.9,.934,.913)*(.64+.55*m),distanceFade*.93);
   }
  }else if(M==16&&emit<.02&&quality>=2&&dist<38.){
   // Subtle variations in painted joinery and powder-coated fittings.
@@ -299,9 +338,9 @@ void main(){
   float ruffle=noise(p*vec2(1.7,5.4)-wind)*(small+.26);
   float f=.5*swell+.32*ripple+.22*ruffle;
   n=normalize(vec3(.23*(swell-ripple),1.,.54*(f-.49)));
-  albedo=mix(vec3(.024,.077,.113),vec3(.081,.277,.317),day)*(.54+.83*f);
+  albedo=mix(vec3(.024,.077,.113),vec3(.046,.203,.224),day)*(.54+.83*f);
   vec3 ref=reflect(-v,n);
-  albedo=mix(albedo,sky(ref),.29+.48*pow(1.-abs(dot(n,v)),4.));
+  albedo=mix(albedo,sky(ref),.20+.343*pow(1.-abs(dot(n,v)),4.));
   albedo+=vec3(.21,.173,.107)*smoothstep(.926,.98,dot(ref,sun))*exp(-abs(f-.72)*19.);
   emit=.18;rough=.1;shine=.98;
  }else if(M==25){
@@ -341,7 +380,7 @@ void main(){
  vec3 reflection=vec3(0.);
  if(exterior){
   vec2 light=visibility(n,diff,dist);
-  float exposed=mix(.247,1.,light.y*light.y);
+  float exposed=mix(.169,1.,light.y*(.328+.672*light.y));
   float hemi=clamp(.47+.51*n.y,-.0,1.);
   vec3 fromAbove=mix(vec3(.018,.04,.084),vec3(.391,.491,.638),day);
   vec3 fromBelow=mix(vec3(.009,.014,.026),vec3(.149,.15,.152),day);
@@ -349,7 +388,7 @@ void main(){
   if(weather==3)fromAbove*=vec3(.76,.79,.79);
   irradiance=mix(fromBelow,fromAbove,hemi)*exposed;
   // Soft warm bounce from sunlit elevations opposite the camera.
-  irradiance+=vec3(.072,.048,.033)*(1.-max(0.,n.y))*day*(1.-cloud*.7);
+  irradiance+=vec3(.098,.063,.041)*(1.-max(0.,n.y))*(.47+.53*light.y)*day*(1.-cloud*.7);
   vec3 direct=weather==4?vec3(1.76,.736,.232):vec3(1.69,1.48,1.27);
   float solar=light.x*(weather==4?.88:day*day)*(1.-cloud*.942);
   irradiance+=diff*direct*solar;
@@ -362,7 +401,9 @@ void main(){
    vec3 indirect=mix(fromBelow*.41,fromAbove,viewSky);
    reflection+=indirect*mix(f0,vec3(.53),grazing)*(1.-rough)*(.66+.26*shine);
   }
-  if(M==24){irradiance=vec3(.73);reflection*=.14;}
+  if(M==24){irradiance=vec3(.68);reflection*=.14;}
+  if(M==46)irradiance*=.87;
+  if(M==44)irradiance=mix(irradiance,vec3(.155,.19,.237),.24*day);
  }else{
   irradiance=mix(vec3(.246,.263,.29),vec3(.457,.496,.535),.51+.49*n.y);
   reflection+=vec3(.108,.113,.117)*mix(f0,vec3(.52),grazing)*(1.-rough);
@@ -393,8 +434,19 @@ void main(){
  vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection;
  vec3 col=sqrt(max(radiance,vec3(.0)));
  if(shine>.0)col+=shine*vec3(.021,.031,.048);
- float density=weather==0?.00067:weather==1?.000318:weather==2?.000674:weather==3?.00112:.00041;
+ float density=weather==0?.000556:weather==1?.000194:weather==2?.000594:weather==3?.000948:.000335;
+ // Most moisture sits in the lower part of the troposphere. Fade the
+ // extinction with altitude and pick up the directional colour of the sun.
+ float height=clamp((P.y+eye.y)*.5-55.,0.,930.);
+ density*=1.-.00046*height;
  float fog=exterior?1.-exp(-dist*density):1.-exp(-dist*.00176);
  vec3 air=exterior?airColor():vec3(.24,.31,.34);
- frag=vec4(mix(col,air,fog),shine);
+ if(exterior){
+  float forwardScatter=pow(max(0.,dot(-v,sun)),6.);
+  air+=forwardScatter*vec3(.316,.217,.132)*(1.-cloud*.7)*(.3+.7*day);
+  // A subtle far-field blue shift helps separate the mountain layers.
+  vec3 transmission=exp(-dist*density*vec3(.94,1.,1.099));
+  col=mix(air,col,transmission);
+ }else col=mix(col,air,fog);
+ frag=vec4(col,shine);
 }

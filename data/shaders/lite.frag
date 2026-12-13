@@ -70,7 +70,9 @@ void main(){
   a*=1.-.24*frame;emit=.084+.86*lit;
  }else if(M==46){
   a=texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb;
-  a*=1.24;
+  float canopy=clamp((a.g-a.r-.017)*6.8+P.y*.0011,0.,1.);
+  a=max(vec3(.02),a*vec3(1.08,.97,1.)-vec3(.063,.115,.14));
+  a=mix(a,vec3(.083,.153,.102),.32*canopy);
  }else if(M>=34&&M<=38){
   natureLite(M,uv,P,N,dist,n,a);
  }else if(M==52){
@@ -131,6 +133,6 @@ void main(){
  }
  if(M==20||M==22)light=vec3(.62);
  vec3 col=a*(light+emit);
- float k=inside==0?(weather==1?.00029:weather==3?.00107:.00059):.002;
+ float k=inside==0?(weather==1?.000204:weather==3?.00107:.00059):.002;
  frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);
 }

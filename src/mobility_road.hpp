@@ -5,6 +5,7 @@ struct Vehicle:Frame {
  u32 id;
  int lod;
  float spin;
+ bool braking=false;int indicator=0;float steer=0;
  Vehicle(Mesh&m,vec3 p,vec3 f,u32 i,int l,float roll):Frame(m,p,f),id(i),lod(l),spin(roll){}
  void plate(float s,float y,float z){
   end(s,0,y,z,.54f,.145f,s>0?0xf6f6ed:0xffbc28);
@@ -16,14 +17,17 @@ struct Vehicle:Frame {
  }
  void lamps(float s,float x,float y,float z,float w,float h,bool cool){
   bool front=s>0;
-  auto lamp=front?(cool?white:warm):red;
+  auto base=front?(cool?white:warm):red;
+  if(!front&&braking)base.e=2.9f;
   for(float a:sides){
+   bool turn=indicator*a>0;
+   Paint lamp=turn&&lod<2?Paint(0xff9916,PLAIN,2.32f):base;
    end(s,a*x,y,z,w,h,front?Paint(0x7d8992,METAL):Paint(0x9c1118));
    if(lod<2){
     end(s,a*x,y,z+.014f,w*.9f,h*.77f,lamp);continue;
    }
    end(s,a*x,y,z+.004f,w*.95f,h*.82f,front?Paint(0x333943):Paint(0xbc151d,PLAIN,.43f));
-   end(s,a*(x+w*.405f),y,z+.01f,w*.12f,h*.71f,amber);
+   end(s,a*(x+w*.405f),y,z+.01f,w*.21f,h*.71f,turn?Paint(0xffb837,PLAIN,3.f):Paint(0x9b4911,PLAIN,.18f));
    end(s,a*(x-w*.032f),y+h*.31f,z+.011f,w*.76f,h*.105f,lamp);
    if(front){
     for(float dx:{-.21f,.134f}){
@@ -34,7 +38,7 @@ struct Vehicle:Frame {
    }else{
     for(float dy:{-.23f,.025f})end(s,a*(x-w*.06f),y+h*dy,z+.009f,w*.71f,h*.125f,lamp);
    }
-   m.light(pt(a*x,y,s*(z+.38f)),lamp.c*(front?.79f:.341f),front?5.8f:2.55f);
+   m.light(pt(a*x,y,s*(z+.38f)),lamp.c*(front?.79f:braking?1.365f:.341f),front?5.8f:2.55f);
   }
  }
  // The edge of the body stops at the wheel well. A recessed dark liner
@@ -199,7 +203,10 @@ struct Vehicle:Frame {
   };
   for(float z:axles){
    float radiusWell=radius*1.12f;
+   Span start(m);
    wheel(s,w,z,radius,depth);
+   if(z>0&&abs(steer)>.01f)
+    start.rotate(m,pt(s*(w-depth*.53f),radius,z),mat3(rotate(mat4(1),-steer,Y)));
    if(!lod)continue;
    panel(left,z-radiusWell);
    left=z+radiusWell;
@@ -766,19 +773,24 @@ inline void Vehicle::bus(bool mini){
 }
 } // detail
 
-// Optional final speed in metres/second synchronises wheel rotation to the
-// parent's spline clock. The eight-argument entry point uses urban cruising.
-inline void roadAtSpeed(Mesh&m,vec3 base,vec3 facing,int kind,u32 stableID,float distance,float time,int quality,float speed){
+// Integrated travel keeps the wheels still under braking, including at the
+// wrap of a closed circuit. Yaw the front axle into a bend.
+inline void roadAtTravel(Mesh&m,vec3 base,vec3 facing,int kind,u32 stableID,float distance,float travel,
+                         int quality,bool braking=false,int indicator=0,float steer=0){
  bool large=kind==2||kind==3;
  float d=distance*(quality>=2?1.f:quality==1?1.36f:1.94f)*(large?.84f:1.f);
  int lod=d<12.f&&quality>0?3:d<23.f?2:d<53.f?1:0;
  detail::Span start(m);
- detail::Vehicle car(m,base,unit(horiz(facing)),stableID,lod,time*speed);
+ detail::Vehicle car(m,base,unit(horiz(facing)),stableID,lod,travel);
+ car.braking=braking;car.indicator=indicator;car.steer=steer;
  if(large)car.bus(kind==3);else car.sedan(kind==1);
  if(abs(facing.y)>.0001f){
   float grade=atan2(facing.y,length(horiz(facing)));
   start.rotate(m,base,mat3(rotate(mat4(1),grade,car.r)));
  }
+}
+inline void roadAtSpeed(Mesh&m,vec3 base,vec3 facing,int kind,u32 stableID,float distance,float time,int quality,float speed){
+ roadAtTravel(m,base,facing,kind,stableID,distance,time*speed,quality);
 }
 inline void road(Mesh&m,vec3 base,vec3 facing,int kind,u32 stableID,float distance,float time,int quality){
  roadAtSpeed(m,base,facing,kind,stableID,distance,time,quality,7.2f);

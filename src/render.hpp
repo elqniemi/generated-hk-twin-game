@@ -72,8 +72,9 @@ const string skies[]={"Blue hour","Clear noon","Midnight","Monsoon","Sunset"};
 struct Renderer{
  int w=0,h=0,sw=0,sh=0,quality=2,triangles=0,draws=0,inst=-1;
  float ratio=1,time=0,fade=1;int weather=0,lens=0;
- Shader world,spare,sky,post,ui;
- bool fast=false,hdr=false;
+ Shader world,spare,sky,post,ui,precipitation;
+ bool streetRain=false,covered=false;
+ bool fast=false,hdr=false,skyPending=false;
  Sunlight sunlight;
  Temporal temporal;
  GLuint blank=0,fbo=0,depth=0,scene=0,tex[16]={};
@@ -190,7 +191,7 @@ struct Renderer{
   triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-  if(cam.interior<.99f){uniforms(sky);fullscreen();}
+  skyPending=cam.interior<.99f;streetRain=false;
   glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);mark("sky");
  }
  void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){
@@ -227,8 +228,31 @@ struct Renderer{
   global();
   glDisable(GL_BLEND);glDepthMask(GL_TRUE);glassQueue.clear();
  }
+ void shower(){
+  if(!streetRain||!quality||!presets[weather].rain||cam.interior>.95f)return;
+  auto&shader=precipitation;
+  if(!shader.id){
+   shader.init("rain.vert","rain.frag");
+   shader.use();shader.set("zenithDepth",15);
+  }
+  uniforms(shader);
+  shader.set("viewport",vec2(w,h));shader.set("nearFade",covered?3.8f:.48f);
+  shader.set("alphaScale",(quality==1?1.26f:1.f)*(1.f-cam.interior));
+  shader.set("zenithVP",sunlight.sky);shader.set("lightCenter",sunlight.anchor);
+  glDepthMask(GL_FALSE);glEnable(GL_BLEND);
+  glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
+  glBindVertexArray(blank);
+  int drops=int((quality==2?5400:2900)*presets[weather].rain);
+  glDrawArrays(GL_TRIANGLES,0,drops*6);triangles+=drops*2;draws++;
+  glDisable(GL_BLEND);glDepthMask(GL_TRUE);
+ }
  void finish(){
-  layers();mark("glass");
+  if(skyPending){
+   // The fullscreen sky has depth one. Let early depth rejection skip
+   // everything covered by the opaque city before compositing panes.
+   glDepthMask(GL_FALSE);uniforms(sky);fullscreen();glDepthMask(GL_TRUE);
+  }
+  shower();layers();mark("glass");
   glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:0);glViewport(0,0,sw,sh);
   glDisable(GL_DEPTH_TEST);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,scene);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,quality>0?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);

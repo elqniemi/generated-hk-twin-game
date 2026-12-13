@@ -1,5 +1,6 @@
 #pragma once
 #include "pavement.hpp"
+#include "traffic.hpp"
 #include <atomic>
 
 // Defined by navigation.hpp and ambient.hpp. Keep the audio-only entry
@@ -175,24 +176,21 @@ struct Listener {
    if(t->lod!=2||dist(center(k),eye)>=231)continue;
    for(const auto&loop:t->loops){
     if(loop.a<=0||loop.p.size()<2)continue;
-    RNG rng(loop.id+374);
-    int count=max(1,int(loop.a/117.f));
-    float speed=rng.range(5.2f,9.3f),clock=game.r.time*speed+loop.a*rng.f();
-    for(int j=0;j<count;j++){
-     u32 id=rng.next();int kind=rng.i(10);
+    roadflow::vehicles(loop,game.r.time,[&](const roadflow::Car &car,roadflow::Motion motion,float at){
      vec3 dir=X;
-     auto p=along(loop.p,clock+j*loop.a/count,loop.a,dir);
-     if(dist(p,eye)>=best)continue;
+     const float speed=motion.speed;
+     auto p=along(loop.p,at,loop.a,dir);
+     if(dist(p,eye)>=best)return;
      vec3 delta=db.floorPoint(p,.074f)-eye;
      float d=length(delta);
-     if(d>=best)continue;
+     if(d>=best)return;
      best=d;
      s.car=nearLevel(d,31.f);s.carPan=panOf(delta,right);
-     s.bus=kind==9?1.f:kind==8?.58f:0.f;
+     s.bus=car.type==2?1.f:car.type==3?.58f:0.f;
      float radial=dot(dir,unit(delta))*speed;
-     s.carHz=(49.f+speed*3.1f+float(id%17)-s.bus*19.f)*343.f/(343.f+radial);
-     if(d==game.city.nearestCar)return;
-    }
+     s.carHz=(49.f+speed*3.1f+float(car.id%17)-s.bus*19.f)*343.f/(343.f+radial);
+    });
+    if(best<=game.city.nearestCar)return;
    }
   }
  }

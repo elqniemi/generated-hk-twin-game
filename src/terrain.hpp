@@ -12,8 +12,25 @@ struct Surface{
    vector<vec3> q;for(auto v:p)q.push_back(db.floorPoint(v,lift+bridge));
    m.polygon(q,{},c,0,scale);return;
   }
-  for(int x=int(floor(low.x*.2f));x<=int(floor(high.x*.2f));x++)
-  for(int z=int(floor(low.z*.2f));z<=int(floor(high.z*.2f));z++)
+  // Generated pavements, paint and kerbs often cover several triangles on
+  // exactly the same plane. Test the height lattice before subdividing.
+  // This is lossless at the decimetre resolution of the terrain samples.
+  int x0=int(floor(low.x*.2f)),x1=int(floor(high.x*.2f));
+  int z0=int(floor(low.z*.2f)),z1=int(floor(high.z*.2f));
+  auto planar=[&](){
+   float start=db.grid(x0,z0),sx=db.grid(x0+1,z0)-start,sz=db.grid(x0,z0+1)-start;
+   for(int z=z0;z<=z1+1;z++)for(int x=x0;x<=x1+1;x++)
+    if(abs(db.grid(x,z)-(start+sx*(x-x0)+sz*(z-z0)))>.001f)return false;
+   return true;
+  };
+  if(planar()){
+   u32 j=m.v.size();
+   for(auto q:p)m.vertex(db.floorPoint(q,lift),Y,flat(q)*scale,c);
+   for(u32 i=2;i<p.size();i++)m.idx.insert(m.idx.end(),{j,j+i-1,j+i});
+   return;
+  }
+  for(int x=x0;x<=x1;x++)
+  for(int z=z0;z<=z1;z++)
   for(int flip=0;flip<2;flip++){
    vec3 u=vec3(x*5,0,z*5);
    vec3 a[16],b[16];int n=p.size();if(n>10)return;
@@ -30,8 +47,15 @@ struct Surface{
    }
    if(n<3)continue;
    u32 j=m.v.size();
-   for(int i=0;i<n;i++){vec3 q=u+a[i];m.vertex(db.floorPoint(q,lift),Y,flat(q)*scale,c);}
-   for(int i=2;i<n;i++)m.idx.insert(m.idx.end(),{j,j+i-1,j+i});
+   for(int i=0;i<n;i++){
+    vec3 q=u+a[i];
+    if(m.v.size()!=j&&m.v.back().pos.x==q.x&&m.v.back().pos.z==q.z)continue;
+    m.vertex(db.floorPoint(q,lift),Y,flat(q)*scale,c);
+   }
+   auto stop=m.v.size();
+   if(stop>j+2&&m.v.back().pos==m.v[j].pos){m.v.pop_back();stop--;}
+   if(stop<j+3){m.v.resize(j);continue;}
+   for(u32 i=j+2;i<stop;i++)m.idx.insert(m.idx.end(),{j,i-1,i});
   }
  }
  static void strip(Mesh&m,vec3 p,vec3 q,vec3 r,float w,float lift,Paint c,float bridge=0){
@@ -293,5 +317,5 @@ void horizon(Mesh&m,vec3 p,int quality){
   }
   inner=extent;
  }
- m.rect(at(p,.69f),X*13600.f,Z*13600.f,{0x527588,SEA});
+
 }

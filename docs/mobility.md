@@ -1,8 +1,9 @@
 # Road vehicles and harbour traffic
 
-The vehicle and marine models in `src/mobility.hpp` append directly to the streamed traffic mesh. The road scene uses `mobility::roadAtSpeed` to synchronize wheel rotation with speed. The harbour uses `mobility::marine` once per exterior frame.
+The vehicle and marine models in `src/mobility.hpp` append directly to the streamed traffic mesh. The road scene uses `mobility::roadAtTravel` to synchronize wheel rotation with cumulative distance. The harbour uses `mobility::marine` once per exterior frame.
 
-The road loop owns paths, speed, spacing and visibility. Pass the centre of the tyre contact plane in metres, a forward direction, a stable unsigned 32-bit ID, camera distance in metres, game seconds and quality 0–2. A vertical component on the forward vector pitches the model onto the grade. A horizontal vector keeps it level. For the existing loop with a known constant speed, use `mobility::roadAtSpeed(carsMesh,p,d,vehicleKind,id,dis,time,quality,speed)` instead of `road` to match wheel rotation to travel in metres per second. The shorter call assumes 7.2 m/s. A stop-and-go simulation can pass cumulative metres as the time argument with speed set to 1.
+The [road simulation](traffic.md) supplies the centre of the tyre contact plane in metres, a forward direction, vehicle class, stable unsigned 32-bit ID, camera distance, cumulative travel in metres, quality 0–2, brake and indicator states and steering. The forward vector pitches the model onto the grade. Constant-speed previews can use `mobility::roadAtSpeed` to convert time to travel.
+
 
 | Kind | Model | Approximate body length × width | Height including equipment |
 | --- | --- | --- | --- |
@@ -63,24 +64,11 @@ xvfb-run -a ./build/harbour --no-hud --seed 852 --quality 2 --size 1200 760 \
     --at 39 7 3475 -.45 .019 --time 0 --weather 4 --fov 43 --capture shots/mobility-junk.png
 ```
 
-The following views use the original moving road loops with the ten-way mapping above, the supplied seed and the matching `traffic.hk` snapshot. They need no placement override. Run with `--seed 852 --no-hud --quality 2 --size 1200 760` and the options for the desired view.
+For a street-level view of cars approaching a crossing and the mapped bus stop in Mong Kok, run the following command twice with different weather numbers or use **V** while playing.
 
-| Subject | Extra command-line arguments |
-| --- | --- |
-| Taxi | `--ground 550.95 -105.91 5.508 -.135 --time 66.9295 --fov 43 --weather 1` |
-| Double-decker | `--ground 414.51 -18.35 1.5726 .072 --time 6.6195 --fov 56 --weather 4` |
-| Red minibus | `--ground 550.95 -104.88 -.641 -.047 --time 11.5 --fov 52 --weather 4` |
-
-An Xvfb run of the full integration mirror with Mesa llvmpipe, three software raster threads and a 960 × 540 window rendered internally at 556 × 313 in Fast mode. With arguments `--no-hud --seed 852 --quality 0 --size 960 540 --time 2 --place harbour --benchmark 36` it averaged 31.4 FPS. The same run at `--place mong-kok` averaged 15.2 FPS. The mirror used a single-job CMake release build with `-O1 -DNDEBUG`. These figures include the rest of the city and are specific to the shared software renderer and project snapshot. No hardware-GPU rate has been verified.
-
-For close road inspection the temporary mirror placed one vehicle at `db.floorPoint(c.eye+unit(horiz(c.dir))*offset,.074f)` with `forward(yaw)`. Use `--ground 545 -109 -.18 PITCH --fov 43 --time 2 --seed 852 --quality 2 --size 1200 760 --no-hud` and the values below. The placement override is confined to the mirror.
-
-| Subject | Kind | ID | Offset | Vehicle yaw | Camera pitch | Weather |
-| --- | --- | --- | --- | --- | --- | --- |
-| Taxi | 1 | 551 | 5.3 | 2.45 | −0.14 | 1 |
-| Double-decker | 2 | 23 | 12 | 3.52 | 0.053 | 4 |
-| Minibus | 3 | 539 | 8 | 3.64 | −0.045 | 1 |
-| Private car | 0 | 18 | 5.22 | 2.33 | −0.154 | 4 |
+```sh
+./build/harbour --no-hud --seed 852 --quality 2 --place mong-kok --time 68.38 --weather 0
+```
 
 ## Sources and rights
 

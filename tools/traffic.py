@@ -56,5 +56,11 @@ def compile():
                 for k in set(tile(x,z) for x,_,z in pts):tiles[k]+=buf
                 taken.update(r)
                 break
-    print(count,len(taken));pack('data/traffic.hk',tiles)
+    print(count,len(taken))
+    import roadflow
+    roadflow.CACHE.mkdir(parents=True,exist_ok=True)
+    source=roadflow.CACHE/'osm.hk'
+    pack(source,tiles)
+    roadflow.build(source,Path('data'))
+    roadflow.check_widths()
 if __name__=='__main__':compile()

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include "interiors.hpp"
 
 // One row per footprint, including parts that share a BuildingID. Tile and
@@ -187,6 +188,34 @@ struct Directory {
   query.erase(i);search();
  }
  struct Landing{vec3 street,door,normal;bool good=false,nearby=false;};
+ // A tower, a podium and a shop can have the same street approach. Keep
+ // the explicit choice near that approach, even if the owning tile streams
+ // out. Never keep raw references into the tile cache or mutable search UI.
+ struct DoorChoice{
+  std::optional<Feature> building;
+  std::optional<Label> shop;
+  string name;
+  Key tile{};
+  Landing landing{};
+  void remember(const Row&row,const Feature&f,const Landing&at,const Label*match=nullptr){
+   *this={};
+   if(!at.good||row.cafe)return;
+   building=f;tile=row.tile;landing=at;name=row.name();
+   if(match&&match->kind!=Alternative){
+    shop=*match;name=indoor::english(match->name);
+   }
+  }
+  bool facing(const Walker&w)const{
+   return building&&!w.flying&&w.mode==-1&&length(w.p-landing.street)<1.55f&&
+          dot(forward(w.yaw),-landing.normal)>.55f;
+  }
+  string prompt()const{
+   return string(landing.nearby?"E    Enter ":"E    Visit from here    ·    ")+name;
+  }
+  Interiors::Target target()const{
+   return {building?&*building:nullptr,tile,landing.door,landing.normal};
+  }
+ };
  static Landing arrival(const City&city,const Feature&f,const Row&v,const Label*shop=nullptr){
   // The actual exposed edge and facing direction matter. An upper tower
   // can lie entirely inside a much wider podium. In that case the outside

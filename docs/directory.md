@@ -18,6 +18,8 @@ A building can have several parts. Every part in this version has an individual 
 
 **Enter** opens the matching floor and looks into the shop from its doorway when there is a matching unit, unobstructed view and connection to the exit. Otherwise the game uses the floor entrance and tells you that the door was unavailable. **Shift+Enter** favours the recorded street frontage when available. Macchina has its own exterior door. For a test with 96 Starbucks records, 13 matches were room polygons, 72 were tenant points and 11 were frontages. The test checks the assigned name, actual opening and free floor at the destination.
 
+If you choose **Shift+Enter**, face the selected door and press **E** to enter that part. The finder remembers the selected destination within 1.55 m of the arrival point, including any shop and floor. This helps where two entrances overlap or a tower rises above a shared podium. Walk away or turn around to use ordinary doors. For a building with no accessible façade, **Visit from here** offers a transfer from nearby open ground. If only a station fallback can be found, use **Enter** in the finder.
+
 ## Where the records come from
 
 Addresses are joined by public BuildingID from the Lands Department, Government of the Hong Kong Special Administrative Region, [Geo-Reference Database iG1000](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-development-hkms-digital-g1k). The project uses the 20 November 2026 seamless FGDB release. Alternative addresses are retained. For example, 325–335 Jaffe Road and 181–185 Gloucester Road resolve to the same part. Site names are additional search aliases. Existing OSM and survey labels remain available. No address is assigned by snapping an unknown building to the closest house number.
@@ -33,6 +35,9 @@ python tools/addresses.py
 python tools/letters.py
 cmake --build build --target harbour_directory
 ctest --test-dir build -R '^directory$' --output-on-failure
+build/harbour_directory --world
 ```
 
 Use `python tools/addresses.py --cache` to reuse an extracted dataset under `raw/address/full`. The C++ check verifies every row against the owning tile and ordinal, English and Chinese search, alternative addresses, shop search and round trips through 240 sampled interiors. See [interiors](interiors.md) for the exhaustive floor checks, which test a separate stage of the generator.
+
+The optional `--world` audit covers all 280,434 parts with their adjacent building tiles, paving and waterfront surfaces. With seed 852, 274,407 arrival points were by the façade, a further 5,993 were on nearby ground and 34 required a station fallback. Without an explicit selection the nearest-door rule picked the intended part directly at 257,926 points. The audit checks the generated indoor spawn, the exit interaction and exact return position. For station fallbacks the test uses the station reference as a return position. Actual station approaches are tested by `harbour_arrivals`. These counts describe the simulation. They do not establish that a real public street entrance exists for each part.

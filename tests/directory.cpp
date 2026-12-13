@@ -2,13 +2,77 @@
 #include <iostream>
 #include <chrono>
 static void expect(bool ok,const char*error){if(!ok)throw std::runtime_error(error);}
-int main(){
+// Exercise the actual entry, exit interaction and return position for each
+// part. Keep the public street approach count separate from finder coverage.
+// Adjacent tiles include surveyed paving and quays. This CPU test does not
+// create passengers, station portals, rendering jobs or the OpenGL context.
+static void world(Directory&d,City&city,Interiors&rooms){
+ int visits=0,direct=0,front=0,publicGround=0,invalid=0,unoccupied=0,upper=0,chosen=0;
+ Key current{};int tileCount=0;
+ for(auto&v:d.rows){
+  if(v.cafe)continue;
+  if(v.tile!=current||!tileCount){
+   current=v.tile;++tileCount;
+   for(auto it=city.tiles.begin();it!=city.tiles.end();){
+    if(abs(it->first.first-current.first)>1||abs(it->first.second-current.second)>1)it=city.tiles.erase(it);
+    else ++it;
+   }
+   for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+    Key k={current.first+x,current.second+z};
+    auto&t=city.tiles[k];if(t)continue;
+    t=std::make_unique<Tile>();t->k=k;t->lod=2;
+    t->buildings=db.blocks.load(k);t->survey.load(k);t->bank.load(k);
+   }
+  }
+  auto&f=city.tiles.at(v.tile)->buildings.at(v.part);
+  expect(f.id==v.id,"missing directory part");
+  auto a=Directory::arrival(city,f,v);
+  Walker w;
+  // The actual station exit is covered by harbour_arrivals. Here the
+  // station coordinate is only a return token when no open ground exists.
+  auto outside=a.good?a.street:db.stations.at(db.nearest(v.p)).street;
+  w.place(outside,yawOf(-a.normal));
+  Directory::DoorChoice selected;selected.remember(v,f,a);
+  if(a.good){
+   ++publicGround;
+   if(a.nearby)++front;
+   if(!w.insideBuilding(city,w.p))++unoccupied;
+   if(rooms.near(city,w).f==&f)++direct;
+   else if(f.a>w.p.y+3.1f)++upper;
+   expect(selected.facing(w)&&selected.target().f->id==v.id,"wrong selected door");
+   auto away=w;away.yaw+=PI;expect(!selected.facing(away),"selection behind player");
+   away=w;away.p.x+=2;expect(!selected.facing(away),"selection outside range");
+   away=w;away.flying=true;expect(!selected.facing(away),"selection in flight");
+   ++chosen;
+  }else{
+   expect(!selected.facing(w)&&!selected.target().f,"remote entrance at station");
+  }
+  ++visits;
+  auto target=a.good?selected.target():Interiors::Target{&f,v.tile,a.door,a.normal};
+  if(!rooms.enter(city,w,target)||!rooms.active()||
+     !rooms.plan.free(w.p)||!std::isfinite(w.p.x+w.p.y+w.p.z)||!rooms.atExit(w.p)||
+     !rooms.interact(city,w)||rooms.active()||length(w.p-outside)>.001f){
+   if(invalid<25)std::cerr<<"Entry/exit failure "<<v.id<<" at "<<v.tile.first<<" "<<v.tile.second<<" part "<<v.part<<"\n";
+   ++invalid;rooms.reset();
+  }
+  if(!(visits%25000))std::cout<<visits<<" checked, "<<invalid<<" failed"<<std::endl;
+ }
+ std::cout<<visits<<" directory round trips, "<<invalid<<" failed. "<<tileCount<<" tiles.\n"
+          <<unoccupied<<" unoccupied out of "<<publicGround<<" ground positions, "<<front<<" by facade, "
+          <<visits-publicGround<<" station fallbacks.\n"
+          <<direct<<" directly selected from outside with E, "<<upper<<" other parts above street reach.\n"
+          <<chosen<<" explicit choices preserved at the outside approach.\n"<<std::flush;
+ expect(visits>=280434&&!invalid&&unoccupied==publicGround,"building entry regression");
+}
+int main(int argc,char**argv){
  db.init();Interiors rooms;rooms.init();Directory d;City city;
  vec3 here={549.8f,5.1f,-104.f};
  auto start=std::chrono::steady_clock::now();
  d.open(rooms.data,here);
  std::cout<<"Index "<<d.rows.size()<<" rows in "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" seconds\n";
  expect(d.results.size()==d.rows.size(),"nearby coverage");
+ if(argc==2&&string(argv[1])=="--world"){world(d,city,rooms);return 0;}
+ expect(argc==1,"usage: harbour_directory [--world]");
  int addresses=0,cafe=0,count=0,withNames=0,observed=0;
  Key current;vector<Feature> data;
  for(auto&v:d.rows){

@@ -29,11 +29,20 @@ With Emscripten, GLM, CMake, Ninja and Python 3 installed, run the following com
 
 ```sh
 ./tools/build-web.sh
+python3 tools/package-browser.py
 ```
 
 Open `dist/Harbour.html` in a desktop browser with WebGL 2 and hardware acceleration. It contains the same C++ game and compact world database. It works directly from disk. Allow enough memory to unpack the data. Use the seed and quality controls on the launch screen, then click to capture the mouse. The browser may reserve Esc for releasing the pointer. Click the scene to resume looking around. The browser uses a standard colour buffer and queues stereo audio with Web Audio.
 
 Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4` `?find=Mikiki`, `?place=macchina&enter`, `?place=wheel&ride` and `?mute`. A separate multi-file Emscripten build is under `build-web/`. The standalone HTML uses the output of that build and includes its JavaScript, game data and WebAssembly module.
+
+The second command produces `dist/Harbour-WebGL.zip` with the standalone game, instructions, checksums and credits. To verify an existing archive against the HTML and documentation, use `python3 tools/package-browser.py --verify`.
+
+### Play from another device
+
+For a temporary session, run `python3 tools/serve-web.py build-web --port 8432` after the web build. It prints a loopback URL with a random path. To share the game with another device, you can run `cloudflared tunnel --url http://127.0.0.1:8432` and append that complete path, including the final slash, to the HTTPS hostname. Anyone with the full link can fetch the game. Stop both processes when finished. Use an authenticated host for restricted distribution.
+
+The server reads only the compiled browser files at startup. It serves the world data in 4 MiB blocks with retry and browser caching. The first visit transfers about 241 MB. After loading, simulation and rendering run on the player's device. Use a desktop browser with WebGL 2 and a keyboard and mouse. Append `?quality=0` for Fast or `?place=macchina&enter` to visit the café first.
 
 ## Explore
 
@@ -90,6 +99,8 @@ At [Macchina](docs/macchina.md), walk in directly from Gloucester Road. For othe
 A place selects an atmosphere and a camera position. For exact coordinates, use `--ground X Z YAW PITCH` or `--at X Y Z YAW PITCH`. The game uses metres east, up and south relative to the Hong Kong 1980 grid at 835000 E, 820000 N. Angles are in radians. A seed fixes the generated details for a given data snapshot. Use the same view, time, weather and quality for a visual comparison. Rendering can vary across drivers.
 
 See [camera, temporal sampling and recording](docs/rendering.md) for still and stereo movie commands. The [five-minute film guide](docs/film.md) reproduces the 1080p24 showcase from control tracks and an original score.
+
+After rendering the shots and score, run `python tools/short.py` for the separate 44-second gameplay cut. It uses the original lossless shots, a new mix and captions for muted viewing. Use `python tools/short.py --check` to decode the result and measure both duration and audio levels.
 
 ## Tests
 

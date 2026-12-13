@@ -11,6 +11,7 @@
 struct Explore{
  City city;
  Interiors rooms;
+ Directory::DoorChoice selectedDoor;
  Railway&rail=city.rail;
  Walker player,anchor;
  DoorStep crossing;
@@ -31,6 +32,7 @@ struct Explore{
  }
  void reset(){
   r.temporal.reset();
+  selectedDoor={};
   gondola={};skyline.wheel.inside=-1;guest={};crossing={};rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
   chosen={};arrival=-1;player.flying=false;reload=true;
  }
@@ -70,6 +72,18 @@ struct Explore{
    }else ui.notify("Approach the entrance and press E");
   }
  }
+ bool openSelected(Interiors::Target target,const Directory::Label*match){
+  if(!rooms.enter(city,player,target)){
+   ui.notify("No free landing on this floor");return false;
+  }
+  guide={};reload=true;
+  if(match&&match->kind!=Directory::Alternative){
+   bool found=Directory::atShop(rooms,player,*match);
+   ui.notify(found?indoor::english(match->name)+"   ·   "+indoor::floorName(rooms.plan.level):
+                  "At the floor entrance   ·   Shop door unavailable");
+  }
+  return true;
+ }
  bool visitBuilding(bool outside){
   auto&dir=ui.directory;auto*row=dir.current();if(!row)return false;
   auto&v=*row;
@@ -93,19 +107,12 @@ struct Explore{
    // Preserve the known public return position for this exceptional case.
    if(!outside)city.update(db.floorPoint(v.p),true);
   }
+  selectedDoor.remember(v,f,start,match);
   if(outside){
    if(!start.nearby)ui.notify(start.good?"Nearest clear ground by the building":"Nearest station entrance");
    return true;
   }
-  if(!rooms.enter(city,player,{&f,v.tile,start.door,start.normal})){
-   ui.notify("No free landing on this floor");return false;
-  }
-  if(match&&match->kind!=Directory::Alternative){
-   bool found=Directory::atShop(rooms,player,*match);
-   ui.notify(found?indoor::english(match->name)+"   ·   "+indoor::floorName(rooms.plan.level):
-                  "At the floor entrance   ·   Shop door unavailable");
-  }
-  return true;
+  return openSelected({&f,v.tile,start.door,start.normal},match);
  }
  void setQuality(int q){
   r.temporal.reset();
@@ -359,6 +366,10 @@ struct Explore{
    else ui.notify("G    Guide to exit      /      R    Leave building");
    return;
   }
+  if(!riding()&&selectedDoor.facing(player)){
+   openSelected(selectedDoor.target(),selectedDoor.shop?&*selectedDoor.shop:nullptr);
+   return;
+  }
   if(!riding()&&player.mode==-1&&macchina::forecourt(player.p)){
    ui.notify("Macchina    /    Shop 4, Centre Point    ·    Walk through the open door");return;
   }
@@ -527,6 +538,8 @@ struct Explore{
   }else if(entering()&&ui.panel==PLAY){
    sub=db.stations[arrival].en+"   /   Entrance";
    if(prompt.empty()&&guide.points.empty())prompt="G    Guide to a departure platform";
+  }else if(!riding()&&!rooms.active()&&selectedDoor.facing(player)){
+   prompt=selectedDoor.prompt();
   }else if(!riding()&&player.mode==-1&&!player.flying&&!rooms.active()&&macchina::forecourt(player.p)){
    sub="Macchina    /    Centre Point    ·    Wan Chai";
    if(!macchina::inside(player.p))prompt="Shop 4    ·    Walk in";

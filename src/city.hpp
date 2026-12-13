@@ -376,6 +376,7 @@ struct City{
    t->nearby.select(c,quality==0?9:quality==1?23:43,draws,lights,40);
   }
   lights.insert(lights.end(),carsMesh.lights.begin(),carsMesh.lights.end());
+  rail.carClearance(holes);
   std::sort(holes.begin(),holes.end(),[&](auto&a,auto&b){
    return len2(a.center-c.eye)<len2(b.center-c.eye);
   });

@@ -166,5 +166,5 @@ int main(int argc,char**argv){
  std::cout<<"stops "<<stops<<", route legs "<<trips<<", supported pads "<<supported<<", obstructed pads "<<blocked<<"\nexit routes "<<exits<<"/"<<routes<<", walkable "<<guides<<", terminal holds "<<terminals<<", train failures "<<bad<<"\n";
  std::cout<<supportedDoors<<" departure door positions on a floor, "<<readyDoors<<" ready to board\n";
  bool interchanges=transfers(g);
- return !interchanges||supportedDoors<10891||readyDoors<10650||bad||trips!=278||stops!=304||terminals!=26||guides!=stops||supported!=stops||blocked;
+ return !interchanges||supportedDoors<10891||readyDoors!=supportedDoors||bad||trips!=278||stops!=304||terminals!=26||guides!=stops||supported!=stops||blocked;
 }

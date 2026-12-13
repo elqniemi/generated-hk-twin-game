@@ -128,20 +128,9 @@ The stop selector measures distance to the boarding side of each stationary car.
 
 The `rail_mesh` test probes the final opaque station meshes along the track centreline and 1.45 m to either side. It covers 58,875 segments across all 304 stops. This catches decorative backing walls and posters that are absent from the source polygons. The station loader calls `alignRailScreens(s,data)` before indexing features. A negative `b` field on a screen tells the renderer to omit its across-track backing wall and poster while preserving the glass, threshold, ceiling, floor and route labels.
 
-The city renderer can call `rail.carClearance(holes)` before sorting the exterior openings. This clips static exterior fill to the space occupied by the player's coach and up to two adjacent cars each way. Both exterior shaders use the same test. In the integrated test build the helper cleared terrain from the aisle at Lai King, Tai Wai and University. All 438,904 interior corners at 15,049 sampled poses fell within their clipping volumes. Terrain or solid building footprints can still intersect distant cars and appear immediately outside windows. The test does not model track excavation or exterior road clearance.
+The city renderer calls `rail.carClearance(holes)` before sorting the exterior openings. This clips static exterior fill to the space occupied by the player's coach and up to two adjacent cars each way. Both exterior shaders use the same test. In the integrated test build the helper cleared terrain from the aisle at Lai King, Tai Wai and University. All 438,904 interior corners at 15,049 sampled poses fell within their clipping volumes. Terrain or solid building footprints can still intersect distant cars and appear immediately outside windows. The test does not model track excavation or exterior road clearance.
 
-## Integration checks
-
-* In `metro.hpp`, declare `inline void alignRailScreens(const Station&,vector<Feature>&);` before `struct Metro`. Call `alignRailScreens(s,data);` immediately after `data=db.metro.load({id,0});` in `Metro::load`. This must happen before indexing any feature pointers. In `fitout_platform.hpp` require `f.b>=0` for the recessed backing rectangle and the advertisement block only.
-* In `city.hpp`, call `rail.carClearance(holes);` immediately before `std::sort(holes.begin(),holes.end(),...)`. The exterior renderer limits the number of opening volumes, so they must be sorted together with pedestrian entrances.
-* In `Explore::onPlatform` use the following comparison for a map choice, keeping the existing station and height checks. Use the second line for the final range check, where `v` is the player position relative to the stop pad.
-
-```cpp
-&&(ref.line<0||s.platformDistance(player.p)<=rail.services[ref.line].stops[ref.index].platformDistance(player.p)+1.85f))ref=chosen;
-if(abs(v.y)>1.18f||stop.platformDistance(player.p)>8.f)return {};
-```
-
-The original straight-line interaction check excluded 241 outer-door positions, leaving 10,650 of 10,891 with a mapped floor. Use `build-rail-check/transit --all-doors` to require the complete interaction check. A build with the curved range check enabled passed all 10,891.
+The city sorts these openings by distance together with pedestrian entrances. `Explore::onPlatform` evaluates the mapped platform side of the curved train both when selecting a service from the map and checking boarding range. The transit test requires boarding at every tested door supported by the mapped floor. Use `build/harbour_transit --all-doors` for individual error reporting.
 
 ## Capture and performance checks
 

@@ -222,7 +222,7 @@ struct Test {
    }
   }
   std::cout<<levels<<" mapped floors, "<<roomsLoaded<<" retained room polygons\n";
-  require(levels>=72&&roomsLoaded>=497,"incomplete surveyed floors");
+  require(levels>=5465&&roomsLoaded>=23146,"incomplete surveyed floors");
  }
  void world(){
   int count=0,compact=0;double worst=0;
@@ -287,7 +287,7 @@ struct Test {
   arrive(mikiki);
   bool found=false;for(auto&u:rooms.plan.units)if(u.mapped&&u.name.find("Maxim's Cakes")!=string::npos)found=true;
   require(found,"mapped shop name lost");
-  checkFloor(47);
+  checkFloor(50);
   require(rooms.plan.lift.valid,"no lift");
   w.place(rooms.plan.lift.spawn(),0);
   require(rooms.interact(city,w)&&rooms.plan.level==1,"E lift");

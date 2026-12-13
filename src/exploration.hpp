@@ -182,12 +182,12 @@ struct Explore{
   if(chosen.line>=0){
    auto&svc=rail.services[chosen.line];auto&s=svc.stops[chosen.index];
    if(s.station==player.mode&&chosen.index+1<int(svc.stops.size())&&abs(s.pad.y-player.p.y)<1.25f
-     &&(ref.line<0||distance(s.pad,player.p)<=distance(rail.services[ref.line].stops[ref.index].pad,player.p)+1.85f))ref=chosen;
+     &&(ref.line<0||s.platformDistance(player.p)<=rail.services[ref.line].stops[ref.index].platformDistance(player.p)+1.85f))ref=chosen;
   }
   if(ref.line<0)return {};
   auto&svc=rail.services[ref.line];auto&stop=svc.stops[ref.index];
   auto v=player.p-stop.pad;
-  if(abs(v.y)>1.18f||abs(dot(v,svc.right(stop.s)))>8.f||abs(dot(v,svc.dir(stop.s)))>10.9f*svc.cars+4)return {};
+  if(abs(v.y)>1.18f||stop.platformDistance(player.p)>8.f)return {};
   return ref;
  }
  Train ready(ServiceRef ref)const{

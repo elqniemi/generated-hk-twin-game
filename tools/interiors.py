@@ -1,14 +1,15 @@
-"""Compile OSM indoor observations keyed to the exact streamed blocks.hk parts.
+"""Compile OSM and local public IMDF observations for the streamed blocks.hk parts.
 
 PYTHONPATH=tools .venv/bin/python tools/interiors.py
-Only the indoor pack is written. --cache keeps intermediates under raw/ for development.
+Use --cache for source-keyed intermediates and --manifest to pin local inputs.
 """
+import argparse
 from collections import Counter, defaultdict
+import hashlib
 from pathlib import Path
 import pickle
 import re
 import struct
-import sys
 import zlib
 
 import numpy as np
@@ -236,36 +237,112 @@ def compile_floor(rows,shell,level):
         p=g.exterior.coords[:-1] if g.geom_type=='Polygon' else g.coords
         yield tag,record(tag,idx,[(x,0,z) for x,z in p],sub,level+512,a,b,name)
 
-def main():
-    cache=Path('raw/interiors-test/osm.pickle')
-    if '--cache' in sys.argv and cache.exists():rows=pickle.loads(cache.read_bytes())
-    else:
-        rows=collect()
-        if '--cache' in sys.argv:
-            cache.parent.mkdir(exist_ok=True)
-            cache.write_bytes(pickle.dumps(rows,protocol=5))
-    print('Observed',Counter(r[0] for r in rows),flush=True)
-    info,polys=buildings()
-    print(len(info),'parts',flush=True)
-    meta,floors=assign(rows,info,polys)
-    tiles=defaultdict(bytearray);stats=Counter();uses=Counter()
-    for j in sorted(set(meta)|set(floors)):
-        key,idx,x,z,style,storeys,label,h=info[j]
-        _,use,top,below,name=meta.get(j,(0,0,0,0,''))
-        if use==STORE and polys[j].area>650:use=MALL
-        if len(floors[j]) and not use and sum(r[0]==ROOM and r[2]<9 for fl in floors[j].values() for r in fl)>4:use=MALL
-        if not (use or below or top or floors[j]):continue
-        uses[use]+=1
-        tiles[key]+=record(BUILDING,idx,[(x,0,z)],use,min(140,top),min(15,below),0,name if name!=label else '')
-        if not floors[j]:continue
-        shell=polys[j]
-        if not shell.is_valid:shell=sh.make_valid(shell)
-        for level,items in sorted(floors[j].items()):
-            units=sum(r[0]==ROOM for r in items)
-            if units>=5:print('Units',units,key,idx,level,label,name,use,flush=True)
-            for tag,b in compile_floor(items,shell,level):
-                tiles[key]+=b;stats[tag]+=1
-    print('Uses',uses,'retained',stats)
-    pack('data/indoor.hk',tiles)
+def digest(paths):
+    h = hashlib.sha256()
+    for path in paths:
+        with path.open('rb') as stream:
+            h.update(hashlib.file_digest(stream, 'sha256').digest())
+    return h.hexdigest()[:20]
 
-if __name__=='__main__':main()
+
+def osm_base(cache):
+    # This is a trusted, local development cache. Include both inputs and
+    # extraction code in the key. An older osm.pickle cannot be mistaken
+    # for the current snapshot, even after a block or PBF replacement.
+    if cache:
+        tools = Path(__file__).parent
+        fingerprint = digest([Path('data/blocks.hk'), Path('raw/hong-kong-latest.osm.pbf'),
+                              *(tools / name for name in ('interiors.py', 'osm.py', 'geo.py', 'city.py'))])
+        target = cache / ('osm-' + fingerprint + '.pickle')
+        if target.is_file():
+            with target.open('rb') as stream:
+                return pickle.load(stream)
+    rows = collect()
+    print('Observed', Counter(r[0] for r in rows), flush=True)
+    info, polys = buildings()
+    meta, floors = assign(rows, info, polys)
+    base = info, polys, meta, {j: dict(levels) for j, levels in floors.items()}
+    if cache:
+        cache.mkdir(exist_ok=True, parents=True)
+        tmp = target.with_suffix('.tmp')
+        with tmp.open('wb') as stream:
+            pickle.dump(base, stream, protocol=5)
+        tmp.replace(target)
+    return base
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cache', action='store_true', help='reuse source-keyed local intermediates')
+    parser.add_argument('--osm-only', action='store_true', help='omit all IMDF observations')
+    parser.add_argument('--output', type=Path, default=Path('data/indoor.hk'))
+    parser.add_argument('--report', type=Path, help='local JSON coverage and per-venue diagnostics')
+    parser.add_argument('--manifest', type=Path, help='record the exact offline inputs and pack digest')
+    parser.add_argument('--replay', type=Path, help='use just the verified archives in this manifest')
+    parser.add_argument('--verbose', action='store_true')
+    args = parser.parse_args()
+    cache = Path('raw/venue-layout/cache') if args.cache else None
+    if args.osm_only and (args.replay or args.manifest or args.report):
+        parser.error('Venue reports and snapshots require IMDF observations')
+    info, polys, meta, floors = osm_base(cache)
+    print(len(info), 'parts', flush=True)
+    additions = {}
+    if not args.osm_only:
+        from venue_import import compile_venue_floor, import_venues, report, write_manifest
+        inputs = [Path(__file__).with_name(name) for name in ('venue_import_imdf.py', 'geo.py', 'venues.py')]
+        extraction = cache / digest(inputs) if cache else None
+        result = import_venues(info, polys, meta, floors, extraction, args.replay)
+        additions = result[0]
+    tiles = defaultdict(bytearray)
+    stats, uses = Counter(), Counter()
+    room_floors = total_floors = venue_room_floors = 0
+    for j in sorted(set(meta) | set(floors)):
+        key, idx, x, z, style, storeys, label, h = info[j]
+        _, use, top, below, name = meta.get(j, (0, 0, 0, 0, ''))
+        observed = floors.get(j, {})
+        extra = additions.get(j, {})
+        if use == STORE and polys[j].area > 650:
+            use = MALL
+        if observed and not use and sum(r[0] == ROOM and r[2] < 9 for fl in observed.values() for r in fl) > 4:
+            use = MALL
+        if not (use or below or top or observed or extra):
+            continue
+        uses[use] += 1
+        tiles[key] += record(BUILDING, idx, [(x,0,z)], use, min(140,top), min(15,below), 0, name if name != label else '')
+        if not observed and not extra:
+            continue
+        shell = polys[j]
+        if not shell.is_valid:
+            shell = sh.make_valid(shell)
+        for level in sorted(set(observed) | set(extra)):
+            items = observed.get(level, [])
+            more = []
+            if level in extra:
+                items, more = compile_venue_floor(extra[level], shell, level, items)
+                venue_room_floors += any(tag == ROOM for tag, _ in more)
+                if not more:
+                    for source, _, _ in extra[level].outlines:
+                        source.levels.pop((j, level), None)
+            before = stats[ROOM]
+            packed = list(compile_floor(items, shell, level)) if items else []
+            for tag, b in packed + more:
+                tiles[key] += b
+                stats[tag] += 1
+            total_floors += bool(packed or more)
+            room_floors += stats[ROOM] > before
+            if args.verbose and stats[ROOM] > before:
+                print('Units', stats[ROOM]-before, key, idx, level, label, name, use, flush=True)
+    print('Uses', uses, 'retained', stats, 'observed floors', total_floors, 'room floors', room_floors)
+    if not args.osm_only:
+        result[-1]['merged'] = dict(block_parts=len(info), observed_floors=total_floors,
+                                    room_floors=room_floors, rooms=stats[ROOM],
+                                    venue_room_floors=venue_room_floors, features=stats)
+        report(result, info, args.report)
+    args.output.parent.mkdir(exist_ok=True, parents=True)
+    pack(args.output, tiles)
+    if args.manifest:
+        write_manifest(result[-1], args.output, args.manifest)
+
+
+if __name__ == '__main__':
+    main()

@@ -144,7 +144,7 @@ void stair(Mesh&m,vec3 a,vec3 b,float w,bool escalator,bool tunnel=false){
 #include "fitout_access.hpp"
 #include "fitout_walls.hpp"
 #include "fitout_clearance.hpp"
-inline void alignRailScreens(const Station&,vector<Feature>&);
+#include "rail_screens.hpp"
 struct Metro{
  fitout::Survey survey;
  fitout::Finish finish;

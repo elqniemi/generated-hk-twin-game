@@ -1,31 +1,14 @@
 # Building interiors
 
-Include `interiors.hpp` in the game translation unit. It includes `navigation.hpp` and uses the existing atlas, city, walker, mesh, renderer and crowd. No additional shader, GL context or third-party runtime library is required.
+## Entering and leaving
 
-## Game loop
+On foot or on an elevated walkway, face a façade within 3.45 m and press E. A station action takes priority when the same key can operate a nearby lift or train. Use Page Up or Page Down to try another floor, including a basement where applicable. E at the lift cycles floors. The marked exit restores your previous exterior position. R leaves immediately.
 
-Keep one `Interiors rooms` next to the city and walker. Run `rooms.init()` after the atlas loads. The optional `data/indoor.hk` pack should ship with the game. With no pack the same API generates purely from the block geometry, names and shops.
-
-* Use `rooms.prompt(city,w)` for the contextual action. Outside, face a building within 3.45 m on foot or on an elevated walkway. Give an existing station action priority when both would use E. Call `rooms.interact(city,w)` once per E press. A true return consumes that press. While active, route E exclusively to the building. E at the marked exit restores the saved street or walkway position and faces out. E at a lift cycles through floors including basements.
-* Route Page Up and Page Down to `rooms.floor(city,w,+1)` and `rooms.floor(city,w,-1)`. These work anywhere inside, including compact buildings without space for an extra lift. The endpoints clamp. `rooms.leave(city,w)` is an optional immediate exit from any floor.
-* Check `rooms.active()` separately from the train and station modes. Keep mouse look. Suspend outdoor movement, streaming, route following and drone or transit changes inside. On teleport, reset or session load, call `rooms.reset()` before placing the new walker. Release the scene before destroying GL. The City must outlive an active scene.
-* Use `rooms.title()` and `rooms.subtitle()` as the HUD location and room or floor hint. The subtitle points toward the next visible bend on the way out. A reverse flood is cached on first use and released on floor change. `rooms.route(w)` and `rooms.route(w,true)` return a navigation `Path` to the exit and lift respectively. An empty path means no route is available. Query on demand. Keep exterior maps, waypoints, rain and announcements separate.
-
-Typical active-frame sequence follows. Call the camera hook before `begin()` so weather and the exterior sky pass respect the interior.
-
-```cpp
-rooms.tick(city, w, controls, dt);        // replaces Walker::tick while active
-rooms.update(city, w);
-w.setCamera(renderer.cam);
-rooms.camera(renderer.cam);
-renderer.begin();
-rooms.draw(renderer);                    // replaces City::draw while active
-renderer.finish();
-```
+`Interiors` keeps one active building and floor while the exterior scene stays loaded. The current floor has its own layout, visitor animation, collision checks and movement. A cached reverse search guides the walker toward the lift and exit. On leaving or travelling to another place the game drops that layout. The same seed, data and floor regenerate it.
 
 ## Source data and generation
 
-The extractor reads the local Geofabrik Hong Kong extract dated 2026-12-12, © OpenStreetMap contributors, ODbL. It also reads the existing `blocks.hk` derived from the game’s Lands Department, HKSAR Government and OSM building data. Keep the parent game's credits and data notices. The optional CSDI indoor network examined here primarily describes public transit circulation. No station routes are projected into shops or homes.
+The extractor reads the local Geofabrik Hong Kong extract dated 2026-12-12, © OpenStreetMap contributors, ODbL. It also reads the existing `blocks.hk` derived from the game’s Lands Department, HKSAR Government and OSM building data. Keep the [source credits and data notices](sources.md). The optional CSDI indoor network examined here primarily describes public transit circulation. No station routes are projected into shops or homes.
 
 Run from the project root after regenerating the building pack. This command writes only `data/indoor.hk`.
 
@@ -56,7 +39,7 @@ On the supplied snapshot, the six-site run checked 584 room approaches. All 497 
 
 The 12-frame llvmpipe run measured 43.4–86.5 fps at quality zero and 12.1–23.3 fps at quality two across the nine views. Quality two submitted 12,843–83,111 triangles and 19–59 draw calls. These are isolated software-renderer results. Use the lower preset for a 30 fps target on this machine. The GL test also traverses a route in Mikiki with camera changes to exercise streaming.
 
-The native client can use the following approach poses after the parent wires in the hooks. Press E and use Page Up or Page Down for the indicated floor.
+The following positions open near example doors. Press E and use Page Up or Page Down for the indicated floor.
 
 | Place | Arguments | Example |
 |---|---|---|

@@ -193,17 +193,19 @@ struct City{
     vec3 d=X;vec3 p=along(f.p,max(.01f,min(l-.01f,t>l?2*l-t:t)),l,d);
     if(t>l)d=-d;
     p+=out(d)*random.range(-.41f,.41f);
+    float phase=time*speed/2.6f+random.f();
     if(!inside){
      float y=db.ground(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.062f;
     }else p.y+=.018f;
     float dis=distance(eye,p);
     if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||
        !c.intersects(p-vec3(.8f,.2f,.8f),p+vec3(.8f,2.4f,.8f)))continue;
-    people.push_back({p,d,(time*speed)/2.6f+random.f(),dis,id,!inside&&presets[r.weather].rain>.3f,inside});
+    people.push_back({p,d,phase,dis,id,!inside&&presets[r.weather].rain>.3f,inside});
    }
   };
   if(c.interior>.05f)for(auto&m:stations)for(auto f:m->links)walks(*f,true);
-  std::set<u32> seen;vector<vec3> cars;
+  struct Body{vec3 a,b;float width;};
+  std::set<u32> seen;vector<Body> cars;
   if(c.interior<.99f)for(auto&[k,t]:tiles)if(t->lod==2&&dist(center(k),eye)<231){
    for(auto&f:t->paths)if(!(f.flags&8))walks(f,false);
    for(auto&f:t->loops)if(seen.insert(f.id).second){
@@ -218,12 +220,24 @@ struct City{
      if(dis>108)continue;
      vec3 ahead=along(f.p,t+2.6f,f.a,d),behind=along(f.p,t+f.a-2.6f,f.a,d);d=unit(horiz(ahead-behind));
      p=db.floorPoint(p,.074f);
+     auto grade=unit(db.floorPoint(ahead)-db.floorPoint(behind),d);
      nearestCar=min(nearestCar,distance(p,eye));
-     if(dot(p-eye,c.dir)<-5||!c.intersects(p-vec3(5.8f,1,5.8f),p+vec3(5.8f,4.6f,5.8f)))continue;
-     bool overlap=false;for(auto q:cars)if(dist(p,q)<5.4f)overlap=true;
+     if(dot(p-eye,c.dir)<-5||!c.intersects(p-vec3(6.1f,1,6.1f),p+vec3(6.1f,4.9f,6.1f)))continue;
+     int type=kind<4?1:kind==9?2:kind==8?3:0;
+     float width=type==2?2.54f:type==3?2.28f:1.88f,depth=type==2?11.2f:type==3?7.05f:4.83f;
+     vec3 axis=d*((depth-width)*.5f);
+     Body body{p-axis,p+axis,width};
+     bool overlap=false;
+     for(auto&other:cars){
+      auto a=foot(body.a,other.a,other.b),b=foot(body.b,other.a,other.b);
+      auto c=foot(other.a,body.a,body.b),e=foot(other.b,body.a,body.b);
+      if(min(min(distance(a,body.a),distance(b,body.b)),min(distance(c,other.a),distance(e,other.b)))
+         <.5f*(width+other.width)+.44f){overlap=true;break;}
+     }
      if(overlap)continue;
-     cars.push_back(p);car(carsMesh,p,d,kind<4?1:kind==9?2:0,id,dis<29);
-     contact(carsMesh,p,d,kind==9?3.77f:2.61f,kind==9?12.4f:5.74f);
+     cars.push_back(body);
+     mobility::roadAtSpeed(carsMesh,p,grade,type,id,dis,time,quality,speed);
+     contact(carsMesh,p,d,width*1.41f,depth+1.15f);
     }
    }
   }
@@ -238,6 +252,15 @@ struct City{
    if(w.inside)peopleMesh.pane(w.p+Y*.013f,out(w.d)*.872f,w.d*1.204f,{0x0b1216,SHADOW,1});
    else contact(peopleMesh,w.p,w.d,.87f,1.304f);
   }
+  if(c.interior>.05f&&rail.riding<0){
+   int queue=quality+1;
+   for(auto&station:stations)
+    queue-=crowd.platform(peopleMesh,*station,c,time,drawn,queue);
+  }
+  int budget=quality==0?6:quality==1?11:16;
+  for(int grade:{2,1})for(auto&car:rail.fleet.cars)if(car.grade==grade)
+   budget-=crowd.passengers(peopleMesh,car.frame,c,time,car.id,quality,budget,car.grade);
+  if(c.interior<.99f)mobility::marine(carsMesh,c,time,quality);
   peopleGPU.upload(peopleMesh,GL_STREAM_DRAW);carsGPU.upload(carsMesh,GL_STREAM_DRAW);
  }
  void draw(Renderer&r){
@@ -269,7 +292,7 @@ struct City{
     add(s.lo,s.hi,s.mesh);
    }
   });
-  r.mark("shadow");populate(r);r.mark("crowd");rail.prepare(r.cam,quality);r.mark("rail_build");
+  r.mark("shadow");rail.prepare(r.cam,quality);r.mark("rail_build");populate(r);r.mark("crowd");
   r.world.set("doorCount",int(rail.portals.size()));r.world.list("doors",rail.portals);
   vector<GPU*> draws;vector<Light> lights;vector<RectHole> holes;
   bool inShaft=rail.riding>=0&&rail.services[rail.riding].inTunnel(rail.carS(rail.services[rail.riding],rail.onboard,rail.currentCar));
@@ -284,9 +307,9 @@ struct City{
   lights.insert(lights.end(),rail.fleet.lights.begin(),rail.fleet.lights.end());
   r.environment(true,lights);rail.fleet.draw(r);r.mark("train");for(auto g:rail.trackDraws)r.draw(*g);r.mark("railtrack");if(c.interior>.05f)r.draw(peopleGPU);for(auto g:draws)r.draw(*g);
   r.mark("stations");if(c.interior>.99f)return;
-  draws.clear();lights.clear();
+  draws.clear();lights.clear();vector<GPU*> portals;
   for(auto&m:stations){
-   m->street.select(c,245,draws,lights);
+   m->street.select(c,245,portals,lights);
    holes.insert(holes.end(),m->holes.begin(),m->holes.end());
   }
   for(auto&[k,f]:faces)if(f.geo.visible(c,quality==0?45:124)&&dot(c.eye-f.a,out(unit(f.a-f.b)))>-2.25f){
@@ -296,6 +319,9 @@ struct City{
   for(auto&[k,t]:tiles){t->bridges.elevated.select(c,218,draws,lights,80);holes.insert(holes.end(),t->bridges.cuts.begin(),t->bridges.cuts.end());}
   for(auto&[k,t]:tiles)t->fixtures.select(c,quality==0?48:142,draws,lights,95);
   lights.insert(lights.end(),carsMesh.lights.begin(),carsMesh.lights.end());
+  std::sort(holes.begin(),holes.end(),[&](auto&a,auto&b){
+   return len2(a.center-c.eye)<len2(b.center-c.eye);
+  });
   r.environment(false,lights,holes);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
   r.mark("cars");for(auto g:draws)r.draw(*g);r.mark("fronts");
   draws.clear();
@@ -306,5 +332,8 @@ struct City{
   }
   for(auto g:draws)r.draw(*g);
   r.mark("bulk");skyline.draw(r);r.mark("skyline");r.draw(far);r.mark("land");
+  // Door lintels and steps occupy the openings we cut into street geometry.
+  r.world.set("numHoles",0);
+  for(auto g:portals)r.draw(*g);
  }
 };

@@ -116,7 +116,10 @@ struct Mesh{
   auto indices=mapbox::earcut<u32>(poly);for(u32 i:indices)idx.push_back(j+i);
  }
 };
+#include "visibility.hpp"
 struct GPU{
+ PacketList packets;
+ static inline GLuint clipIndices=0,clipInstances=0,clipVao=0;
  GLuint vao=0,vbo=0,ibo=0,inst=0,boxvao=0;
  int indices=0,cubes=0,panes=0;
  static inline GLuint unitVBO=0,unitIBO=0;
@@ -145,6 +148,7 @@ struct GPU{
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,unitIBO);glBufferData(GL_ELEMENT_ARRAY_BUFFER,m.idx.size()*4,m.idx.data(),GL_STATIC_DRAW);
  }
  void upload(const Mesh&m,GLenum usage=GL_STATIC_DRAW){
+  if(usage==GL_STATIC_DRAW)packets.build(m);
   if(!vao){
    glGenVertexArrays(1,&vao);glGenBuffers(1,&vbo);glGenBuffers(1,&ibo);
    glBindVertexArray(vao);if(!unitVBO)initBox();setup(vbo,ibo);
@@ -169,6 +173,39 @@ struct GPU{
  }
  void glass()const{
   glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,panes,GL_UNSIGNED_INT,reinterpret_cast<void*>(size_t(indices)*4));
+ }
+ template<class Camera> int drawVisible(int u,const Camera&c)const{
+  static vector<u32> elements;
+  static vector<Instance> boxes;
+  if(!clipVao){
+   glGenVertexArrays(1,&clipVao);
+   glBindVertexArray(clipVao);setup(unitVBO,unitIBO);
+   glGenBuffers(1,&clipIndices);glGenBuffers(1,&clipInstances);
+   glBindBuffer(GL_ARRAY_BUFFER,clipInstances);
+   for(int i=0;i<4;i++)attr(i+5,3,GL_FLOAT,sizeof(Instance),12*i,1);
+   attr(9,4,GL_UNSIGNED_BYTE,sizeof(Instance),48,1);attr(10,1,GL_FLOAT,sizeof(Instance),52,1);
+  }
+  int count=packets.elements.empty()?indices:packets.trim(c,elements);
+  if(count){
+   glUniform1i(u,0);glBindVertexArray(vao);
+   if(count<indices){
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,clipIndices);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,count*4,elements.data(),GL_STREAM_DRAW);
+   }
+   glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_INT,nullptr);
+   if(count<indices)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
+  }
+  int number=packets.boxes.empty()?cubes:packets.instances(c,boxes);
+  if(number){
+   glEnable(GL_CULL_FACE);glUniform1i(u,1);
+   if(number<cubes){
+    glBindVertexArray(clipVao);glBindBuffer(GL_ARRAY_BUFFER,clipInstances);
+    glBufferData(GL_ARRAY_BUFFER,number*sizeof(Instance),boxes.data(),GL_STREAM_DRAW);
+   }else glBindVertexArray(boxvao);
+   glDrawElementsInstanced(GL_TRIANGLES,36,GL_UNSIGNED_INT,nullptr,number);
+   glDisable(GL_CULL_FACE);
+  }
+  return count/3+12*number;
  }
  int draw(int u)const{
   if(indices){if(u>=0)glUniform1i(u,0);glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,indices,GL_UNSIGNED_INT,nullptr);}

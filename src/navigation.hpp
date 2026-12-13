@@ -184,6 +184,27 @@ struct Walker{
  bool supports(City&city,vec3 q,float&y,int&next){
   float ground=db.ground(q);float current=p.y;
   next=mode;y=ground;
+  // At a portal, respect the actual walking surface of the apron even
+  // where the sampled terrain lies above or below the station floor.
+  if(mode>=-1&&abs(current-ground)<4.4f){
+   const Threshold*hit=nullptr;float closest=1e6f;int station=-1;
+   for(auto&m:city.stations){
+    if(mode>=0&&mode!=m->id)continue;
+    if(dist(q,m->s.platform)>620)continue;
+    for(auto&t:m->doorways){
+     if(!t.includes(q)||abs(t.height(q)-current)>.52f)continue;
+     float delta=t.along(q)-t.along(p);
+     if(mode==-1&&t.along(q)<-.09f&&delta>=0)continue;
+     float cost=abs(t.lateral(q))+abs(t.height(q)-current)*2.f;
+     if(cost<closest){hit=&t;closest=cost;station=m->id;}
+    }
+   }
+   if(hit){
+    y=hit->height(q);float d=hit->along(q);
+    next=d<.12f?station:d>hit->run-.06f?-1:mode;
+    return true;
+   }
+  }
   if(mode>=0){
    auto*m=city.station(mode);if(!m)return false;
    Hit h=floorAt(*m,q);

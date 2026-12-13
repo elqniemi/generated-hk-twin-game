@@ -5,7 +5,14 @@ u32 mosaic(const Station&s){
  static const map<string,u32> scheme={
  {"CHW",0x6a6b45},{"HFC",0xc73829},{"SKW",0x353972},{"SWH",0xdeaa13},{"TAK",0xbc1721},{"QUB",0x058582},{"NOP",0xea8507},{"FOH",0x288043},{"TIH",0xf24f19},{"CAB",0xad8195},{"WAC",0xd3db69},{"ADM",0x0085b5},{"CEN",0xd31927},{"SHW",0xdfb07e},{"SYP",0x968da9},{"HKU",0xcbdb92},{"KET",0x70b5b2},
  {"TST",0xf6d806},{"JOR",0x257254},{"YMT",0xbcb8a4},{"MOK",0xd52f23},{"PRE",0x936b7e},{"SSP",0x038772},{"CSW",0xb09250},{"LCK",0xf0531b},{"MEF",0x219ec1},{"LAK",0xcf253c},{"KWF",0x365427},{"KWH",0x64502a},{"TWH",0xb6bf55},{"TSW",0xb71e49},
- {"WHA",0x70a2d9},{"HOM",0xa2ada5},{"SKM",0x747c26},{"KOT",0x00a4c6},{"LOF",0x817e3c},{"WTS",0xf6c710},{"DIH",0x28252c},{"CHH",0x346694},{"KOB",0xb50c30},{"NTK",0x818e71},{"KWT",0xcbd6d6},{"LAT",0x1397bf},{"YAT",0xe2c725},{"TIK",0xe5dc25},{"TKO",0xc8271a},{"HAH",0x44b4d7},{"POA",0xe58319},{"LHP",0x857586},{"OCP",0x3fabe2},{"WCH",0xece3cd},{"LET",0xf88c1b},{"SOH",0x939627},{"KOW",0xbc2132}};
+ {"WHA",0x70a2d9},{"HOM",0xa2ada5},{"SKM",0x747c26},{"KOT",0x00a4c6},{"LOF",0x817e3c},{"WTS",0xf6c710},{"DIH",0x28252c},{"CHH",0x346694},{"KOB",0xb50c30},{"NTK",0x818e71},{"KWT",0xcbd6d6},{"LAT",0x1397bf},{"YAT",0xe2c725},{"TIK",0xe5dc25},{"TKO",0xc8271a},{"HAH",0x44b4d7},{"POA",0xe58319},{"LHP",0x857586},{"OCP",0x3fabe2},{"WCH",0xece3cd},{"LET",0xf88c1b},{"SOH",0x939627},{"KOW",0xbc2132},
+ // Supplementary finishes are approximate, see docs/fitout.md.
+ {"AIR",0x979e9f},{"AWE",0xe6e5e0},{"HOK",0xe6e4db},{"OLY",0x497ba9},{"TSY",0x90b6bc},{"TUC",0x7365b0},{"DIS",0x175e4a},{"SUN",0x8c9395},
+ {"AUS",0xb75f34},{"CKT",0xeeb370},{"CIO",0xe6ad24},{"ETS",0xf0cd32},{"HEO",0x82bbdd},{"HIK",0x84b268},{"HUH",0xd96e67},{"KAT",0xe98a24},
+ {"KSR",0xb85d2a},{"LOP",0xe897a8},{"MOS",0xb992c4},{"NAC",0xe4dd89},{"STW",0xe6aab0},{"SHM",0xe2ce59},{"SIH",0x6ac9af},{"SUW",0xc48a34},
+ {"TSH",0x49b8b2},{"TAW",0x273b85},{"TIS",0xe68c31},{"TKW",0x94cfe3},{"TWW",0xb13a29},{"TUM",0x216794},{"WKS",0x914737},{"YUL",0x55c9ce},
+ {"EXC",0xaebabc},{"FAN",0x94b84a},{"FOT",0xeb962b},{"LOW",0x8eba73},{"LMC",0x12938f},{"MKK",0x226648},{"RAC",0x258a60},{"SHT",0xb77694},
+ {"SHS",0xe9a528},{"TAP",0x936b9a},{"TWO",0xc79727},{"UNI",0x26aacf}};
  auto i=scheme.find(s.code);return i==scheme.end()?lineColor(s.lines.substr(0,3)):i->second;
 }
 bool contains(const Feature&f,vec3 p){
@@ -20,6 +27,7 @@ bool contains(const Feature&f,vec3 p){
 }
 struct Cluster{
  Mesh m;GPU gpu;vec3 lo=vec3(1e7),hi=vec3(-1e7);
+ bool closeDetail=false,flight=false;
  vector<Light> lights;
  void include(vec3 p){lo=min(lo,p);hi=max(hi,p);}
  void bake(){
@@ -35,12 +43,43 @@ struct Cluster{
 };
 struct Groups{
  map<array<int,3>,Cluster> parts;
+ vector<pair<vec3,vec3>> flights;
+ Mesh& flight(vec3 p){
+  auto&c=parts[{2097152+int(floor(p.x/20)),int(floor(p.z/20)),int(floor(p.y/3))}];
+  c.flight=true;return c.m;
+ }
  Mesh& get(vec3 p,float span=32){
   return parts[{int(floor(p.x/span)),int(floor(p.z/span)),int(floor(p.y/3))}].m;
  }
+ // Reserve a disjoint cell range for small station fittings. Keeping one
+ // map preserves the lifetime, clearing and upload semantics of Groups.
+ Mesh& detail(vec3 p){
+  auto&c=parts[{1048576+int(floor(p.x/9)),int(floor(p.z/9)),int(floor(p.y/3))}];
+  c.closeDetail=true;return c.m;
+ }
  void bake(){for(auto&item:parts)item.second.bake();}
  void select(const Camera&c,float range,vector<GPU*>&draw,vector<Light>&lights,float vert=9){
-  for(auto&[k,g]:parts)if(g.visible(c,range,vert)){
+  // The other end of a flight can be more than a storey away. Admit the
+  // landing visible through the well without drawing every floor between.
+  vec3 landing{};float nearest=3.1f;
+  for(auto&f:flights){
+   auto p=foot(c.eye-Y*1.6f,f.first,f.second);
+   float d=distance(c.eye,p+Y*1.6f);
+   if(d<nearest){
+    auto q=dot(c.dir,f.second-f.first)>0?f.second:f.first;
+    if(dot(c.dir,q-c.eye)>.0f){nearest=d;landing=q+Y*1.5f;}
+   }
+  }
+  bool near=nearest<3.1f;
+  for(auto&[k,g]:parts){
+   float far=g.closeDetail?min(range,range<=75.f?8.f:28.f):
+             g.flight?min(range,range<=75.f?26.f:79.f):range;
+   float height=flights.empty()||near?vert:min(vert,2.77f);
+   if(!g.visible(c,far,height)){
+    if(!near||g.closeDetail)continue;
+    auto delta=landing-clamp(landing,g.lo,g.hi);
+    if(abs(delta.y)>2.94f||len2(delta)>sq(31.f)||!c.intersects(g.lo,g.hi))continue;
+   }
    draw.push_back(&g.gpu);
    for(auto&l:g.lights)if(len2(l.p-c.eye)<1600)lights.push_back(l);
   }
@@ -97,37 +136,27 @@ void stair(Mesh&m,vec3 a,vec3 b,float w,bool escalator,bool tunnel=false){
   for(float i=1;i<l;i+=3.5f)m.box(mix(a,b,i/l)+Y*3.04f,r,1.23f,.06f,.19f,fluoro);
  }
 }
-void exitArch(Mesh&m,vec3 p,vec3 r,const Station&s,string name,float w=3.45f){
- vec3 n=out(r);
- for(float i:{-1.f,1.f}){
-  auto a=p+r*(w*.5f-.14f)*i;
-  m.box(a+Y*1.42f,r,.27f,2.85f,.48f,{mosaic(s),MOSAIC});
-  m.box(a+Y*.22f,r,.3f,.44f,.53f,chrome);
- }
- m.box(p+Y*2.88f,r,w+.16f,.86f,.64f,0x192331);
- m.box(p+Y*3.34f,r,w+.36f,.1f,.88f,chrome);
- m.box(p+Y*2.44f,r,w-.45f,.04f,.35f,fluoro);
- for(float side:{-1.f,1.f}){
-  vec3 v=r*side,c=p+Y*2.89f+n*.331f*side;
-  mtrDisc(m,c-v*(w*.5f-.4f),v,.3f);
-  m.sign(c-v*.02f,v,w-1.6f,.68f,s.zh+"站|"+s.en,0xffffff,.72f);
-  string id=name.substr(name.rfind(' ')+1);
-  m.rect(c+v*(w*.5f-.36f),v*.57f,Y*.58f,{0xe3aa35,PLAIN,.38f});
-  m.text(c+v*(w*.5f-.36f)+n*side*.012f,v,Y,.39f,id,{0x171b23,LABEL,.12f},.47f);
- }
- m.light(p+Y*2.34f,vec3(.7,.82,.92),6.f);
-}
+#include "threshold.hpp"
+#include "fitout.hpp"
+#include "fitout_platform.hpp"
+#include "fitout_access.hpp"
+#include "fitout_walls.hpp"
+#include "fitout_clearance.hpp"
 struct Metro{
+ fitout::Survey survey;
+ fitout::Finish finish;
  int id=-1;Station s;
  vector<Feature> data;
  vector<const Feature*> floors,walls,ramps,entries,links,lifts;
  vector<RectHole> holes;
+ vector<Threshold> doorways;
  Groups rooms,street;
  vector<vec3> columns;
  vector<pair<vec3,vec3>> obstacles;
  u32 tileColor;vec3 platformAxis=X;
  void load(int station,bool graphics=true){
   id=station;s=db.stations.at(id);tileColor=mosaic(s);
+  survey.load(id);finish.choose(s,tileColor);
   data=db.metro.load({id,0});
   float longest=0;
   for(auto&f:data){
@@ -141,96 +170,248 @@ struct Metro{
    if(f.k==11)lifts.push_back(&f);
    if(f.k==12)links.push_back(&f);
   }
+  doorways=publicThresholds(entries,floors,links,ramps);
   if(graphics)build();
+ }
+ vec3 axis(const Feature&floor)const{
+  vec3 r=platformAxis;float longest=0;
+  if(floor.flags){
+   for(auto f:walls)if(f->sub==1&&abs(f->p[0].y-floor.p[0].y)<.2f){
+    vec3 d=f->p[1]-f->p[0];if(len2(d)>longest){longest=len2(d);r=unit(d);}
+   }
+  }else for(int i=1;i<floor.ends[0];i++){
+   auto d=floor.p[i]-floor.p[i-1];if(len2(d)>longest){longest=len2(d);r=unit(d);}
+  }
+  return r;
+ }
+ const Feature* support(vec3 p)const{
+  for(auto f:floors)if(abs(f->p[0].y-p.y)<.22f&&contains(*f,p))return f;
+  return nullptr;
+ }
+ bool clearHead(vec3 p,float radius)const{
+  for(auto g:ramps){
+   vec3 q=foot(p,g->p[0],g->p[1]);
+   if(q.y>=p.y-.89f&&q.y<p.y+4.1f&&dist(q,p)<g->a*.5f+radius)return false;
+  }
+  return true;
+ }
+ bool clearPath(vec3 p,float radius)const{
+  for(auto f:links){
+   for(size_t j=1;j<f->p.size();j++){
+    auto a=f->p[j-1],b=f->p[j];
+    if(p.y<min(a.y,b.y)-.54f||p.y>max(a.y,b.y)+.54f)continue;
+    if(abs(p.x-a.x)>abs(b.x-a.x)+radius||abs(p.z-a.z)>abs(b.z-a.z)+radius)continue;
+    auto q=foot(p,a,b);
+    if(abs(q.y-p.y)<.54f&&dist(q,p)<radius)return false;
+   }
+  }
+  return true;
+ }
+ bool byCounter(vec3 p)const{
+  for(auto&f:survey.fixtures)if(f.sub==4&&abs(f.p[0].y-p.y)<.24f){
+   auto a=f.p.back();
+   for(auto b:f.p){if(dist(p,foot(p,a,b))<.17f)return true;a=b;}
+  }
+  return false;
  }
  void wall(Mesh&m,const Feature&f,vec3 a,vec3 b,int serial){
   float w=dist(a,b),h=f.a;if(w<.025f)return;
   vec3 r=unit(a-b),n=out(r),p=(a+b)*.5f;
   RNG rng(f.id*6143+serial);
   if(f.sub==1&&w>.8f){
-   // Track side, behind the platform screen doors.
-   m.rect(p+Y*1.75f-n*4.56f,r*(w+.15f),Y*4.4f,0x080f16);
-   m.rect(p+Y*(h+.01f)-n*2.27f,r*(w+.1f),n*4.65f,0x242d36);
-   m.rect(p-Y*1.13f-n*2.26f,r*(w+.1f),n*4.62f,0x242d36);
-   int bays=max(1,int(round(w/2.f)));float pitch=w/bays;
-   for(int i=0;i<bays;i++){
-    vec3 c=p+r*((i+.5f)*pitch-w*.5f);
-    m.pane(c+Y*1.29f,r*pitch,Y*2.58f,{0x1e333e,32});
-    m.box(c+Y*1.28f-r*pitch*.5f,r,.096f,2.6f,.108f,{0xb6bebe,33});
-    m.box(c+Y*1.23f,r,.035f,2.5f,.088f,{0x1c2832,33});
-    m.box(c+Y*.13f,r,pitch,.26f,.13f,{0xb9c4c9,33});
-    m.box(c+Y*1.23f+n*.049f,r,pitch,.068f,.012f,{0xcbd9d9,33,.19f});
-    m.box(c+Y*1.16f+n*.047f,r,pitch,.036f,.012f,{tileColor,33,.32f});
-    if(i%2==0){
-     for(float j:{-.24f,.24f}){
-      vec3 q=c+Y*1.63f+n*.054f+r*(pitch*j);
-      m.circle(q,r*.062f,Y*.062f,{0xd72c28,33,.45f},10);
-      m.rect(q+n*.004f,r*.094f,Y*.018f,{0xffffff,33});
-     }
-     m.box(c+Y*2.44f+n*.065f,r,.21f,.052f,.036f,{0x4effbb,PLAIN,1.5f});
-    }else{
-     // Printed transfers stay on the fixed transom when the panes part.
-     m.text(c+Y*2.337f+n*.058f,r,Y,.151f,s.zh,{0xc7d7de,LABEL,.22f},pitch*.71f);
-    }
-   }
-   m.box(p+Y*2.63f,r,w,.39f,.21f,0x151d27);
-   m.box(p+Y*2.85f,r,w,.066f,.23f,{tileColor,PLAIN,.6f});
-   m.box(p+Y*((h+2.88f)*.5f),r,w,h-2.88f,.18f,{0x98a3aa,METAL});
-   if(w>3.f){
-    int labels=max(1,int(round(w/11.f)));
-    for(int j=0;j<labels;j++){
-     auto q=p+r*(w*((j+.5f)/labels-.5f));
-     m.sign(q+Y*2.63f+n*.112f,r,min(6.6f,w*.83f/labels),.346f,f.name.empty()?s.zh+"|"+s.en:f.name,0xffffff,.75f);
-    }
-    m.box(p+Y*(h-.17f)+n*1.19f,r,w,.17f,.32f,dark);
-    m.box(p+Y*(h-.27f)+n*1.19f,r,w-.09f,.035f,.19f,fluoro);
-    m.light(p+Y*(h-.42f)+n*1.25f,vec3(.46,.51,.55),7);
-   }
-   m.rect(p+n*.55f+Y*.016f,r*w,n*.36f,{0xf6bc21,TACTILE},{0,0},{w,.42f});
-   m.rect(p+n*.31f+Y*.018f,r*w,n*.074f,{0xffdf40,PLAIN,.16f});
-   m.rect(p+n*.795f+Y*.017f,r*w,n*.025f,dark);
-   if(w>4){
-    m.text(p+n*.98f+Y*.019f,r,-n,.19f,"小心月台空隙   MIND THE GAP",{0x272c2e,LABEL,0},w*.6f);
-   }
-   return;
+   auto dest=survey.destination(f);
+   bool queue=support(p+n*1.88f)&&support(a+n*1.86f-r*.16f)&&support(b+n*1.86f+r*.16f);
+   fitout::screen(m,rooms.detail(p),f,a,b,serial,s,dest,queue);return;
   }
-  m.rect(p+Y*h*.5f,r*w,Y*h,{tileColor,MOSAIC},{0,0},{w*.62f,h*.62f});
-  m.box(p+Y*.137f,r,w,.274f,.043f,chrome);
-  m.box(p+Y*(h-.11f),r,w,.22f,.087f,0x323d46);
+  if(byCounter(p)){
+   fitout::counter(m,rooms.detail(p),p,r,w,h);return;
+  }
+  // Recess the backing finish where a narrow platform leaves less
+  // than the camera's near-plane allowance at the boarding approach.
+  // Four reveal faces keep the wall closed at each end of the bay.
+  if(f.flags)for(auto&stop:survey.boards){
+   if(abs(p.y-stop.pad.y)>.2f||abs(dot(r,stop.travel))<.84f)continue;
+   float gap=dot(n,stop.pad-p);
+   if(gap<.15f||gap>1.199f||dist(foot(stop.pad,a,b),stop.pad)>1.24f)continue;
+   float depth=1.214f-gap;
+   auto mid=p-n*(depth*.5f);
+   for(float j:{-.5f,.5f})m.rect(mid+r*(w*j)+Y*(h*.5f),n*depth,Y*h,fitout::edge);
+   m.rect(mid,r*w,n*depth,{finish.floor,TERRAZZO,.25f});
+   m.rect(mid+Y*h,r*w,n*depth,fitout::edge);
+   p-=n*depth;
+   break;
+  }
+  fitout::finishWall(m,p,r,w,h,tileColor,finish);
   if(w<1.6f)return;
-  if(f.sub==2){
-   m.box(p+Y*1.37f,r,w,2.74f,.19f,dark);
-   m.image(p+Y*1.19f+n*.106f,r*(w-.2f),Y*2.22f,SHOP,rng.i(9));
-   m.sign(p+Y*2.55f+n*.11f,r,w*.87f,.39f,f.name);
-  }else if(w>3.1f&&rng.yes(.62f)){
-   float aw=min(w-.65f,3.54f);
-   m.box(p+Y*1.62f+n*.052f,r,aw,1.91f,.115f,chrome);
-   m.box(p+Y*1.62f+n*.12f,r,aw-.055f,1.85f,.043f,dark);
-   m.image(p+Y*1.62f+n*.149f,r*(aw-.15f),Y*1.75f,POSTER,rng.i(9),3,.35f);
-   m.light(p+Y*1.62f+n*.5f,vec3(.48,.35,.29),4);
+  auto&detail=rooms.detail(p);
+  for(auto&unit:survey.fixtures)if(unit.sub==5){
+   auto pt=(unit.p[0]+unit.p[1])*.5f;
+   if(distance(foot(pt,a,b),pt)<.39f||distance(foot(p,unit.p[0],unit.p[1]),p)<1.86f)return;
+  }
+  // Leave the surveyed doors and equipment legible, particularly along
+  // short stair cores and on the narrow backs of elevator enclosures.
+  for(auto&g:survey.fixtures)if((g.sub==1||g.sub==3)&&abs(g.p[0].y-p.y)<.23f){
+   auto v=(g.p[0]+g.p[1])*.5f;
+   if(dist(v,foot(v,a,b))<.78f)return;
+  }
+  for(const auto&g:data)if(g.k==10&&g.sub>=2&&g.sub<=7&&distance(g.p.front(),p)<1.725f)return;
+  if(!clearHead(p,.16f))return;
+  if(s.code=="CHH"&&w<3.12f){
+   fitout::rainbow(m,p+n*.012f,r,w);
+   m.sign(p+n*.02f+Y*2.35f,r,w*.71f,.469f,s.zh+"|"+s.en,fitout::paper,.35f);
+  }else if(w>3.1f&&rng.yes(f.flags?.37f:.56f)){
+   fitout::poster(m,detail,p,r,w,rng.i(9));
+  }else if(!f.flags&&w<3.f&&rng.yes(.32f)){
+   fitout::serviceDoor(m,detail,p,r,true);
   }else{
-   m.sign(p+Y*1.68f+n*.026f,r,w*.74f,1.03f,s.zh+"|"+s.en,0xffffff,.32f);
+   float height=min(finish.panels?1.294f:1.034f,w*.326f);
+   m.sign(p+Y*1.691f+n*.005f,r,min(3.765f,w*.784f),height,s.zh+"|"+s.en,finish.letter,.377f);
+   if(w>3.85f&&f.flags&&rng.yes(.48f)&&support(p+n*1.46f)&&clearPath(p+n*.39f,1.035f)){
+    bool free=true;
+    for(auto g:walls)if(g->sub==1&&distance(p,foot(p,g->p[0],g->p[1]))<3.72f)free=false;
+    if(free)fitout::seat(m,detail,p,r);
+   }
+  }
+  if(s.code=="DIH"){
+   for(int i=0;i<int(w*11);i++){
+    auto t=p+n*.009f+Y*rng.range(.24f,h-.12f)+r*rng.range(.021f-w*.5f,w*.5f-.021f);
+    detail.rect(t,r*.039f,Y*.039f,{0xe2e1d6,PLAIN,rng.range(.02f,.39f)});
+   }
   }
  }
  void column(Mesh&m,vec3 c,vec3 r,float h){
-  columns.push_back(c);
-  m.box(c+Y*h*.5f,r,1.05f,h,1.05f,{tileColor,MOSAIC});
-  m.box(c+Y*.135f,r,1.1f,.27f,1.1f,chrome);
-  m.box(c+Y*(h-.105f),r,1.19f,.21f,1.19f,dark);
-  for(vec3 d:{r,-r,out(r),-out(r)}){
-   vec3 u=out(d),v=c+u*.536f;
-   m.sign(v+Y*1.72f,d,.91f,.58f,s.zh+"|"+s.en,0xffffff,.3f);
-   m.rect(v+Y*1.27f,d*.86f,Y*.025f,{0xffeddb,PLAIN,.23f});
-   m.text(v+Y*1.12f,d,Y,.117f,"←  "+s.code+"  →",{0xffffff,LABEL,.2f},.86f);
+  columns.push_back(c);fitout::pillar(m,rooms.detail(c),c,r,h,s,tileColor,finish);
+ }
+ void platformSigns(){
+  // Many boarding points lie exactly on a vertex shared by two screen
+  // segments. Own the centre door once per physical stop, independently
+  // of the way the survey splits its wall. Use the rolling stock's normal.
+  vector<vec3> doors;
+  for(auto&b:survey.boards){
+   auto n=unit(horiz(b.pad-b.track)),r=rightOf(n),q=b.track+n*1.72f;
+   bool present=false;
+   for(auto p:doors)if(distance(q,p)<.21f)present=true;
+   if(present)continue;
+   doors.push_back(q);
+   fitout::Destination dest;dest.run=&b;
+   bool queue=support(q+n*1.87f)&&support(q+n*1.87f+r*.91f)&&support(q+n*1.87f-r*.91f);
+   fitout::door(rooms.get(q),rooms.detail(q),q,r,0,0,dest,queue);
+  }
+  vector<vec3> placed;
+  for(auto f:walls){
+   if(f->sub!=1||dist(f->p[0],f->p[1])<3.36f)continue;
+   auto dest=survey.destination(*f);if(!dest.run)continue;
+   auto&v=*dest.run;
+   auto a=f->p[0],b=f->p[1],r=unit(a-b),n=out(r),d=dot(r,v.travel)>0?r:-r;
+   float x=dot(a-v.pad,d),z=dot(b-v.pad,d);
+   for(int j=-7;j<=7;j++){
+    float step=j*14.64f+4.862f;
+    if(step<min(x,z)||step>=max(x,z))continue;
+    vec3 p=a+d*(step-x)+n*1.808f;
+    auto floor=support(p);
+    if(!floor||!contains(*floor,p+n*1.225f)||!contains(*floor,p-n*1.225f)||!clearHead(p,1.363f))continue;
+    bool clear=true;
+    for(auto q:columns)if(abs(q.y-p.y)<.25f&&dist(q,p)<2.05f)clear=false;
+    for(auto q:placed)if(distance(q,p)<4.03f)clear=false;
+    if(!clear)continue;
+    placed.push_back(p);
+    auto&m=rooms.get(p);
+    auto way=survey.bearing(p);
+    if(j%2&&way)fitout::wayboard(m,p,n,f->a,1.882f,way,true);
+    else if(abs(j)%4==2&&v.departing())fitout::nextStop(m,p,n,f->a,dest);
+    else fitout::marquee(m,p,n,f->a,dest);
+   }
   }
  }
- void build(){
+ void fittings(){
+  vector<vec3> installed;
+  for(auto&f:survey.inlays){
+   auto p=(f.p[0]+f.p[1])*.5f;
+   auto floor=support(p);if(!floor||floor->flags||!contains(*floor,f.p[0])||!contains(*floor,f.p[1]))continue;
+   float y=floor->p[0].y;
+   fitout::inlay(rooms.get(p),rooms.detail(p),at(f.p[0],y),at(f.p[1],y));
+  }
+  for(const auto&f:survey.fixtures){
+   if(f.sub==7){
+    auto a=f.p[0],b=f.p[1];
+    if(support((a+b)*.5f))fitout::barrier(rooms.get((a+b)*.5f),a,b);
+    continue;
+   }
+   if(f.sub==5){
+    fitout::shopfront(rooms.get(f.p[0]),rooms.detail(f.p[0]),f);continue;
+   }
+   if(f.sub==6){
+    auto p=f.p[0];float best=2.91f;vec3 q=p,r=platformAxis;
+    for(auto g:walls)if(g->sub!=1&&abs(g->p[0].y-p.y)<.22f){
+     auto a=g->p[0],b=g->p[1],t=foot(p,a,b);
+     if(dist(t,p)<best&&dist(a,b)>1.18f){q=t;r=unit(a-b);best=dist(t,p);}
+    }
+    if(best<2.91f&&clearPath(q+out(r)*.211f,.474f)){
+     Feature atm=f;atm.p={q+r*.621f,q-r*.621f};atm.flags=9;
+     fitout::shopfront(rooms.get(q),rooms.detail(q),atm);
+    }
+    continue;
+   }
+   if(f.sub>3)continue;
+   auto a=f.p[0],b=f.p[1],p=(a+b)*.5f,r=unit(b-a),n=out(r);
+   float w=dist(a,b);
+   auto floor=support(p+n*.32f);if(!floor)floor=support(p);
+   if(!floor)continue;
+   auto&m=rooms.get(p);auto&detail=rooms.detail(p);
+   if(f.sub==1){
+    bool up=false,down=false;
+    for(auto g:lifts)for(int j:{0,1})if(distance(f.p[2],g->p[j])<1.82f){
+     if(g->p[1-j].y>p.y)up=true;else down=true;
+    }
+    bool through=false;
+    for(auto&other:survey.fixtures)if(other.sub==1&& &f!=&other&&distance(f.p[2],other.p[2])<.7f)through=true;
+    fitout::lift(m,detail,p,r,w,f.name,up,down,floor->a,dist(p,f.p[2]),through);
+   }else if(f.sub==2){
+    int lanes=clamp(int(round(w/1.125f)),1,10);
+    for(int j=0;j<=lanes;j++){
+     auto q=mix(a,b,float(j)/lanes);
+     bool space=false;
+     for(float off:{0.f,.16f,-.16f,.31f,-.31f}){
+      auto point=q+r*off;
+      if(!support(point)||!clearPath(point,.279f)||!clearPath(point+n*.51f,.255f)||
+         !clearPath(point-n*.51f,.255f))continue;
+      q=point;space=true;break;
+     }
+     if(!space)continue;
+     bool free=true;for(auto old:installed)if(distance(q,old)<.554f)free=false;
+     if(!free)continue;
+     installed.push_back(q);
+     fitout::gate(m,detail,q,r,f.flags!=0);
+    }
+    if(w>1.3f&&clearHead(p,1.124f))fitout::gateHeader(m,p,r,w,floor->a,f.flags!=0);
+   }else if(f.sub==3)fitout::serviceDoor(m,detail,p,r,false);
+  }
+  for(auto&f:data)if(f.k==10&&(f.sub==2||f.sub==3||f.sub==5||f.sub==7)){
+   vec3 p=f.p[0],r=platformAxis;float best=1e7f;vec3 wallpoint=p;
+   for(auto wall:walls){
+    if(wall->sub==1||abs(wall->p[0].y-p.y)>.24f)continue;
+    auto a=wall->p[0],b=wall->p[1],q=foot(p,a,b);float d=dist(q,p);
+    if(d<best){best=d;r=unit(a-b);wallpoint=q;}
+   }
+   vec3 n=out(r);auto&m=rooms.get(p);auto&detail=rooms.detail(p);
+   if(f.sub==3||f.sub==2){
+    bool small=f.name.find("八達通")!=string::npos||f.name.find("Enquiry")!=string::npos;
+    if(f.sub==2&&!small)continue;
+    auto q=best<3.12f?wallpoint+n*.338f:p;
+    if(!clearPath(q,.532f)||!support(q+n*.451f))continue;
+    fitout::machine(m,detail,q,r,f.name.find("增值")!=string::npos,small);
+   }else if(best<1.62f){
+    fitout::cabinet(m,detail,wallpoint+n*.126f,r,f.sub==7);
+   }
+  }
+ }
+ void compose(){
   int serial=0;
   for(auto&f:data){
    vec3 p=f.p.front();
    if(f.k==7){
     auto&m=rooms.get(p);
-    m.polygon(f.p,f.ends,f.sub?Paint(0xc0c7ca,PLATE):Paint(0xbac0bf,TERRAZZO),f.sub?f.a:0,.32f);
+    fitout::surface(m,f,finish,axis(f));
    }
    if(f.k==8){
     int count=max(1,int(round(dist(p,f.p[1])/8.2f)));
@@ -240,48 +421,54 @@ struct Metro{
     }
    }
    if(f.k==9){
-    auto q=f.p[1];stair(rooms.get((p+q)*.5f),p,q,f.a,f.sub==8,f.flags||abs(p.y-q.y)>3);
+    auto q=f.p[1];
     if(f.flags){
      auto r=out(unit(horiz(q-p)));float l=dist(p,q);
      holes.push_back({(p+q)*.5f,r,f.a*.65f,l*.5f+.19f,p.y+.13f,q.y+3.1f});
     }
    }
-   if(f.k==10&&f.sub==1){
-    vec3 dir=X;float best=1e5f;
-    for(auto g:ramps){
-     auto a=g->p[0],b=g->p[1];float d=dist(b,p)+abs(b.y-p.y)*4;
-     if(d<best){best=d;dir=unit(horiz(b-a));}
-    }
-    auto r=rightOf(dir);
-    if(abs(p.y-db.ground(p))<3.6f){
-     exitArch(street.get(p),p,r,s,f.name);
-     holes.push_back({p-dir*.9f,r,1.56f,1.62f,p.y+.11f,p.y+3.26f});
-    }
-   }
-   if(f.k==10&&f.sub>=2&&f.sub<8){
-    vec3 r=platformAxis;float best=1e7;
-    for(auto wall:walls){auto a=wall->p[0],b=wall->p[1];float d=distance(foot(p,a,b),p);if(d<best){best=d;r=unit(a-b);}}
-    vec3 n=out(r);auto&m=rooms.get(p);
-    if(f.sub==3){
-     m.box(p+Y*.9f,r,.87f,1.8f,.55f,0x536171);
-     m.box(p+Y*1.28f+n*.29f,r,.55f,.39f,.055f,{0x59d7e6,PLAIN,.48f});
-     m.box(p+Y*.78f+n*.31f,r,.67f,.18f,.18f,rubber);
-     m.sign(p+Y*1.69f+n*.29f,r,.75f,.2f,"售票機|Tickets");
-    }else if(f.sub==4){
-     m.box(p+Y*.48f,r,.27f,.96f,1.51f,chrome);
-     m.box(p+Y*.995f,r,.28f,.075f,1.53f,dark);
-     m.box(p+Y*1.047f+n*.51f,r,.21f,.038f,.28f,0xffcb43);
-     m.rect(p+Y*.7f+n*.761f,r*.19f,Y*.19f,{0x53ffb9,PLAIN,1.f});
-    }else if(f.sub==2){
-     m.tube(p,p+Y*1.04f,1.12f,1.16f,chrome,16);
-     m.tube(p+Y*1.05f,p+Y*2.1f,1.03f,1.03f,{0x325264,GLASS},16);
-     m.tube(p+Y*2.1f,p+Y*2.58f,1.22f,1.22f,dark,16);
-     m.sign(p+Y*2.34f+n*1.24f,r,1.3f,.4f,"客務中心|Customer Service");
-    }
-   }
+  }
+  fittings();
+  for(auto&t:doorways){
+   thresholdMesh(street.get(t.p),t,s);
+   // Restrict cutting to the clear opening. The apron itself and the
+   // stainless lintel are drawn after the clipped street geometry.
+   float run=t.run-.04f,depth=3.1f;
+   holes.push_back({t.p+t.n*((run-depth)*.5f),t.r,t.width*.5f+.107f,
+                    (run+depth)*.5f,t.p.y+.084f,max(t.p.y+3.39f,t.ground+2.42f)});
   }
   furnish();
-  rooms.bake();street.bake();
+  platformSigns();
+  vector<fitout::Passage> cuts;
+  for(auto f:ramps)if(dist(f->p[0],f->p[1])>.095f)cuts.emplace_back(*f);
+  size_t stairCuts=cuts.size();
+  for(auto f:links)for(size_t i=1;i<f->p.size();i++){
+   auto a=f->p[i-1],b=f->p[i];float l=dist(a,b);
+   if(l<.095f||abs(a.y-b.y)>max(.26f,l*.124f))continue;
+   fitout::Passage path(a,b);
+   if(fitout::crossesWall(path,walls))cuts.push_back(path);
+  }
+  for(auto&item:rooms.parts)fitout::trim(item.second.m,cuts);
+  // Some recorded stair approaches double back under the flight. Reserve
+  // room only for a through route, never for a redundant survey spur.
+  cuts.erase(cuts.begin()+stairCuts,cuts.end());
+  for(auto&f:survey.inlays)cuts.emplace_back(f.p[0],f.p[1]);
+  for(auto f:ramps){
+   auto p=f->p[0],q=f->p[1],mid=(p+q)*.5f;
+   Mesh flight;
+   fitout::flight(flight,rooms.detail(mid),p,q,f->a,f->sub==8,f->flags||abs(p.y-q.y)>3,tileColor);
+   fitout::trim(flight,cuts,f);
+   if(abs(q.y-p.y)>2.4f)rooms.flights.emplace_back(p,q);
+   auto&m=rooms.flight(mid);
+   u32 offset=m.v.size();m.v.insert(m.v.end(),flight.v.begin(),flight.v.end());
+   for(auto j:flight.idx)m.idx.push_back(j+offset);
+   for(auto j:flight.transparent)m.transparent.push_back(j+offset);
+   m.boxes.insert(m.boxes.end(),flight.boxes.begin(),flight.boxes.end());
+   m.lights.insert(m.lights.end(),flight.lights.begin(),flight.lights.end());
+  }
+ }
+ void build(){
+  compose();rooms.bake();street.bake();
  }
  bool clearAisle(vec3 p)const{
   for(auto g:ramps)if(distance(foot(p,g->p[0],g->p[1]),p)<g->a*.5f+.92f)return false;
@@ -305,6 +492,7 @@ struct Metro{
     vec3 d=f->p[i]-f->p[i-1];if(length(d)>longest){longest=length(d);r=unit(d);}
    }
    if(longest<2)continue;
+   vec3 lampAxis=axis(*f);
    if(f->flags)r=platformAxis;
    vec3 n=out(r);vec3 origin=f->p[0];vec2 lo(1e6),hi(-1e6);
    for(auto q:f->p){vec2 a(dot(q-origin,r),dot(q-origin,n));lo=min(lo,a);hi=max(hi,a);}
@@ -317,15 +505,10 @@ struct Metro{
     vec3 p=origin+r*(lo.x+1.5f+i*3.f)+n*(offset+j*step);
     if(!contains(*f,p))continue;
     auto&m=rooms.get(p);
-    auto ceil=p+Y*(h-.13f);
-    m.box(ceil,r,3.02f,.16f,.43f,0x414951);
-    m.box(ceil-Y*.096f,r,2.89f,.05f,.24f,fluoro);
-    for(float side:{-1.f,1.f}){
-     vec3 q=ceil+n*side*.38f;
-     m.box(q,r,3.01f,.105f,.125f,dark);
-     m.box(q-Y*.06f,r,2.94f,.027f,.042f,chrome);
-    }
-    if(i%2==0)m.light(ceil-Y*.32f,vec3(.46,.49,.5),6.2f);
+    // Keep the original column grid independent of decorative clearance.
+    bool clear=clearHead(p,1.63f);
+    if(clear&&contains(*f,p+lampAxis*1.41f)&&contains(*f,p-lampAxis*1.41f))
+     fitout::pelmet(m,rooms.detail(p),p,lampAxis,h,finish.panels,i);
     if(!contains(*f,p+r*.76f)||!contains(*f,p-r*.76f)||!contains(*f,p+n*.77f)||!contains(*f,p-n*.77f))continue;
     if((i%3)==1&&(j==0||(!platform&&j%2==0))&&dist(p,s.platform)>2.f){
      for(float off:{0.f,1.56f,-1.56f}){
@@ -333,17 +516,9 @@ struct Metro{
       if(!contains(*f,q)||!contains(*f,q+n*.79f)||!contains(*f,q-n*.79f)||!clearAisle(q))continue;
       column(m,q,r,h);break;
      }
-    }else if((i%5)==0&&(j==0||!platform)){
-     vec3 c=p+Y*(h-.88f);float w=2.86f;
-     for(float side:{-.9f,.9f})m.box(c+r*side+Y*.53f,r,.045f,.74f,.045f,chrome);
-     m.box(c,r,w,.62f,.155f,0x121c25);
-     for(float side:{-1.f,1.f}){
-      vec3 a=c+n*side*.087f,u=r*side;
-      m.rect(a-u*1.09f,u*.51f,Y*.5f,{0xfed142,PLAIN,.29f});
-      m.text(a-u*1.09f+n*side*.01f,u,Y,.46f,"↑",{0x131c21,LABEL,.05f},.45f);
-      m.sign(a-u*.35f,u,.78f,.51f,"出口|Way out",0xffd24b,.62f);
-      m.sign(a+u*.69f,u,1.18f,.48f,s.zh+"|"+s.en,0xffffff,.7f);
-     }
+    }else if(!platform&&i%5==0&&clear){
+     if(contains(*f,p+n*1.11f)&&contains(*f,p-n*1.11f))
+      fitout::wayboard(m,p,n,h,2.025f,survey.bearing(p),false);
     }
    }
   }

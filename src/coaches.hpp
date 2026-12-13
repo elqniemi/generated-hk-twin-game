@@ -92,7 +92,7 @@ struct Build {
   if(station==2){
    auto p=local(1.374f*side,1.738f,z);
    m.rect(p,-Z*side*.584f,Y*.144f,{0x75529b,PLAIN,.18f});
-   m.text(p-X*side*.006f,-Z*side,Y,.093f,"關愛座 Priority seat",{0xffffff,LABEL,.28f},.54f);
+   m.text(p-X*side*.006f,Z*side,Y,.093f,"關愛座 Priority seat",{0xffffff,LABEL,.28f},.54f);
   }
  }
  void stripMap(vec3 p,vec3 r,vec3 up,int next,float w){
@@ -303,7 +303,7 @@ struct Pose {
 };
 struct Fleet{
  map<array<int,6>,Kit> cache;
- struct Draw{mat4 frame;Kit*kit;int grade,side;float shift;};
+ struct Draw{mat4 frame;Kit*kit;int grade,side;float shift;u32 id;};
  vector<Draw> cars;
  vector<Light> lights;
  int stamp=0;
@@ -313,13 +313,14 @@ struct Fleet{
    if(it->second.seen<stamp-45)it=cache.erase(it);else ++it;
   }
  }
- void add(const Service&svc,const Train&tr,float s,bool first,bool last,int grade,int quality){
+ void add(const Service&svc,const Train&tr,float s,bool first,bool last,int grade,int quality,int car=0){
   int next=grade==2?tr.next:0;
   auto&slot=cache[{svc.id,first,last,next,grade,quality}];
   if(!slot.seen)Build(svc,quality,grade).generate(slot,first,last,next);
   slot.seen=stamp;
   auto pose=Pose(svc,s);
-  cars.push_back({pose.matrix,&slot,grade,tr.side>0,tr.open*.741f});
+  u32 id=hash32(svc.id)^hash32(u32(tr.run)+718u)^hash32(car+99);
+  cars.push_back({pose.matrix,&slot,grade,tr.side>0,tr.open*.741f,id});
   for(auto&light:slot.lights)lights.push_back({vec3(pose.matrix*vec4(light.p,1)),light.color,light.radius});
  }
  void draw(Renderer&r){

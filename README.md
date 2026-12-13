@@ -63,6 +63,7 @@ The map supports dragging, wheel zoom, search and platform selection. Use Enter 
 ./play --station MOK --line TWL --platform 2 --ride 42 --seated
 ./play --place peak --no-hud --capture /tmp/peak.png
 ./play --quality 0 --size 1280 720 --benchmark 120
+./play --quality 0 --size 1280 720 --benchmark-walk 180
 ./play --help
 ```
 
@@ -76,7 +77,7 @@ cmake --build build --parallel 3
 ctest --test-dir build --output-on-failure
 ```
 
-The CPU checks exercise station floor support, routes, trains, bogie and coupling geometry, interior generation, trails, façade layouts, street labels and bridge elevation. On a headless Linux machine with Xvfb and Mesa, prefix the game command with `xvfb-run -a`. Software rendering can be substantially slower than a discrete GPU. Fast and Balanced render at reduced internal resolution. The HUD stays at window resolution.
+The CPU checks exercise station floor support, routes, trains, bogie and coupling geometry, interior generation, trails, façade layouts, street labels, bridge elevation, street arrivals, platform signs, passengers, vehicles and marine routes. On a headless Linux machine with Xvfb and Mesa, prefix the game command with `xvfb-run -a`. Software rendering can be substantially slower than a discrete GPU. Fast and Balanced render at reduced internal resolution. The HUD stays at window resolution.
 
 ## Coverage and limits
 
@@ -84,6 +85,6 @@ The pack covers 98 rapid-transit stations on ten MTR lines, with 26 directional 
 
 Surveyed floor shapes and mapped shop observations take precedence where available. Entry points, shop allocation, unknown heights, interiors, furniture, pedestrian movement and traffic can be approximate. Entering buildings and switching their floors loads a local plan. Not every mapped part has an accessible approach. Photographic materials, real landmarks and procedural details coexist with simplified distant buildings. The model is for exploration and should not be used for navigation.
 
-See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [streets and bridges](docs/streets.md), [shops and façades](docs/facade.md) and [hiking terrain](docs/nature.md).
+See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [streets and bridges](docs/streets.md), [shops and façades](docs/facade.md) [hiking terrain](docs/nature.md), [station interiors](docs/fitout.md), [commuters](docs/citizens.md) and [road and harbour traffic](docs/mobility.md).
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Geographic data also supplied by the Lands Department, Government of the Hong Kong Special Administrative Region, MTR Corporation and Wheels Transit.

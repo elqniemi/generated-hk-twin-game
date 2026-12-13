@@ -218,6 +218,7 @@ void main(){
    albedo=C*(.46+.6*tex.g-.21*seam(uv*5.,.006));
    shine=.28;rough=.35;
   }
+  if(inside==1)fitoutMaterial(M,uv,v,C,tex,E,n,albedo,rough,shine);
   if(road||sidewalk){
    vec2 q=P.xz+seed*.8;
    float water=noise(q*.34)+.27*noise(q*1.65)+.1*noise(q*6.);

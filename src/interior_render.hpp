@@ -530,7 +530,7 @@ struct Scene{
  void drawPeople(Renderer&r,const Sight&sight){
   if(!crowd||visitors.empty()||!crowd->people[0].frames)return;
   figures.clear();
-  struct Person{float d;vec3 p,f;float phase;u32 id;};
+  struct Person{float d;vec3 p,f;float phase;u32 id;bool worker;};
   vector<Person> visible;
   for(auto&v:visitors){
    vec3 dir=unit(v.b-v.a),q=v.a;
@@ -540,11 +540,11 @@ struct Scene{
     float len=dist(v.a,v.b),travel=fmod(t*1.126f,2*len);
     q+=dir*(travel>len?2*len-travel:travel);
     if(travel>len)dir=-dir;
-    phase=t*.465f;
+    phase=t*(1.126f/2.6f);
    }else dir=unit(dir+out(dir)*(.142f*sin(t*.73f)));
    float d=dist(q,r.cam.eye);
    if(d<.89f||d>(r.quality==0?11:21)||dot(q-r.cam.eye,r.cam.dir)<d*.225f)continue;
-   if(sight.visible(q,.5f))visible.push_back({d,q,dir,phase,v.id});
+   if(sight.visible(q,.5f))visible.push_back({d,q,dir,phase,v.id,v.worker});
   }
   std::sort(visible.begin(),visible.end(),[](auto&a,auto&b){return a.d<b.d;});
   vector<vec3> seen;
@@ -553,7 +553,9 @@ struct Scene{
    bool overlap=false;for(vec3 q:seen)if(dist(q,v.p)<.81f)overlap=true;
    if(overlap)continue;
    seen.push_back(v.p);
-   crowd->walker(figures,v.p,v.f,r.quality>0&&v.d<5?v.d:max(14.f,v.d),v.phase,v.id,false);
+   float lod=r.quality>0?v.d:max(14.f,v.d);
+   if(v.worker)crowd->idle(figures,v.p,v.f,lod,r.time,v.id,false);
+   else crowd->walker(figures,v.p,v.f,lod,v.phase,v.id,false);
   }
   if(seen.empty())return;
   if(!people)people=std::make_unique<GPU>();

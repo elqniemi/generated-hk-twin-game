@@ -1,35 +1,14 @@
 # Hong Kong hills
 
-## Integration
+## Terrain and planting
 
-The headers use the existing mesh builder, terrain samples, camera culling and shadow pass. There is one extra RGB sampler and no new runtime library. Ship `data/nature.hk`, `data/nature.jpg` and `data/nature.glsl` together, about 6.06 MB total.
+The headers use the mesh builder, surveyed terrain samples, camera culling and shadow pass. The runtime pack contains `data/nature.hk`, `data/nature.jpg` and `data/nature.glsl`. The two world shaders share texture unit 9 for the plant atlas. Materials 34–38 cover leaves, rock and regional ground. The solar pass respects the leaf cutouts.
 
-1. In `terrain.hpp`, replace the old tree definition after `Surface` with `#include "nature.hpp"`. The public signature stays `void tree(Mesh&,vec3,u32,float,bool)`.
-2. In `Tile::init`, immediately after loading the buildings, use `buildings.erase(std::remove_if(buildings.begin(), buildings.end(), natureOpenBay), buildings.end());`. This replaces the solid Lions Pavilion placeholder with open bays. Keep Peak Tower in the skyline pack.
-3. In the street loop, use `if(f.k==2 && !natureRoad(g,fixtures,f,lod)) Surface::road(g,f,lod-1);`. Pass the original tile LOD to natureRoad. This draws mountain paths on the terrain, including Lugard Road's contour viaducts.
-4. **Guard the entire park branch** with `if(f.k==5 && !naturePark(f))`. The branch otherwise covers some of the forest floor with another lawn and plants a row of trees on the polygon boundary. Urban parks are retained.
-5. Call `natureTile(g,fixtures,k,lod);` on the ground mesh after props, before baking the groups, at all LODs. This shades existing terrain vertices and adds regional cover, steps, signs, the pavilion and the foundation below the surveyed tower.
-6. In renderer initialization, use `loadTexture(9,"nature.jpg");` and in `configureMaterial` use `world.set("natureAtlas",9);`. The solar pass should sample the same unit and discard material 34 when the blue channel is below .35. In `Shader::init` append `if(file=="world.frag"||file=="lite.frag") source+=slurp("data/nature.glsl");` after common.glsl and before the fragment source.
-
-Use the following branch before the surfaces branch in `world.frag`.
-
-```glsl
- }else if(M>=34 && M<=38){
-  natureMaterial(M,uv,P,N,dist,n,albedo,rough);
- }else if(M<16||M==31){
-```
-
-In `lite.frag` replace the two separate branches for 34 and 35–38 with this one. The blue-to-green ratio on materials 36 and 38 encodes exposed rock while preserving a neutral fallback tint. The helper decodes it and blends the trail edge into the surrounding vegetation.
-
-```glsl
- }else if(M>=34 && M<=38){
-  natureLite(M,uv,P,N,dist,n,a);
- }else if(M<16||M==31||M==49){
-```
+At each level of detail the city shades terrain vertices and adds regional forest cover, paths, signs, steps, the open bays at Lions Pavilion and the foundation below the surveyed Peak Tower landmark. Mountain paths use the sampled terrain and their own contour viaduct geometry. Urban parks come from the corresponding mapped polygons.
 
 ## Travel menu and native captures
 
-Use the outdoor ground layer, `db.floorPoint({x,0,z})`, and angles in radians. These positions are for the game. Keep Y dynamic across DTM revisions. The first four rows are suggested menu entries. All the listed positions passed movement tests on the 17:52 UTC terrain build.
+Use the outdoor ground layer, `db.floorPoint({x,0,z})`, and angles in radians. These positions are for the game. Keep Y dynamic across DTM revisions. These positions are sampled by the movement tests.
 
 | Place | X | Z | Yaw | Pitch | Weather |
 |---|---:|---:|---:|---:|---:|
@@ -94,7 +73,7 @@ The CPU test decodes every chunk, verifies indices and finite positions, tests r
 
 The 17:52 terrain revision yielded 9,898 classified ways, 4,710 stair sections, 385 survey pillars, 266 rocks, 287 numbered distance posts and 295 signs. The importer skips one incomplete multipolygon in this extract. The 5 m cover grid is stored by tile with a one-sample border. Distant tiles keep sparse crown silhouettes. Near cover uses 32 m groups, and the densest branches and roots are concentrated beside paths.
 
-The twelve native 1440 × 900 screenshots used the isolated integration above, with GL error 0. Headless llvmpipe is software rendering. At Sir Cecil's Ride with 960 × 540 output and 60 samples, quality 0 averaged 30.3 fps at 556 × 313 internal resolution, 55,407 triangles and 40 draws. Quality 1 averaged 12.0 fps at 806 × 453, 142,245 triangles and 88 draws. Quality 0 had a 48.7 ms p95 frame time. These measurements do not establish a sustained 30 fps target on other scenes or WebGL.
+The twelve native 1440 × 900 screenshots were captured during the trail tests, with GL error 0. Headless llvmpipe is software rendering. At Sir Cecil's Ride with 960 × 540 output and 60 samples, quality 0 averaged 30.3 fps at 556 × 313 internal resolution, 55,407 triangles and 40 draws. Quality 1 averaged 12.0 fps at 806 × 453, 142,245 triangles and 88 draws. Quality 0 had a 48.7 ms p95 frame time. These measurements do not establish a sustained 30 fps target on other scenes or WebGL.
 
 ## Sources and scope
 

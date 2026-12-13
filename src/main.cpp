@@ -5,7 +5,7 @@
 
 struct Options {
  int width=1440,height=900,frames=0,quality=2,weather=0;
- bool choosePlaces=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
+ bool benchmarkWalk=false,choosePlaces=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string capture,station,line,platform,branch,layer,place;
  int floor=0;
  std::optional<float> ride,dwell,time,yaw,pitch,scale;
@@ -23,7 +23,9 @@ struct Options {
    if(opt=="--size"){width=clamp(stoi(value()),320,8192);height=clamp(stoi(value()),240,8192);}
    else if(opt=="--help"||opt=="-h")help=true;
    else if(opt=="--capture")capture=value();
-   else if(opt=="--benchmark")frames=clamp(stoi(value()),1,18000);
+   else if(opt=="--benchmark"||opt=="--benchmark-walk"){
+    frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
+   }
    else if(opt=="--quality")quality=clamp(stoi(value()),0,2);
    else if(opt=="--scale")scale=clamp(number(),.25f,2.f);
    else if(opt=="--weather"){weather=clamp(stoi(value()),0,4);atmosphere=true;}
@@ -77,7 +79,7 @@ const char* usage=R"(Harbour   香港
   --seed N --time SEC --weather 0..4 --quality 0..2 --scale 0.25..2
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
   --drone --camcorder --map --menu --guide --no-hud --stats --mute
-  --capture FILE.png --benchmark FRAMES
+  --capture FILE.png --benchmark FRAMES --benchmark-walk FRAMES
 )";
 
 struct Harbour: Explore {
@@ -337,6 +339,7 @@ struct Harbour: Explore {
   r.resize(w,h);
   if(ui.panel==PLAY){
    auto in=input();
+   if(options.benchmarkWalk){in.fwd=1;in.sprint=true;}
    constexpr double dt=1./120;
    acc+=options.batch()?(frame==0?0:1./30):delta;
    while(acc>=dt){tick(in,float(dt));acc-=dt;in.jump=jump=false;}
@@ -357,6 +360,7 @@ struct Harbour: Explore {
   if(options.batch()&&(options.frames==0||frame>=options.frames+2)){
    if(!options.capture.empty())r.capture(options.capture);
    if(frameTimes.size()){
+    if(options.benchmarkWalk)std::cerr<<"Final position "<<player.p.x<<" "<<player.p.y<<" "<<player.p.z<<"\n";
     std::sort(frameTimes.begin(),frameTimes.end());
     double ms=std::accumulate(frameTimes.begin(),frameTimes.end(),0.)/frameTimes.size();
     std::cout<<r.w<<" × "<<r.h<<"  "<<frameTimes.size()<<" samples  "<<1000/ms<<" FPS  average "<<ms<<" ms  p95 "<<frameTimes[size_t(.95*frameTimes.size())]<<" ms\n";

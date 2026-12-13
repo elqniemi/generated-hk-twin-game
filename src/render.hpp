@@ -23,7 +23,7 @@ struct Shader{
    string source="#version 330 core\n";
 #endif
    if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
-   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl");
+   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl")+slurp("data/fitout.glsl");
    if(file=="world.frag")source+=slurp("data/facade.glsl");
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
    GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
@@ -208,7 +208,7 @@ struct Renderer{
   world.set("numHoles",int(a.size()));world.list("holes",a);world.list("limits",b);
  }
  void draw(const GPU&g){
-  triangles+=g.draw(inst);draws+=int(g.indices>0)+int(g.cubes>0);
+  triangles+=PacketList::enabled&&!local?g.drawVisible(inst,cam):g.draw(inst);draws+=int(g.indices>0)+int(g.cubes>0);
   if(g.panes)glassQueue.push_back({&g,frame,local});
  }
  void layers(){

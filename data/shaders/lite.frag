@@ -74,6 +74,7 @@ void main(){
    a=C*(.44+.63*b.g-.115*border(uv*5.,.019));
    shine=.15;
   }
+  if(inside==1)fitoutLite(M,uv,C,E,a);
   if(M==1||M==0||M==11||M==31){
    a*=1.-.35*wet;
    shine=wet*mix(.17,.56,smoothstep(.57,.687,b.g+.12*hash(floor(P.xz*.87))));

@@ -237,7 +237,7 @@ struct Railway{
      vec3 box=abs(svc.dir(s))*11.1f+abs(svc.right(s))*1.76f+Y*2.35f;
      if(cam.intersects(q+Y-box,q+Y+box)){
       bool detailed=interior||d<(quality==0?18:47)||(own&&abs(k-currentCar)<=2);
-      fleet.add(svc,tr,s,k+1==svc.cars,k==0,interior?2:detailed?1:0,quality);
+      fleet.add(svc,tr,s,k+1==svc.cars,k==0,interior?2:detailed?1:0,quality,k);
      }
      if(tr.open>.01f&&d<45){
       auto dir=svc.dir(s),right=out(dir);

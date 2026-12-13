@@ -1,6 +1,7 @@
 #pragma once
 #include "interface.hpp"
 #include "sound.hpp"
+#include "approach.hpp"
 
 // Simulation and interactions are independent of input and rendering. Test
 // runs can drive the same state transitions as a player with a keyboard.
@@ -58,6 +59,9 @@ struct Explore{
  }
  void setQuality(int q){
   city.quality=r.quality=clamp(q,0,2);
+#ifndef __EMSCRIPTEN__
+  PacketList::enabled=q==0&&!std::getenv("HARBOUR_NO_PACKETS");
+#endif
   r.ratio=q==0?.58f:q==1?.84f:1.f;
   reload=true;
  }
@@ -88,34 +92,14 @@ struct Explore{
  void visitStreet(int id){
   reset();auto&s=db.stations.at(id);
   city.ensureStation(id);auto&m=*city.station(id);
-  vec3 target=db.floorPoint(s.street);
-  float near=1e8;
-  for(auto f:m.entries){
-   vec3 q=f->p[0];float d=dist(q,s.platform)+42.f*abs(db.ground(q)-q.y);
-   if(d<near){target=db.floorPoint(q);near=d;}
-  }
-  city.update(target,true);
-  // Public footways make a better landing than the centre of a road,
-  // station void, ramp, mall or high-rise entrance canopy.
-  float best=1e9;vec3 spawn=target;
-  auto visit=[&](vec3 q,float penalty){
-   float d=distance(q,target);
-   if(d>130||abs(d-7.f)+penalty>=best)return;
-   vec3 g=db.floorPoint(q);
-   if(abs(q.y-g.y)>1.65f||player.insideBuilding(city,g,.63f))return;
-   for(auto&h:m.holes)if(dist(g,h.center)<1.9f+min(h.hd,3.f))return;
-   for(auto&[key,t]:city.tiles)if(t->lod==2&&dist(center(key),g)<176)
-    for(auto&f:t->roads)if(f.k==2&&f.sub<=6&&!(f.flags&96))
-     for(size_t j=1;j<f.p.size();j++)if(dist(g,foot(g,f.p[j-1],f.p[j]))<f.a*.5f+.18f)penalty+=8;
-   float score=abs(d-7.f)+penalty;
-   if(score<best){best=score;spawn=g;}
-  };
-  for(auto&[k,t]:city.tiles)if(t->lod==2)for(auto&f:t->paths)if((f.sub==1||f.sub==23)&&!(f.flags&8))
-   for(auto p:f.p)visit(p,0.f);
-  if(best>12)for(float radius=4;radius<=56;radius+=2)for(int j=0;j<20;j++)
-   visit(db.floorPoint(target+forward(j*PI*.1f)*radius),3.f);
+  // A station exit may be a shopping centre concourse, footbridge, or a
+  // public street door. Rank real surface openings by an unobstructed
+  // approach rather than proximity to the platform centre.
+  city.update(db.floorPoint(s.platform),true);
+  auto [spawn,target,door,cost]=approach(city,m,player);
   player.place(spawn,yawOf(unit(horiz(target-spawn),forward(s.yaw))));
-  player.pitch=.06f;reload=false;
+  player.pitch=clamp(atan2(target.y-spawn.y+.055f,max(3.f,dist(target,spawn))),-.19f,.17f);
+  reload=true;
  }
  void platform(ServiceRef ref,float eta=6){
   reset();chosen=ref;

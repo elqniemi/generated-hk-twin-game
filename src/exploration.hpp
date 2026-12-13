@@ -4,6 +4,7 @@
 #include "approach.hpp"
 #include "door_step.hpp"
 #include "macchina_guest.hpp"
+#include "wheel_ride.hpp"
 
 // Simulation and interactions are independent of input and rendering. Test
 // runs can drive the same state transitions as a player with a keyboard.
@@ -14,6 +15,7 @@ struct Explore{
  Walker player,anchor;
  DoorStep crossing;
  macchina::Guest guest;
+ WheelRide gondola;
  Interface ui;
  Path guide;
  Sound sound;
@@ -29,7 +31,7 @@ struct Explore{
  }
  void reset(){
   r.temporal.reset();
-  guest={};crossing={};rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
+  gondola={};skyline.wheel.inside=-1;guest={};crossing={};rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
   chosen={};arrival=-1;player.flying=false;reload=true;
  }
  void home(){
@@ -39,6 +41,10 @@ struct Explore{
  void visitPlace(int index){
   const auto&t=places.at(index);
   reset();r.weather=t.weather;r.time=rail.clock=t.code=="mong-kok"?68.38f:2.f;
+  if(t.code=="wheel"){
+   auto p=WheelRide::base();player.place(p,yawOf(unit(horiz(HarbourWheel::hub-p))));
+   player.pitch=.591f;return;
+  }
   if(t.code=="train"){
    int id=db.ids.at("MOK");
    for(auto ref:rail.departures[id]){
@@ -64,6 +70,37 @@ struct Explore{
    }else ui.notify("Approach the entrance and press E");
   }
  }
+ bool visitBuilding(bool outside){
+  auto&dir=ui.directory;auto*row=dir.current();if(!row)return false;
+  auto&v=*row;
+  auto blocks=db.blocks.load(v.tile);
+  if(v.part>=blocks.size()||blocks[v.part].id!=v.id)return false;
+  auto&f=blocks[v.part];
+  reset();
+  if(v.cafe){
+   auto p=macchina::place({macchina::door,0,outside?-2.62f:1.31f});
+   city.update(p,true);
+   player.place(outside?city.surfacePoint(p):p,outside?2.84155f:-2.086f);
+   if(!outside)player.pitch=-.15f;
+   return true;
+  }
+  city.update(db.floorPoint(v.p),true);
+  auto start=Directory::arrival(city,f,v);
+  if(start.good)player.place(start.street,yawOf(-start.normal));
+  else{
+   visitStreet(db.nearest(v.p));
+   // Preserve the known public return position for this exceptional case.
+   if(!outside)city.update(db.floorPoint(v.p),true);
+  }
+  if(outside){
+   if(!start.nearby)ui.notify(start.good?"Nearest clear ground by the building":"Nearest station entrance");
+   return true;
+  }
+  if(!rooms.enter(city,player,{&f,v.tile,start.door,start.normal})){
+   ui.notify("No free landing on this floor");return false;
+  }
+  return true;
+ }
  void setQuality(int q){
   r.temporal.reset();
   city.quality=r.quality=clamp(q,0,2);
@@ -77,7 +114,9 @@ struct Explore{
   if(rooms.active())rooms.update(city,player);
   player.setCamera(r.cam,bob,view);r.cam.nearPlane=.075f;
   if(rooms.active()){rooms.camera(r.cam);r.lens=lens;return;}
-  if(riding()){
+  if(gondola.aboard()){
+   r.cam.nearPlane=.045f;r.cam.roll=sin(r.time*.714f)*.0069f*bob;
+  }else if(riding()){
    auto&svc=rail.services[rail.riding];auto&tr=rail.onboard;
    bool below=db.ground(player.p)-player.p.y>3.1f;
    auto arclength=rail.carS(svc,tr,rail.currentCar);
@@ -120,7 +159,7 @@ struct Explore{
    auto&t=m.doorways[door];
    ui.notify((t.walkway==4?"Subway":t.walkway==2?"Footbridge":"Concourse")+string("   /   ")+s.en+"   "+t.label);
   }
-  player.pitch=clamp(atan2(target.y-spawn.y+.055f,max(3.f,dist(target,spawn))),-.19f,.17f);
+  player.pitch=clamp(std::atan2(target.y-spawn.y+.055f,max(3.f,dist(target,spawn))),-.19f,.17f);
   reload=true;
  }
  void platform(ServiceRef ref,float eta=6){
@@ -230,6 +269,7 @@ struct Explore{
   return best<2.8f;
  }
  void wait(){
+  if(gondola.aboard()){gondola.fast=!gondola.fast;ui.notify(gondola.fast?"Observation Wheel    /    12×":"Observation Wheel    /    Normal speed");return;}
   if(rooms.active())return;
   if(riding()){
    rail.express=!rail.express;ui.notify(rail.express?"Travel speed   ×4":"Travel speed   ×1");return;
@@ -304,6 +344,10 @@ struct Explore{
  }
  void interact(){
   if(crossing.active())return;
+  if(gondola.aboard()){gondola.leave(player,r,rail);reload=true;return;}
+  if(!rooms.active()&&!riding()&&WheelRide::atGate(player)){
+   guide={};gondola.board(player,r,rail);reload=true;return;
+  }
   if(rooms.active()){
    if(rooms.interact(city,player)){guide={};reload=true;sound.tone=1;}
    else ui.notify("G    Guide to exit      /      R    Leave building");
@@ -327,6 +371,7 @@ struct Explore{
  }
  void drone(){
   guest.rise(player);
+  if(gondola.aboard()){ui.notify("E    Return to the pier before flying");return;}
   if(rooms.active()){ui.notify("Leave the building to fly");return;}
   if(riding()){ui.notify("Leave the train to fly");return;}
   if(!player.flying){
@@ -431,10 +476,11 @@ struct Explore{
   if(guide.points.empty())ui.notify("Reached "+guide.goal);
  }
  void tick(Controls in,float dt){
-  float speed=rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
+  float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
   float phase=player.phase;
   float wasAirborne=player.jump;
   r.time+=dt*speed;rail.tick(dt*speed);
+  if(gondola.aboard()){gondola.follow(player,r.time);return;}
   if(guest.seated)guest.tick(player,in,dt);
   else if(crossing.active()||walkThrough(in)){
    crossing.advance(player,dt);
@@ -466,8 +512,13 @@ struct Explore{
    }
    vec3 target;if(lift(target))prompt="E    Take lift "+string(target.y>player.p.y?"up":"down");
   }
-  if(crossing.active())prompt.clear();
-  if(entering()&&ui.panel==PLAY){
+  if(gondola.aboard()){
+   sub="Hong Kong Observation Wheel    /    "+integer(int(player.p.y+.5f))+" m";
+   prompt=string("E    Return to pier      ·      T    ")+(gondola.fast?"Normal speed":"Speed up ride");
+  }else if(crossing.active())prompt.clear();
+  else if(!riding()&&!rooms.active()&&WheelRide::atGate(player)){
+   sub="Central Harbourfront    /    Observation Wheel";prompt="E    Ride the Observation Wheel";
+  }else if(entering()&&ui.panel==PLAY){
    sub=db.stations[arrival].en+"   /   Entrance";
    if(prompt.empty()&&guide.points.empty())prompt="G    Guide to a departure platform";
   }else if(!riding()&&player.mode==-1&&!player.flying&&!rooms.active()&&macchina::forecourt(player.p)){

@@ -43,12 +43,16 @@ vec3 pointAt(vec2 tc,float depth){
  return p.xyz/p.w;
 }
 
-// The central 15 x 21 km use LandsD 2025 orthophotos on a fixed world grid.
+// A sparse set of 2025 LandsD orthophotos uses a fixed world grid.
 // Keep explicit gradients independent of the page slot and apron. The
 // derivatives of fract(tile) alone would create very coarse seams at joins.
 uniform sampler2DArray district;
+uniform sampler2DArray basin;
+uniform int hasBasin;
 uniform int hasDistrict;
 uniform vec2 region;
+int districtSlot(vec2 c){return int(dot(mod(c,3.),vec2(1.,3.))+.5);}
+bool hasPage(vec2 c){return (hasDistrict&(1<<districtSlot(c)))!=0;}
 vec3 mapDetail(vec2 p,vec3 fallback){
  if(hasDistrict==0)return fallback;
  vec2 grid=(p+vec2(5000.,13000.))/vec2(3750.,3000.);
@@ -56,13 +60,35 @@ vec3 mapDetail(vec2 p,vec3 fallback){
  vec2 delta=abs(region-cell);
  vec2 pixel=grid*vec2(1500.,1200.)/vec2(1536.,1236.);
  vec2 dx=dFdx(pixel),dy=dFdy(pixel);
- if(max(delta.x,delta.y)>1.||any(lessThan(cell,vec2(0)))||any(greaterThan(cell,vec2(3,6))))return fallback;
- vec2 limit=min(grid,vec2(4,7)-grid)*vec2(3750,3000);
- float fade=smoothstep(0.,148.,min(limit.x,limit.y))*(1.-smoothstep(2200.,2920.,length(p-eye.xz)));
+ if(max(delta.x,delta.y)>1.||!hasPage(cell))return fallback;
+ // Fade only at a missing neighbour. Retain the full source image
+ // across populated edges. Test the diagonal for re-entrant corners.
+ vec2 q=fract(grid);
+ vec2 limit=min(q,1.-q)*vec2(3750,3000);
+ float edge=148.;
+ if(min(limit.x,limit.y)<edge){
+  vec2 s=step(vec2(.5),q)*2.-1.;
+  if(limit.x<148.&&!hasPage(cell+vec2(s.x,0)))edge=limit.x;
+  if(limit.y<148.&&!hasPage(cell+vec2(0,s.y)))edge=min(edge,limit.y);
+  if(max(limit.x,limit.y)<148.&&!hasPage(cell+s))edge=min(edge,length(limit));
+ }
+ float fade=smoothstep(0.,148.,edge)*(1.-smoothstep(2200.,2840.,length(p-eye.xz)));
  if(fade<.0001)return fallback;
- float slot=dot(mod(cell,3.),vec2(1,3));
+ float slot=float(districtSlot(cell));
  vec2 uv=(fract(grid)*vec2(1500,1200)+18.)/vec2(1536.,1236.);
  vec3 observed=textureGrad(district,vec3(uv,slot),dx,dy).rgb;
+ if(hasBasin!=0){
+  float south=step(3104.,p.y);
+  vec2 rel=p-mix(vec2(-362.,2088.),vec2(-944.,3096.),south);
+  vec2 shore=min(rel,vec2(2048.,1024.)-rel);
+  float inset=min(shore.x,shore.y);
+  float weight=smoothstep(9.,61.,inset)*(1.-smoothstep(1240.,2120.,length(p-eye.xz)));
+  if(weight>.0001){
+   vec3 u=vec3(rel/2048.+vec2(0.,south*.5),0.);
+   vec2 deriv=vec2(3750.,3000.)*vec2(1536.,1236.)/vec2(1500.,1200.)/2048.;
+   observed=mix(observed,textureGrad(basin,u,dx*deriv,dy*deriv).rgb,weight);
+  }
+ }
  // Match luminance and chromaticity to the outer 20 m ortho mosaic.
  return mix(fallback,observed*vec3(1.16,1.19,1.204)+vec3(.056,.069,.045),fade);
 }

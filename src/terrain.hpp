@@ -1,6 +1,7 @@
 #pragma once
 #include "facade.hpp"
 #include "pavement.hpp"
+#include "quays.hpp"
 struct Surface{
  // Clip each road polygon to the DTM's two triangles per 5 m cell. A constant
  // centimetre offset then works even on steep slopes and at junctions.
@@ -62,21 +63,23 @@ struct Surface{
   vec3 u=r*w*.5f;
   groundPoly(m,{p-u,p+u,q+u,q-u},c,lift,.235f,bridge);
  }
- static void terrain(Mesh&m,Key k,bool city,int lod=2){
+ static void terrain(Mesh&m,Key k,bool city,int lod=2,const quays::Strip* bank=nullptr){
+  bool changed=bank&&!bank->lookup.empty();
   vec3 o=corner(k);
   u32 start=m.v.size();
-  const int step=lod==0?2:1,span=32/step+1;
+  const int step=lod==0&&!changed?2:1,span=32/step+1;
   for(int i=0;i<=32;i+=step)for(int j=0;j<=32;j+=step){
    vec3 p=o+vec3(i*5,0,j*5);p.y=db.grid(k.first*32+i,k.second*32+j);
    float sx=db.grid(k.first*32+i-1,k.second*32+j)-db.grid(k.first*32+i+1,k.second*32+j);
    float sz=db.grid(k.first*32+i,k.second*32+j-1)-db.grid(k.first*32+i,k.second*32+j+1);
    bool green=!city||p.y>120;
    m.vertex(p,unit(vec3(sx,10,sz)),flat(p)*.28f,green?Paint(0x739449,GRASS):Paint(0xaca7a0,GROUND));
-   if(i&&j){
+   if(i&&j&&(!changed||!bank->replaced(i-1,j-1))){
     u32 q=start+(i/step)*span+j/step;
     m.idx.insert(m.idx.end(),{q-span-1,q-span,q-1,q-1,q-span,q});
    }
   }
+  if(changed)bank->detail(m,lod);
  }
  static void road(Mesh&m,const Feature&f,int lod,const streets::Map* survey=nullptr){
   if(f.flags&64)return;

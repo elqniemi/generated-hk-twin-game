@@ -12,14 +12,19 @@ struct PacketBounds{
 struct PacketList{
  vector<PacketBounds> bounds;
  vector<u32> elements;
+ vector<vec3> positions;
  vector<Instance> boxes;
  enum Kind{General,Block,Ground,Skyline};
  Kind kind=General;
- static inline bool enabled=false;
+ static inline bool enabled=false,llvmpipe=false;
  void build(const Mesh&m){
-  bounds.clear();elements.clear();boxes.clear();
+  positions.clear();bounds.clear();elements.clear();boxes.clear();
   if(!enabled)return;
   if(m.idx.size()>=48){
+   if(llvmpipe&&kind!=Skyline){
+    positions.reserve(m.v.size());
+    for(auto&v:m.v)positions.push_back(v.pos);
+   }
    elements=m.idx;
    bounds.reserve((elements.size()+17)/18);
    for(size_t start=0;start<elements.size();){
@@ -40,6 +45,20 @@ struct PacketList{
    }
   }
   if(m.boxes.size()>=4)boxes=m.boxes;
+ }
+ // A packet can span several narrow strips of a road or shop sign.
+ // Retain every triangle whose projected bounds cover a pixel centre.
+ // Main scene FBOs are single-sampled. Give rasterizer rounding an extra
+ // .08 pixel on each side and leave near-plane clipping to GL.
+ template<class Camera> bool sampled(const Camera&c,const u32*tri)const{
+  auto project=[&](u32 i){return c.vp*vec4(positions[i]-c.eye,1.f);};
+  vec4 a=project(tri[0]),b=project(tri[1]),d=project(tri[2]);
+  if(min(a.w,min(b.w,d.w))<.5f)return true;
+  vec2 p=vec2(a)/a.w,q=vec2(b)/b.w,r=vec2(d)/d.w;
+  vec2 lo=clamp(min(p,min(q,r)),-1.f,1.f),hi=clamp(max(p,max(q,r)),-1.f,1.f);
+  auto l=ivec2((lo+1.f)*c.halfViewport+.42f);
+  auto h=ivec2((hi+1.f)*c.halfViewport+.58f);
+  return l.x!=h.x&&l.y!=h.y;
  }
  template<class Camera> int trim(const Camera&c,vector<u32>&target)const{
   target.clear();
@@ -63,8 +82,15 @@ struct PacketList{
     if(kind==Skyline&&dot(flat(furthest),flat(furthest))<sq(252.f))continue;
     if(kind==Ground&&packet.hi.y<.665f&&c.eye.y>1.f)continue;
    }
-   if(c.intersects(packet.lo,packet.hi))
+   if(!c.intersects(packet.lo,packet.hi))continue;
+   // Coverage is active for close views. The distant cache can have
+   // a different viewport and draws without it.
+   if(positions.empty()||!c.coverage.used){
     target.insert(target.end(),elements.data()+first,elements.data()+packet.end);
+   }else for(unsigned i=first;i<packet.end;i+=3){
+    auto tri=elements.data()+i;
+    if(sampled(c,tri))target.insert(target.end(),tri,tri+3);
+   }
   }
   return target.size();
  }

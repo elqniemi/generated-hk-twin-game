@@ -7,12 +7,15 @@
 #include "distant.hpp"
 #include "streetscape.hpp"
 #include "parks.hpp"
+#include "gardens.hpp"
+#include "estates.hpp"
 #include "concourse_mask.hpp"
 #include "macchina.hpp"
+#include "fair.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
- streets::Map survey;
+ streets::Map survey;quays::Strip bank;
  bool topsBuilt=false;
  unordered_map<size_t,roofs::Front> fronts;
  const roofs::Front* facade(const Feature&f)const{
@@ -43,7 +46,9 @@ struct Tile{
   parks::Grove grove{amenities};
   buildings=db.blocks.load(k);
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),natureOpenBay),buildings.end());
-  if(lod>=1)roads=db.streets.load(k);
+  vec3 mid=center(k);
+  bool harbour=quality>0&&mid.z>1730&&mid.z<4780&&abs(mid.x-125)<1860;
+  if(lod>=1||harbour)roads=db.streets.load(k);
   if(lod>=2){paths=db.paths.load(k);loops=db.traffic.load(k);bridges.build(k);if(!std::getenv("HARBOUR_NO_SURVEY"))survey.load(k);}
   for(auto&f:buildings){
    if(skyline.has(f.id))continue;
@@ -60,7 +65,24 @@ struct Tile{
    if(f.sub<10&&profile.rise<.1f)profile.equipment(g);
   }
   auto&g=ground.get(center(k),160.f);
-  Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod);
+  bank.load(k);
+  Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod,&bank);
+  if(harbour&&lod==0)for(auto&f:roads){
+   if(f.k==2&&f.sub<=5)Surface::road(g,f,0);
+   if(f.k==5&&!naturePark(f))Surface::park(g,f);
+  }
+  if(harbour&&lod<2){
+   streets::Map outer;outer.load(k);
+   for(auto&t:outer.marks)if(t.layer==streets::Tree){
+    vec3 p=db.floorPoint(t.p);if(p.y<1.25f)continue;
+    float h=clamp(t.type*.25f,1.72f,28.f);
+    nature::Tree canopy(p,t.id,h);canopy.width=clamp(t.spread*1.05f,.97f,h*1.47f);
+    canopy.radius=clamp(t.radius,.041f,.66f);
+    if(t.species==4)canopy.width=min(h*.59f,canopy.width);
+    if(t.species==2)canopy.fork=p+Y*(h*.64f);
+    canopy.crown(g,0);
+   }
+  }
   if(lod>0)for(auto&f:roads){
    auto&g=roadsGeo.get(at((f.p.front()+f.p.back())*.5f,0),lod==2?38.f:125.f);
    if(f.k==2&&!natureRoad(g,fixtures,f,lod))Surface::road(g,f,lod-1,&survey);
@@ -85,6 +107,8 @@ struct Tile{
   }
   natureTile(g,fixtures,k,lod);
   parks::facilities(amenities,g,roadsGeo,nearby,lod,quality);
+  gardens::draw(g,nearby,k,lod,quality);
+  estates::draw(g,nearby,k,lod,quality);
   shells.bake(PacketList::Block);ground.bake(PacketList::Ground);roadsGeo.bake();fixtures.bake();nearby.bake();
  }
  void props(const parks::Grove&grove){
@@ -148,7 +172,7 @@ struct Facing{
  vec3 a,b;int level;Cluster geo;unsigned seen=0;
 };
 struct City{
- macchina::Gallery gallery;
+ macchina::Gallery gallery;FairCourt fair;
  ConcourseMask stationMask;
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
@@ -253,7 +277,8 @@ struct City{
  }
  float surfaceHeight(vec3 p)const{
   auto it=tiles.find(key(p));
-  return db.ground(p)+(it==tiles.end()?0.f:streets::top(it->second->survey.atPoint(p)));
+  float y=db.ground(p);if(it==tiles.end())return y;
+  return it->second->bank.onBank(p,y)+streets::top(it->second->survey.atPoint(p));
  }
  vec3 surfacePoint(vec3 p)const{return at(p,surfaceHeight(p));}
  Railway rail;
@@ -463,7 +488,7 @@ struct City{
   });
   // Opening volumes cut static fill, never commuters or moving vehicles.
   gallery.render(r,crowd);
-  r.environment(false,lights);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
+  r.environment(false,lights);fair.render(r);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
   if(!holes.empty())r.environment(false,lights,holes);
   stationMask.bind(r,stations);
   r.mark("cars");for(auto g:draws)r.draw(*g);r.mark("fronts");

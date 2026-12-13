@@ -37,8 +37,19 @@ vec3 antialias(vec3 c,vec2 p){
 float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
  // Reconstruct the local tangent plane. A constant-depth difference is not
  // a valid occlusion test on a sloping platform, wall or hillside.
- vec3 origin=pointAt(p,depth);
+ // The depth buffer uses nearest filtering. Reconstruct points at
+ // the centres of its texels. Upscaled neighbours can share one sample.
+ vec2 centre=(floor(p/pixel)+.5)*pixel;
+ vec3 origin=pointAt(centre,depth);
  vec3 dx=dFdx(origin),dy=dFdy(origin);
+ if(dot(dx,dx)<1.e-14){
+  vec2 q=centre+vec2(pixel.x,0.);
+  dx=pointAt(q,textureLod(depthTex,q,0.).x)-origin;
+ }
+ if(dot(dy,dy)<1.e-14){
+  vec2 q=centre+vec2(0.,pixel.y);
+  dy=pointAt(q,textureLod(depthTex,q,0.).x)-origin;
+ }
  vec3 n=cross(dx,dy);
  n*=inversesqrt(max(1.e-17,dot(n,n)));
  if(dot(n,origin)>0.)n=-n;

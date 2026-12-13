@@ -343,7 +343,7 @@ struct Walker{
   if(mode<-1&&abs(current-ground)>1.07f)return false;
   next=-1;
   if(abs(ground-current)>1.31f&&mode==-1)return false;
-  return !insideBuilding(city,q);
+  return !insideBuilding(city,q)&&!FairCourt::blocked(at(q,y));
  }
  bool move(City&city,vec3 delta){
   vec3 q=p+delta;int next;float y;

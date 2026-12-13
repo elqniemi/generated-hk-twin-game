@@ -9,7 +9,7 @@ draw call. All figures append to the caller's world-space dynamic mesh.
 
 The city populates walkable links and places passengers in the visible train cars. A passenger identity combines the service, run and car index. Generic platform queues are separate from riders. A local seeded stream chooses gait and phase before camera culling, so turning around does not change the remaining walkers. Interior visitors use the walking cycle and a separate standing animation for a shop worker.
 
-The game reads a single compressed `data/citizens.hk` pack. The full scene uses one dynamic crowd upload, capped by distance and quality.
+The game reads the compressed `data/citizens.hk` pack. The two staff at [Macchina](macchina.md) also use the small `data/baristas.hk` motion pack, rebuilt with `python tools/citizens.py --baristas`. Their hands carry the cup and pitcher through an animated pour. The full scene uses one dynamic crowd upload, capped by distance and quality.
 
 ## Placement and motion
 

@@ -13,7 +13,7 @@ struct HarbourWheel {
  static vec3 pivot(int i,float angle){return hub+radial(i*step+angle)*radius;}
 
  GPU frame,rotor;
- int detail=-1,weather=-1;
+ int detail=-1,weather=-1,inside=-1,builtInside=-1;
  float tick=-1;
 
  static void structure(Mesh&m,int lod,float lights){
@@ -70,7 +70,7 @@ struct HarbourWheel {
   }
  }
 
- static void cabin(Mesh&m,vec3 p,vec3 r,vec3 n,Paint colour,Paint glass,float lights){
+ static void cabin(Mesh&m,vec3 p,vec3 r,vec3 n,Paint colour,Paint glass,float lights,bool aboard=false){
   // Bevelled glass, tapered sill and a door on each boarding side.
   constexpr vec2 ring[]={{-1,-1.05f},{-.71f,-1.35f},{.71f,-1.35f},{1,-1.05f},
                          {1,1.05f},{.71f,1.35f},{-.71f,1.35f},{-1,1.05f}};
@@ -82,12 +82,27 @@ struct HarbourWheel {
     m.quad(p+a*f+Y*lo,p+b*f+Y*lo,p+b*g+Y*hi,p+a*g+Y*hi,paint);
    };
    course(-1.f,-.46f,.81f,1,colour);
-   course(-.46f,.71f,1,1,glass);
+   if(!aboard)course(-.46f,.71f,1,1,glass);
    course(.71f,.79f,1,1.03f,lining);
    course(.79f,.97f,1.03f,.91f,colour);
    m.tri(p+Y*.97f,p+Y*.97f+b*.91f,p+Y*.97f+a*.91f,colour);
    m.tri(p-Y,p-Y+a*.81f,p-Y+b*.81f,{0x513437,METAL});
    m.rect(p+a*1.005f+Y*.125f,unit(b-a)*.084f,Y*1.17f,colour);
+  }
+  if(aboard){
+   Paint alloy(0x9b9792,METAL),pad(0x373c43,PLAIN,.119f);
+   for(float s:{-1.f,1.f}){
+    auto side=p+r*(s*.72f);
+    m.box(side-Y*.61f,n,1.66f,.11f,.428f,pad);
+    m.box(side-Y*.57f,n,1.62f,.042f,.411f,0x743c41);
+    m.box(p+s*.86f*r-Y*.37f,n,1.67f,.42f,.085f,pad);
+    for(float a:{-.61f,.61f})m.bar(side+Y*-.62f+a*n,side-Y+a*n,.05f,.05f,alloy);
+    m.box(p+r*(s*.935f)-Y*.342f,n,2.035f,.043f,.043f,alloy);
+    m.box(p+r*(s*.712f)+Y*.814f,n,1.9f,.026f,.061f,lining);
+   }
+   for(auto v:ring)m.box(p+r*v.x*.963f+n*v.y*.963f+Y*.133f,r,.044f,1.22f,.054f,alloy);
+   m.box(p+Y*.835f,r,1.66f,.117f,2.143f,0xe3d3bd);
+   m.box(p-Y*.99f,r,1.62f,.04f,2.17f,{0x595353,SLAB});
   }
   for(float side:{-1.f,1.f}){
    auto middle=p+side*n*1.356f+Y*.125f;
@@ -98,7 +113,7 @@ struct HarbourWheel {
 
  // Each gondola hangs vertically below its own pin. Only the spoke web and
  // attachment points turn; neither the glazing nor the roof rolls with it.
- static void rotating(Mesh&m,int lod,float angle,float lights){
+ static void rotating(Mesh&m,int lod,float angle,float lights,int rider=-1){
   vec3 r=along(),n=out(r);
   Paint white(0xe6e1d9,PLAIN,lights*.55f),rim(0xff2446,PLAIN,lights*2.45f);
   Paint red(0xd71937,PLAIN,lights*.7f),glass(0x263e50,GLASS,.14f);
@@ -138,7 +153,7 @@ struct HarbourWheel {
    m.bar(a-n*1.81f,a+n*1.81f,.15f,.15f,white);
    m.box(a-Y*.35f,r,.32f,.66f,.5f,white);
    Paint colour=i==0?Paint(0x393d43,METAL):red;
-   if(lod==2)cabin(m,p,r,n,colour,glass,lights);
+   if(lod==2||rider==i)cabin(m,p,r,n,colour,glass,lights,rider==i);
    else{
     m.box(p+Y*.1f,r,2.03f,1.47f,2.69f,glass);
     m.box(p+Y*.87f,r,2.1f,.26f,2.74f,colour);
@@ -164,8 +179,10 @@ struct HarbourWheel {
   // The economical renderer may cache a far view from a fixed spatial grid.
   float rate=lod==2?30.f:lod?9.f:2.f;
   float t=!r.quality&&d>155.f?0.f:floor(r.time*rate)/rate;
-  if(changed||tick!=t){
-   tick=t;Mesh m;rotating(m,lod,mod(t,300.f)*(2.f*PI/300.f),lights);
+  if(inside>=0){t=r.time;lod=2;}
+  if(changed||tick!=t||builtInside!=inside){
+   builtInside=inside;
+   tick=t;Mesh m;rotating(m,lod,mod(t,300.f)*(2.f*PI/300.f),lights,inside);
    rotor.upload(m,GL_STREAM_DRAW);
   }
   r.draw(frame);r.draw(rotor);

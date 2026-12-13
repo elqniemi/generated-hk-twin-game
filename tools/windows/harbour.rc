@@ -1,0 +1,22 @@
+// GLFW also uses this group as the default window icon.
+GLFW_ICON ICON "Harbour.ico"
+
+1 VERSIONINFO
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Harbour - Hong Kong city explorer"
+            VALUE "InternalName", "Harbour"
+            VALUE "OriginalFilename", "Harbour.exe"
+            VALUE "ProductName", "Harbour"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -20,6 +20,6 @@ const array<Place,16> places={{
  {"train","Tsuen Wan Line","荃灣綫","On board",0,0,.13f,-.012f,0},
  {"macchina","Macchina","灣仔  ·  中怡大廈","Café",1461.58f,4312.69f,2.84155f,.009f,1},
  {"court","Victoria Park","維多利亞公園","Park",2525,4005,-.619f,-.076f,1},
- {"wheel","Central Waterfront","中環海濱","Drone",-303,3429,-2.75f,.077f,4,-99,7.12f},
+ {"wheel","Observation Wheel","香港摩天輪","Ride",-303,3429,-2.75f,.077f,4,-99,7.12f},
  {"clock","Tsim Sha Tsui","尖沙咀","Night",574,2867,-.844f,.138f,2,-99,6.05f},
 }};

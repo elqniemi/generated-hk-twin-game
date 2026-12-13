@@ -43,6 +43,7 @@ NAMES = {
     'gateWAC':'Wan Chai   灣仔', 'gateCAB':'Causeway Bay   銅鑼灣',
     'monsoon':'Tsim Sha Tsui   尖沙咀', 'windows':'Tsuen Wan Line   荃灣綫',
     'clock':'Clock Tower   尖沙咀鐘樓', 'homes':'Yuen Long   元朗',
+    'gondola':'Hong Kong Observation Wheel   香港摩天輪',
     'signal':'Central   中環', 'skyline':'Central waterfront   中環海濱',
     'coda':'Victoria Harbour   維多利亞港',
     **{name:'Macchina    ·    Centre Point, Wan Chai   灣仔' for name in
@@ -259,7 +260,13 @@ def master(scenes,out,target,full=True,preview=False):
             '-metadata:s:s:0','language=eng','-disposition:s:0','0',
             '-movflags','+faststart',str(result)]
         sp.run(command,check=True,cwd=out)
-        if full:verify(result,count,True)
+        if full:
+            try:verify(result,count,True)
+            except Exception:
+                # Preserve the expensive encode for inspection without
+                # overwriting an earlier verified release.
+                result.replace(out/'pending.mp4')
+                raise
         result.replace(target)
     print(f'{target}   {count} frames, {count/RATE:.2f} seconds, {target.stat().st_size/1e6:.2f} MB',flush=True)
 

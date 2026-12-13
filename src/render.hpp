@@ -42,6 +42,7 @@ struct RectHole{vec3 center,r;float hw,hd,lo,hi;};
 #include "occlusion.hpp"
 struct Camera{
  Coverage coverage;
+ vec2 halfViewport{};
  float focal=750,nearPlane=.075f;
  vec3 eye{},dir=vec3(0,0,-1);float fov=71,roll=0,interior=0;
  mat4 vp,inv;
@@ -76,6 +77,7 @@ struct Renderer{
  Shader world,spare,sky,post,ui,precipitation;
  bool streetRain=false,covered=false;
  bool fast=false,hdr=false,skyPending=false;
+ int flushedTriangles=0;
  Sunlight sunlight;
  District district;
  Temporal temporal;
@@ -128,11 +130,15 @@ struct Renderer{
  }
  void configureMaterial(){
   world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
-  world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("district",10);world.set("landmark",11);world.set("dome",12);
+  world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("district",10);world.set("basin",6);world.set("landmark",11);world.set("dome",12);
   world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
  }
  void init(){
-  std::cerr<<"Renderer: "<<glGetString(GL_RENDERER)<<std::endl;
+  auto renderer=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+  std::cerr<<"Renderer: "<<(renderer?renderer:"unknown")<<std::endl;
+#ifndef __EMSCRIPTEN__
+  PacketList::llvmpipe=renderer&&std::strstr(renderer,"llvmpipe");
+#endif
   glGenVertexArrays(1,&blank);glBindVertexArray(blank);
   glPixelStorei(GL_UNPACK_ALIGNMENT,1);
   glGenTextures(16,tex);loadTexture(8,"relief.jpg");loadArray(0,768,"");loadArray(1,512,"n");loadTexture(2,"letters.png",1);
@@ -188,14 +194,15 @@ struct Renderer{
    skyIndex=weather;loadTexture(12,"sky"+to_string(weather)+".jpg");
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
+  cam.halfViewport=vec2(w,h)*.5f;
   cam.update(float(sw)/sh);cam.focal=.5f*h/tan(radians(cam.fov*.5f));
   temporal.begin(*this);
-  triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
+  flushedTriangles=triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   skyPending=cam.interior<.99f;streetRain=false;
   glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);
-  district.bind(world,cam.eye,cam.interior<.99f);mark("sky");
+  district.bind(world,cam.eye,cam.interior<.99f,quality);mark("sky");
  }
  void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){
   world.set("inside",int(interior));
@@ -217,6 +224,12 @@ struct Renderer{
  }
  void draw(const GPU&g){
   triangles+=PacketList::enabled&&!local?g.drawVisible(inst,cam):g.draw(inst);draws+=int(g.indices>0)+int(g.cubes>0);
+  // Let llvmpipe rasterize early batches while this thread culls and
+  // submits the rest. Flush at most four times per frame.
+  constexpr int batch=6000;
+  if(PacketList::llvmpipe&&fast&&flushedTriangles<4*batch&&triangles-flushedTriangles>=batch){
+   glFlush();flushedTriangles=triangles;
+  }
   if(g.panes)glassQueue.push_back({&g,frame,local});
  }
  void layers(){

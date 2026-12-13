@@ -2,9 +2,17 @@
 
 ## What the camera sees
 
-The outer landscape uses a 20 m sample of the Lands Department [DOPM100-L0 aerial map](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-orthophoto-map-of-hong-kong). A higher-resolution layer covers 15 × 21 km of Hong Kong Island, Kowloon and the surrounding hills. The game positions the 2025 [True Digital Orthophoto](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-true-digital-orthophoto) on the same Hong Kong 1980 grid as the terrain. The game uses 2.5 m samples for medium-distance ground colour. Its original 28 ZIP files total about 10 GB. The 28 JPEG sheets in the game occupy 13.24 MB. The [manifest](../data/district/sources.json) records the source sheet, archive checksum, position in metres and the derived file checksum for each image.
+The outer landscape uses a 20 m sample of the Lands Department [DOPM100-L0 aerial map](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-orthophoto-map-of-hong-kong). A higher-resolution layer covers 71 selected sheets across the territory, including every station area. Their combined extent is 798.75 km², including water. Coverage has gaps outside these areas. The game positions the 2025 [True Digital Orthophoto](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-true-digital-orthophoto) on the same Hong Kong 1980 grid as the terrain. The game uses 2.5 m samples for medium-distance ground colour. The 71 JPEG sheets in the game occupy 33.73 MB. The [manifest](../data/district/sources.json) records the source sheet, archive checksum, position in metres and the derived file checksum for each image.
 
 A three-by-three texture array holds only nearby sheets. When crossing a sheet boundary, the incoming row or column replaces the one behind the viewer. An 18-texel overlap allows the mip filters to sample across boundaries. The shader uses explicit gradients, fades the high-resolution layer near its edge and corrects for different exposure in the two products. In high drone views the camera adapts its near plane to retain depth precision at the ground. Near façades the near plane returns to first-person range. On foot the close surfaces are shaded mesh geometry with separate road, paving, grass and trail materials. Orthophotos can contain baked shadows, an older structure or an object that is absent from the model.
+
+## Gardens and the harbour edge
+
+From the same imagery, `tools/gardens.py` extracts likely crowns by comparing green against red and blue in several neighbourhoods. It discards candidates in buildings, roads, paving, mapped park features, near known specimens and at station entrances. There are 163,392 additional tree locations and 17,853 shrub locations. These are estimates, separate from the public inventory. Some may be shadows, decorative green surfaces or vegetation which has since changed. The seed sets the resulting tree form. See also [estate walls and gardens](estates.md).
+
+The central harbour uses two 2,048 × 1,024 m windows from T11-SW-B at 0.5 m per texel, stored together in `basin.jpg`. Balanced and High load the atlas when approaching the harbour. The shoreline mesh cuts through 5 m terrain cells at coastline and pier boundaries from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Around 67.8 km of edge appears as seawall geometry. Player support uses the same clipped cell faces as the renderer. The mesh checks measure consistency with the model, not position error against a ground survey. Some overlapping piers, older structures and overhangs remain.
+
+The [Central Harbourfront carnival](https://www.aiacarnival.com/getting-here) is a seasonal reconstruction. Its tents, kiosks and decorative rides are placed from the 2025 aerial view and filled out procedurally. The game keeps them in place year-round. The Observation Wheel is animated. A ride follows one of the same 42 cabin positions that are drawn for an observer on the ground. Press **P**, choose **Observation Wheel**, then use **E** to board or return to the pier and **T** to toggle faster time.
 
 ## Park inventory
 
@@ -22,6 +30,12 @@ The standard game and browser package use the checked-in assets with no network 
 python tools/district_photo.py
 python tools/district_photo.py --cache
 python tests/district.py
+python tools/harbour_photo.py
+# The garden compiler also needs the existing landscape and street surveys.
+python tools/gardens.py
+# Reuse the terrain and shoreline already built with tools/shore.py.
+python tools/quays.py
+ctest --test-dir build -R 'gardens|quays|waterfront' --output-on-failure
 ```
 
 The park compiler requires the original PBF, the terrain grid, the measured tree inventory and the generated building pack described in [sources](sources.md). It uses the grid coordinates from the source table to avoid rounding to the GeoPackage display precision.

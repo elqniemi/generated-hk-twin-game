@@ -4,6 +4,9 @@ The index supplies sheet outlines and the public download URLs. The installed
 texture is a filtered mosaic. Original archives stay out of version control.
 """
 import argparse
+from collections import Counter
+import math
+import struct
 import concurrent.futures
 import hashlib
 import json
@@ -20,6 +23,29 @@ BOUNDS = (-5000, -13000, 10000, 8000)
 WIDTH, HEIGHT = 1875, 1500
 
 
+def selection(base=Path("data")):
+    # Include the 315 km² core, every station and its immediate surroundings,
+    # then the densest remaining clusters of surveyed building geometry.
+    heat = Counter()
+    b = (base / "blocks.hk").read_bytes()
+    for i in range(struct.unpack_from("<I", b, 0)[0]):
+        x, z, _, _, size = struct.unpack_from("<hhIII", b, 4+16*i)
+        heat[(x*160+80+5000)//3750, (z*160+80+13000)//3000] += size
+    cells = {(x, z) for x in range(4) for z in range(7)}
+    cells.update(k for k, count in heat.items() if count >= 223000)
+    stations = set()
+    for line in (base / "stations.txt").read_text().splitlines():
+        p = line.split('\t')
+        x, z = float(p[4]), float(p[6])
+        for dx, dz in [(0, 0), (370, 0), (-370, 0), (0, 370), (0, -370)]:
+            stations.add((math.floor((x+5000+dx)/3750), math.floor((z+13000+dz)/3000)))
+    return cells | stations, stations
+
+
+def address(x, z):
+    return (x - BOUNDS[0]) // 3750, (z - BOUNDS[1]) // 3000
+
+
 def fetch_index():
     ROOT.mkdir(exist_ok=True, parents=True)
     if not INDEX.exists():
@@ -27,11 +53,12 @@ def fetch_index():
                                "?where=1%3D1&outFields=*&outSR=2326&returnGeometry=true&f=json"])
         assert len(json.loads(data)["features"]) >= 100
         INDEX.write_bytes(data)
+    cells, stations = selection()
     sheets = []
     for record in json.loads(INDEX.read_bytes())["features"]:
         x, y = zip(*record["geometry"]["rings"][0])
         left, top = round(min(x) - 835000), round(820000 - max(y))
-        if not (BOUNDS[0] <= left < BOUNDS[2] and BOUNDS[1] <= top < BOUNDS[3]):
+        if address(left, top) not in cells:
             continue
         attributes = record["attributes"]
         assert round(max(x)-min(x)) == 3750 and round(max(y)-min(y)) == 3000
@@ -42,7 +69,8 @@ def fetch_index():
         name = attributes["SHEETNO"]
         assert name.replace("-", "").isalnum()
         sheets.append((left, top, name, url))
-    assert len(set((x, z) for x, z, _, _ in sheets)) == len(sheets) == 28
+    available = {address(x, z) for x, z, _, _ in sheets}
+    assert len(available) == len(sheets) and stations <= available
     return sorted(sheets, key=lambda a: (abs(a[0]+1563)+abs(a[1]-2100), a[2]))
 
 
@@ -137,11 +165,13 @@ def make_pages(sheets, out=Path('data/district')):
     import rasterio
     from PIL import Image
     out.mkdir(exist_ok=True, parents=True)
-    pixels = np.zeros((7 * PAGE_HEIGHT, 4 * PAGE_WIDTH, 3), dtype='uint8')
+    pixels, grid = {}, {}
     manifest = {}
     for x, z, name, url in sheets:
-        col, row = (x - BOUNDS[0]) // 3750, (z - BOUNDS[1]) // 3000
-        pg = col + 4 * row
+        col, row = address(x, z)
+        assert -12 <= col < 20 and -8 <= row < 24
+        pg = col + 4 * row if 0 <= col < 4 and 0 <= row < 7 else 32+(col+12)+32*(row+8)
+        grid[col, row] = pg
         source = ROOT / (name + ".tif")
         with rasterio.open(source) as image:
             assert image.crs.to_epsg() == 2326
@@ -150,21 +180,29 @@ def make_pages(sheets, out=Path('data/district')):
             raw = image.read((1, 2, 3)).transpose(1, 2, 0)
         assert raw.shape == (HEIGHT, WIDTH, 3)
         page = Image.fromarray(raw).resize((PAGE_WIDTH, PAGE_HEIGHT), Image.Resampling.LANCZOS)
-        pixels[row*PAGE_HEIGHT:(row+1)*PAGE_HEIGHT, col*PAGE_WIDTH:(col+1)*PAGE_WIDTH] = page
+        pixels[col, row] = np.asarray(page)
         manifest[pg] = dict(sheet=name, year=2025, west=835000+x, north=820000-z,
                             url=url, archiveSha256=source.with_suffix(".sha256").read_text().strip())
-    assert len(manifest) == 28
-    pixels = np.pad(pixels, ((APRON, APRON), (APRON, APRON), (0, 0)), mode='edge')
     total = 0
-    for pg in range(28):
-        x, y = (pg % 4) * PAGE_WIDTH, (pg // 4) * PAGE_HEIGHT
-        tile = pixels[y:y+PAGE_HEIGHT+2*APRON, x:x+PAGE_WIDTH+2*APRON]
+    # Copy only the touching strips. Holes, corners and negative grid
+    # coordinates are valid. At a missing page the shader fades to DOPM100.
+    def spans(n):
+        return [(-1, slice(0, APRON), slice(-APRON, None)),
+                (0, slice(APRON, -APRON), slice(None)),
+                (1, slice(n+APRON, None), slice(0, APRON))]
+    for (x, z), pg in sorted(grid.items()):
+        tile = np.pad(pixels[x, z], ((APRON, APRON), (APRON, APRON), (0, 0)), mode='edge')
+        for dx, col, src_col in spans(PAGE_WIDTH):
+            for dz, row, src_row in spans(PAGE_HEIGHT):
+                if (dx or dz) and (x+dx, z+dz) in pixels:
+                    tile[row, col] = pixels[x+dx, z+dz][src_row, src_col]
         path = out / (str(pg)+'.jpg')
         tmp = path.with_suffix('.tmp')
         Image.fromarray(tile).save(tmp, 'JPEG', quality=89, subsampling=2, optimize=True)
         tmp.replace(path)
         total += path.stat().st_size
         manifest[pg]['pageSha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (out / 'grid.txt').write_text(''.join(f'{x} {z} {pg}\n' for (x, z), pg in sorted(grid.items())))
     (out / 'sources.json').write_text(json.dumps(manifest, indent=1, sort_keys=True) + '\n')
     print(f'{len(manifest)} district photographs, {total:,} bytes at {3750/PAGE_WIDTH} m per texel')
 

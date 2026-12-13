@@ -1,0 +1,34 @@
+# Building finder
+
+Press **L** in the street or the Places menu. The list initially shows all nearby building parts in ascending straight-line distance. Type an English or Chinese building name, a shop, street address or numeric BuildingID. **Delete** clears the search. Use the wheel or arrow keys to browse. Click a result to inspect it. **Enter** goes inside and **Shift+Enter** goes outside. **Esc** returns to the current game without moving.
+
+The north-up plan displays the selected part in yellow, its centre or the café doorway with a small dot, and the player in blue if nearby. The railway distance uses a station's reference entrance. It is not a walking distance. The map uses the same building polygons, water, parks and street lines as the 3D view. Street and footprint shapes can overlap at different heights.
+
+```sh
+./play --directory
+./play --find "181-185 Gloucester Road" --directory
+./play --find "Macchina"
+./play --find "先施大廈" --floor 1 --room living
+./play --find "Mikiki" --street
+```
+
+A building can have several parts. Every part in this version has an individual list entry. Use its **#** number for an exact match within the same data release. BuildingID is preferable when referring to the source product. The search tolerates differences in spacing, Latin case and punctuation. It also checks shop records and names observed inside buildings. The result is a building, so a shop search takes you into its building, with a special location for Shop 4 at Centre Point. A tenant name is not proof of current occupancy.
+
+## Where the records come from
+
+Addresses are joined by public BuildingID from the Lands Department, Government of the Hong Kong Special Administrative Region, [Geo-Reference Database iG1000](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-development-hkms-digital-g1k). The project uses the 20 November 2026 seamless FGDB release. Alternative addresses are retained. For example, 325–335 Jaffe Road and 181–185 Gloucester Road resolve to the same part. Site names are additional search aliases. Existing OSM and survey labels remain available. No address is assigned by snapping an unknown building to the closest house number.
+
+The converted pack has 132,121 addresses on 129,116 parts. 2,785 parts have multiple addresses. The directory indexes 280,434 parts, including the surveyed and generated interiors, and adds a separate entrance for Macchina. It builds in memory when first opened. The primary table is the existing building pack, so coordinate and polygon data are not duplicated on disk.
+
+The exterior search tests the building's exposed edges before looking farther away. Some towers have a wider podium, some entrances are inside a complex, and some parts do not meet the ground. The finder can use nearby clear ground as the exterior return position, or a nearby station entrance if all local candidates are obstructed. It does not claim that every façade is directly accessible. A generated plan is a visual approximation. Buildings are not navigation or accessibility surveys.
+
+## Rebuild and check
+
+```sh
+python tools/addresses.py
+python tools/letters.py
+cmake --build build --target harbour_directory
+ctest --test-dir build -R '^directory$' --output-on-failure
+```
+
+Use `python tools/addresses.py --cache` to reuse an extracted dataset under `raw/address/full`. The C++ check verifies every row against the owning tile and ordinal, English and Chinese search, alternative addresses, shop search and round trips through 240 sampled interiors. See [interiors](interiors.md) for the exhaustive floor checks, which test a separate stage of the generator.

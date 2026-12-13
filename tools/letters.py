@@ -19,7 +19,7 @@ for f in Path('raw/maps/extracted').rglob('*.geojson'):
 # Include names recorded only as indoor observations or official addresses.
 # Public geographic labels are copied as text rather than approximated in
 # an image. This also covers bilingual labels absent from the source PBF.
-for dataset in ('blocks','indoor','metro','stops'):
+for dataset in ('blocks','indoor','metro','stops','addresses'):
  for key,items in all_tiles(dataset):
   for *_,name,p,extra in items:letters.update(name)
 letters=sorted(c for c in letters if c.isprintable())

@@ -70,8 +70,9 @@ struct Canvas{
   }
  }
 };
-enum Panel{PLAY,MAP,MENU,PLACES};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP};
+#include "directory_map.hpp"
+enum Panel{PLAY,MAP,MENU,PLACES,FINDER};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY};
 struct Interface:Canvas{
  Journey journey;
  bool frameRoute=false;
@@ -349,12 +350,80 @@ struct Interface:Canvas{
   if(button(w-260,h-67,103,41,"Street"))action=STREET;
   if(button(w-148,h-67,129,41,"Go to platform",true))action=TRAVEL;
  }
+ Directory directory;
+ DirectoryMap neighbourhood;
+ void directoryScreen(){
+  auto&d=directory;
+  constexpr u32 slate=0x172b3a;
+  rect(0,0,w,h,ink);
+  float ww=min(w-60,1280.f),hh=min(h-38,799.f),x=(w-ww)*.5f,y=(h-hh)*.5f;
+  float list=ww*.385f,left=x+list+21,cw=ww-list-21;
+  text(x,y+24,31,"Find a building",paper);
+  text(x+221,y+25,20,"樓宇搜尋",amber);
+  if(button(x+ww-316,y+3,111,41,"Places"))action=OPENPLACES;
+  if(button(x+ww-195,y+3,137,41,"Rail network"))action=OPENMAP;
+  if(button(x+ww-48,y+3,48,41,"×"))action=RESUME;
+  round(x,y+64,list,47,7,0x243b4c);
+  rect(x,y+70,3,35,amber);
+  text(x+18,y+87,17,d.query.empty()?"Name, shop, address or ID":d.query,d.query.empty()?muted:paper,list-68);
+  if(!d.query.empty()){
+   center(x+list-25,y+87,20,"×",paper);
+   if(hit(x+list-49,y+64,49,47)){d.query.clear();d.search();}
+  }
+  int n=int(d.results.size());
+  text(x+2,y+136,14,d.query.empty()?"NEARBY":"RESULTS",amber);
+  text(x+list-2,y+136,14,(n?integer(d.selection+1):"0")+"   /   "+integer(n),muted,list-101,1);
+  if(n==0){
+   round(left,y+64,cw,hh-81,9,slate);
+   center(left+cw*.5f,y+hh*.44f,27,"No matching buildings");
+   center(left+cw*.5f,y+hh*.44f+43,17,"Try a shorter name or remove the street number.",muted,cw-40);
+   if(button(left+cw*.5f-83,y+hh*.44f+80,166,43,"Show nearby",true)){d.query.clear();d.search();}
+   return;
+  }
+  float row=(hh-209)/d.page;
+  for(int j=0;j<d.page;j++){
+   int i=d.top+j;if(i>=n)break;
+   auto&item=d.results[i];auto&v=d.rows[item.idx];
+   float a=y+155+j*row;
+   bool on=d.selection==i,over=hover(x,a,list,row-5);
+   round(x,a,list,row-5,6,on?0x2d4556:over?0x233d4e:0x142632);
+   if(on)rect(x,a+9,3,row-23,amber);
+   text(x+15,a+row*.31f,18,v.name(),on?amber:paper,list-106);
+   text(x+list-14,a+row*.31f,14,neighbourhood.distanceText(item.distance),muted,74,1);
+   text(x+15,a+row*.68f,14,v.secondary(),muted,list-29);
+   if(over&&click)d.selection=i;
+  }
+  if(button(x,y+hh-43,43,37,"‹"))d.move(-d.page);
+  if(button(x+list-43,y+hh-43,43,37,"›"))d.move(d.page);
+  center(x+list*.5f,y+hh-24,14,"↑ ↓   Select     ·     Scroll to browse",muted,list-100);
+  auto&v=*d.current();
+  round(left,y+64,cw,hh-70,9,slate);
+  neighbourhood.draw(*this,d,{left+1,y+65},{cw-2,hh-290});
+  float base=y+hh-196;
+  string title=v.name(),zh="";
+  auto pos=v.title.find('|');if(pos!=string::npos)zh=v.title.substr(0,pos);
+  string type=v.cafe?"Café":indoor::useName(v.use);
+  text(left+20,base,25,title,paper,cw-194);
+  text(left+cw-20,base,15,type,amber,145,1);
+  string addr=indoor::english(v.address);
+  if(addr==title)addr="";
+  text(left+20,base+30,16,zh+(zh.empty()||addr.empty()?"":"   /   ")+addr,muted,cw-44);
+  text(left+20,base+61,15,"Building "+to_string(v.id)+"   ·   #"+to_string(d.results[d.selection].idx+1),paper,cw*.50f);
+  string plan=v.cafe?"Photo reconstruction":v.rooms?integer(v.rooms)+" mapped rooms":"Generated rooms";
+  text(left+cw-20,base+61,15,plan,v.cafe||v.rooms?mint:muted,cw*.44f,1);
+  const auto&station=db.stations.at(db.nearest(v.p));
+  icon(left+31,base+96,10);text(left+51,base+96,16,station.en+"   "+station.zh+"    ·    "+neighbourhood.distanceText(dist(v.p,station.street)),muted,cw-83);
+  float bw=(cw-52)*.5f;
+  if(button(left+20,base+125,bw,44,"Street   ·   Shift + Enter"))action=FINDSTREET;
+  if(button(left+32+bw,base+125,bw,44,"Go inside   ·   Enter",true))action=FINDENTRY;
+ }
  void placeScreen(){
   rect(0,0,w,h,0x0b1621);
   float usable=min(w-76.f,(h-145.f)*1.59f);
   float x=(w-usable)*.5f,y=(h-usable/1.59f-115.f)*.5f+6;
   text(x,y+21,33,"Explore Hong Kong",paper);
   text(x+270,y+21,21,"香港",amber);
+  if(button(x+usable-368,y,149,42,"Buildings   L"))action=OPENFINDER;
   if(button(x+usable-209,y,152,42,"Rail network"))action=OPENMAP;
   if(button(x+usable-46,y,46,42,"×"))action=RESUME;
   float cell=(usable-42.f)/4.f;
@@ -386,7 +455,7 @@ struct Interface:Canvas{
   icon(x+51,y+45,23);text(x+91,y+35,30,"Harbour   香港");text(x+92,y+64,14,"HONG KONG    /    WORLD SETTINGS",muted);
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
   text(x+28,y+119,16,"EXPLORATION",amber);
-  static vector<pair<string,string>> keys={{"W A S D","Walk"},{"Mouse","Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / P","Rail network / Places"},{"G","Guide to exit or station"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R","Return to street"}};
+  static vector<pair<string,string>> keys={{"W A S D","Walk"},{"Mouse","Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / P / L","Rail / Places / Buildings"},{"G","Guide to exit or station"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R","Return to street"}};
   int row=0;
   for(auto&[key,action]:keys){
    float v=y+149+row++*25;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
@@ -459,6 +528,7 @@ struct Interface:Canvas{
  void hud(City&city,Walker&player,Renderer&r,const Path&guide,string prompt,string under,const Interiors&rooms){
   if(panel==MAP){mapScreen(city,player);return;}
   if(panel==PLACES){placeScreen();return;}
+  if(panel==FINDER){directoryScreen();return;}
   if(r.lens==1){
    float t=r.time;
    if(mod(t,1.3f)<.86f)dot({w-104,45},7,0xf53734);

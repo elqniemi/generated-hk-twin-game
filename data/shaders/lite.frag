@@ -31,8 +31,8 @@ void main(){
  }
  if(inside==0&&dist<53.){
   if(hasStationMask!=0&&dist<31.&&inStation(P))discard;
-  for(int i=0;i<24;i++){
-   if(i>=numHoles)break;
+  // Use the active count as a uniform loop bound. The CPU caps it at 24.
+  for(int i=0;i<numHoles;i++){
    vec2 r=holes[i].zw,l=P.xz-holes[i].xy;
    vec4 t=limits[i];
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
@@ -151,13 +151,14 @@ void main(){
   light+=key*(weather==4?vec3(.81,.47,.23):vec3(.58,.51,.42)*day)*(1.-cloud*.7);
   if(M==24)light=vec3(.89);
  }else light=vec3(.68,.707,.736)*(.93+.141*n.y);
- if(dist<45.)for(int i=0;i<4;i++){
-  if(i>=numLights)break;
+ // Photographic panels use fixed lighting. Keep the four local
+ // lights independently guarded so the compiler can unroll the loop.
+ if(M==20||M==22)light=vec3(.62);
+ else if(dist<45.)for(int i=0;i<4;i++)if(i<numLights){
   vec3 d=lights[i].xyz-P;
   float l=dot(d,d),fall=max(0.,1.-l*lights[i].w);
   light+=power[i].rgb*fall*fall*.45/(1.+.167*l);
  }
- if(M==20||M==22)light=vec3(.62);
  vec3 col=a*(light+emit);
  float k=inside==0?(weather==1?.000204:weather==3?.00107:.00059):.002;
  frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);

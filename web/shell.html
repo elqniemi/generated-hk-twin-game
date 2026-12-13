@@ -70,7 +70,7 @@ var $=function(id){return document.getElementById(id)};
 var statusText=$('activity'),query=new URLSearchParams(location.search);
 var started=false,playing=false,failed=false,locations=false;
 var activePlace=query.get('place')||'mong-kok';
-var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line'};
+var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui'};
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
 if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query.get('seed');
 if(query.has('quality')&&/^[012]$/.test(query.get('quality')))$('quality').value=query.get('quality');
@@ -103,9 +103,9 @@ var Module={
   if(failed)return;
   if(!document.createElement('canvas').getContext('webgl2')){failure('Harbour requires WebGL 2. Enable hardware acceleration or use the native build.');return}
   progress(1);$('progress').hidden=true;
-  $('label').textContent='Explore '+places[activePlace];
+  $('label').textContent=query.has('directory')||query.get('find')?'Find a building':'Explore '+places[activePlace];
   $('start').disabled=$('choose').disabled=false;
-  statusText.textContent='WASD to move · M for the rail map · Esc for controls';
+  statusText.textContent='WASD to move · M for rail · L for buildings · Esc for controls';
   document.body.dataset.state='ready';
  },
  showGame:function(){
@@ -130,7 +130,15 @@ function start(choose){
  }catch(e){console.warn('Audio unavailable')}
  const seed=String(Math.min(4294967295,Number($('seed').value)||0));
  let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value,'--seed',seed];
- if(choose)args.push('--places');else args.push('--place',activePlace);
+ if(choose)args.push('--places');
+ else if(query.has('directory') || query.get('find')){
+  args.push('--directory');
+  if(query.get('find'))args.push('--find',query.get('find').slice(0,96));
+ }else{
+  args.push('--place',activePlace);
+  if(activePlace==='macchina' && query.has('enter'))args.push('--enter');
+  if(activePlace==='wheel' && query.has('ride'))args.push('--wheel','135');
+ }
  if(query.has('weather')&&/^[0-4]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
  if(query.has('mute'))args.push('--mute');
  requestAnimationFrame(function(){

@@ -220,7 +220,8 @@ struct Finish{
    if(j!=1)m.rect(c+r*.356f,r*.007f,Y*.851f,0x6a8e8d);
    m.sign(c+n*.006f+Y*.383f,r,.51f,.077f,j<0?"MON - TUE":j?"FRI":"WED - THU",0x385b5e,.04f);
    m.rect(c+Y*.295f,r*.647f,Y*.012f,0x568383);
-   for(int i=0;i<3+(pick(id,37+j)%3);i++){
+   int notes=3+int(pick(id,37+j)%3);
+   for(int i=0;i<notes;i++){
     vec3 pos=c+n*.006f+r*((i%3-1)*.201f)+Y*(i<3?.149f:-.058f);
     m.rect(pos,r*.167f,Y*.156f,(i+j)%3?0xffdc86:0xe9997b);
     for(int k=0;k<3;k++)m.rect(pos+n*.004f+Y*(.034f-k*.032f),r*(.089f+.041f*fraction(id,i*31+k)),Y*.007f,0x544e40);

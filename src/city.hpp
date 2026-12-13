@@ -8,6 +8,7 @@
 #include "streetscape.hpp"
 #include "parks.hpp"
 #include "concourse_mask.hpp"
+#include "macchina.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
@@ -147,6 +148,7 @@ struct Facing{
  vec3 a,b;int level;Cluster geo;unsigned seen=0;
 };
 struct City{
+ macchina::Gallery gallery;
  ConcourseMask stationMask;
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
@@ -236,6 +238,7 @@ struct City{
      if(!full&&made++>14){streaming=true;continue;}
      auto&face=faces[index];face.seen=revision;face.a=e.a;face.b=e.b;face.level=lod;
      auto&m=face.geo.m;
+     if(f.id==macchina::block&&i==0)e.shop=false;
      if(e.shop)shopRow(m,f,i,e,type,max(1,lod));
      if(front&&lod>=1)front->lower(m,i,e,type,true);
      if(lod>=1)detailBays(m,f,i,e,type,lod);
@@ -395,7 +398,7 @@ struct City{
    c.coverage.start(c.eye,c.vp);
    for(auto&[key,t]:tiles)if(t->lod==2&&dist(center(key),c.eye)<232){
     for(auto&f:t->buildings){
-     if(skyline.has(f.id)||f.sub>=10||f.b<c.eye.y-25)continue;
+     if(skyline.has(f.id)||f.id==macchina::block||f.sub>=10||f.b<c.eye.y-25)continue;
      auto a=f.p.back();
      for(auto b:f.p){
       if(dot(c.eye-a,out(horiz(a-b)))<-.01f&&dist(a,c.eye)<144)
@@ -459,6 +462,7 @@ struct City{
    return len2(a.center-c.eye)<len2(b.center-c.eye);
   });
   // Opening volumes cut static fill, never commuters or moving vehicles.
+  gallery.render(r,crowd);
   r.environment(false,lights);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
   if(!holes.empty())r.environment(false,lights,holes);
   stationMask.bind(r,stations);
@@ -494,7 +498,7 @@ struct City{
   // Door lintels and steps occupy the openings we cut into street geometry.
   r.world.set("hasStationMask",0);r.world.set("numHoles",0);
   r.draw(sea);r.mark("land");
-  r.streetRain=true;r.covered=rail.riding>=0;
+  r.streetRain=!macchina::inside(c.eye);r.covered=rail.riding>=0;
   for(auto g:portals)r.draw(*g);
  }
 };

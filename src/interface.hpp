@@ -351,14 +351,14 @@ struct Interface:Canvas{
  }
  void placeScreen(){
   rect(0,0,w,h,0x0b1621);
-  float usable=min(w-76.f,(h-145.f)*1.84f);
-  float x=(w-usable)*.5f,y=(h-usable/1.84f-115.f)*.5f+6;
+  float usable=min(w-76.f,(h-145.f)*1.59f);
+  float x=(w-usable)*.5f,y=(h-usable/1.59f-115.f)*.5f+6;
   text(x,y+21,33,"Explore Hong Kong",paper);
   text(x+270,y+21,21,"香港",amber);
   if(button(x+usable-209,y,152,42,"Rail network"))action=OPENMAP;
   if(button(x+usable-46,y,46,42,"×"))action=RESUME;
   float cell=(usable-42.f)/4.f;
-  float height=(usable/1.84f-26.f)/3.f;
+  float height=(usable/1.59f-39.f)/4.f;
   for(int j=0;j<int(places.size());j++){
    auto&p=places[j];
    float left=x+(j%4)*(cell+14),top=y+62+(j/4)*(height+13);
@@ -367,17 +367,17 @@ struct Interface:Canvas{
    u32 tint=over?0x34505e:j==spot?0x2a4354:0x172b3a;
    if(j==spot||over)round(left-2,top-2,cell+4,height+4,6,over?paper:amber);
    round(left,top,cell,height,5,tint);
-   vec2 uv=vec2(j%4,j/4)/vec2(4,3);
+   vec2 uv=vec2(j%4,j/4)/vec2(4,4);
    float picture=height-50;
-   m.rect({left+cell*.5f,top+picture*.5f,0},X*cell,-Y*picture,{0xffffff,68,1},uv+.0012f,uv+vec2(.25f,1.f/3)-.0012f);
+   m.rect({left+cell*.5f,top+picture*.5f,0},X*cell,-Y*picture,{0xffffff,68,1},uv+.0012f,uv+vec2(.25f,.25f)-.0012f);
    float tag=width(p.kind)*13+20;
    round(left+9,top+9,tag,22,4,ink,.88f);center(left+9+tag*.5f,top+20,13,p.kind,paper);
    text(left+11,top+height-32,18,p.name,paper,cell-22);
    text(left+11,top+height-14,13,p.zh,muted,cell-112);
    text(left+cell-10,top+height-14,13,skies[p.weather],j==spot?amber:muted,87,1);
   }
-  text(x,y+usable/1.84f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
-  text(x+usable,y+usable/1.84f+89,15,"Seed  "+to_string(seed),amber,185,1);
+  text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
+  text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
  void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone){
   rect(0,0,w,h,0x06121c,.76f);
@@ -386,7 +386,7 @@ struct Interface:Canvas{
   icon(x+51,y+45,23);text(x+91,y+35,30,"Harbour   香港");text(x+92,y+64,14,"HONG KONG    /    WORLD SETTINGS",muted);
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
   text(x+28,y+119,16,"EXPLORATION",amber);
-  static vector<pair<string,string>> keys={{"W A S D","Walk"},{"Mouse","Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / P","Rail network / Places"},{"G","Guide to exit or station"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit in train / Change floor"},{"R","Return to street"}};
+  static vector<pair<string,string>> keys={{"W A S D","Walk"},{"Mouse","Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / P","Rail network / Places"},{"G","Guide to exit or station"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R","Return to street"}};
   int row=0;
   for(auto&[key,action]:keys){
    float v=y+149+row++*25;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
@@ -486,6 +486,9 @@ struct Interface:Canvas{
    center(w*.5f,h-82,14,lineNames.at(svc.line)+"   /   "+svc.terminal(),paper);
   }else{
    if(rooms.active()){name=rooms.title();sub=rooms.subtitle();}
+   else if(player.mode==-1&&!player.flying&&macchina::forecourt(player.p)){
+    name="Macchina    中怡大廈";sub="Shop 4    /    Centre Point    ·    Wan Chai";
+   }
    radar(city,player,r.cam,guide,rooms);
   }
   float header=clamp(max(width(name)*22.f,width(sub)*14.f)+82.f,214.f,390.f);

@@ -4,7 +4,7 @@
 
 A first-person, seed-driven Hong Kong city and MTR explorer. Walk a street, enter a building, change floors, ride a train, or fly over the harbour. The native C++17 client loads compact geographic data offline and builds nearby scenery while you move.
 
-![Twelve views captured from the game](data/places.jpg)
+![Sixteen views captured from the game](data/places.jpg)
 
 ## Start on Linux
 
@@ -38,7 +38,7 @@ Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4`
 | Space, Ctrl or C | Jump, crouch or slide |
 | E | Enter a building, use a lift, board or leave a stopped train |
 | Page Up, Page Down | Change floor in a building |
-| X | Sit or rise in a carriage |
+| X | Sit or rise in a carriage or at Macchina |
 | M | Search the railway map by name or station code |
 | Ctrl+Enter on the map | Follow a guided ride to the selected station |
 | J | End trip guidance |
@@ -57,7 +57,7 @@ Optional URL parameters include `?place=train&seed=3001&quality=1`, `?weather=4`
 
 The map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for the station entrance. Select a destination to see a highlighted route, an estimated time in the simulation and the changes. Ctrl+Enter starts a guided ride. In a station or train it continues from where you are. Elsewhere it starts at the entrance of the nearest station, sometimes on a footbridge or in a terminal passage. Follow the route dots, use T to wait, and press E when the train doors open. The guide names your stop and shows how to change platforms. Press G to restore the path, or J to stop guidance.
 
-A building entrance is an interaction near its façade. Face the building and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
+At [Macchina](docs/macchina.md), walk in directly from Gloucester Road. For other buildings, approach the façade. Face it and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
 
 ## Reproduce a view
 
@@ -95,6 +95,6 @@ The pack covers 98 rapid-transit stations on ten MTR lines, with 26 directional 
 
 The game combines OpenStreetMap with 652 matched Lands Department venues. The indoor pack has 23,146 mapped room outlines on 5,465 building-part floors. Surveyed floor shapes and mapped shop observations take precedence where available. Entry points, shop allocation, unknown heights, interiors, furniture, pedestrian movement and traffic can be approximate. Entering buildings and switching their floors loads a local plan. Not every mapped part has an accessible approach. Photographic materials, real landmarks and procedural details coexist with simplified distant buildings. The model is for exploration and should not be used for navigation.
 
-See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [public indoor surveys](docs/venues.md), [streets and bridges](docs/streets.md), [shops and façades](docs/facade.md), [hiking terrain](docs/nature.md), [aerial imagery and parks](docs/landscape.md), [station approaches](docs/entrances.md), [station interiors](docs/fitout.md), [track and service geometry](docs/services.md), [sound](docs/sound.md), [commuters](docs/citizens.md), [vehicle models](docs/mobility.md) and [traffic and crossings](docs/traffic.md).
+See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [public indoor surveys](docs/venues.md), [streets and bridges](docs/streets.md), [shops and façades](docs/facade.md), [hiking terrain](docs/nature.md), [aerial imagery and parks](docs/landscape.md), [station approaches](docs/entrances.md), [station interiors](docs/fitout.md), [track and service geometry](docs/services.md), [sound](docs/sound.md), [commuters](docs/citizens.md), [vehicle models](docs/mobility.md), [traffic and crossings](docs/traffic.md) and [the racing café](docs/macchina.md).
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Geographic data also supplied by the Lands, Highways and Transport Departments, Government of the Hong Kong Special Administrative Region, MTR Corporation and Wheels Transit.

@@ -5,7 +5,7 @@ struct Place{
  int weather,floor=-99;
  float altitude=0;
 };
-const array<Place,12> places={{
+const array<Place,16> places={{
  {"mong-kok","Mong Kok","旺角","Street",549.8f,-104.f,3.f,.089f,0},
  {"braemar","Braemar Hill","寶馬山","Trail",3397.8f,4149.3f,-.58f,.03f,1},
  {"lugard","Lugard Road","盧吉道","Lookout",-1833.3f,4522.2f,.93f,-.144f,1},
@@ -18,4 +18,8 @@ const array<Place,12> places={{
  {"cecil","Sir Cecil's Ride","金督馳馬徑","Woodland",4284.4f,4163.3f,.45f,.02f,1},
  {"summit","Red Incense Burner Summit","紅香爐峰","Lookout",3335.9f,4064.7f,-1.12f,-.13f,4},
  {"train","Tsuen Wan Line","荃灣綫","On board",0,0,.13f,-.012f,0},
+ {"macchina","Macchina","灣仔  ·  中怡大廈","Café",1461.58f,4312.69f,2.84155f,.009f,1},
+ {"court","Victoria Park","維多利亞公園","Park",2525,4005,-.619f,-.076f,1},
+ {"wheel","Central Waterfront","中環海濱","Drone",-303,3429,-2.75f,.077f,4,-99,7.12f},
+ {"clock","Tsim Sha Tsui","尖沙咀","Night",574,2867,-.844f,.138f,2,-99,6.05f},
 }};

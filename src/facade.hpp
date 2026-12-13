@@ -1,6 +1,7 @@
 #pragma once
 #include "shop_display.hpp"
 #include "houses.hpp"
+#include "macchina_layout.hpp"
 #include "facade_bays.hpp"
 #include "facade_edges.hpp"
 #include "facade_services.hpp"
@@ -312,6 +313,11 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economic
   float floorH=e.podium;
   float low=f.a>e.g+4.5f?f.a-.3f:min(f.a-.26f,min(db.ground(a),db.ground(b))-.72f);
   Paint material(t.curtain?mix(t.paint,vec3(.62f),.5f):t.paint,t.curtain?STONE:t.mat);
+  if(f.id==macchina::block&&i==0){
+   // The gallery is a contiguous part of the street. Open its ground floor
+   // along the surveyed wall instead of carving into it with a shader.
+   low=floorH;e.shop=false;
+  }
   if(e.clipped)low=floorH;
   if(e.shop&&!far){
    low=min(low,e.g-.5f);
@@ -722,7 +728,7 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
  }
  if(lod>=2&&!e.cls&&!e.clipped&&t.old&&e.w>3.64f&&t.retail>2.6f)
   frontage::passage(m,at(e.center,e.g),e.r,e.w,e.podium,t.paint,t.accent,e.id);
- if(!t.house)frontage::plinth(m,f,e,t,lod);
+ if(!t.house&&!(f.id==macchina::block&&i==0))frontage::plinth(m,f,e,t,lod);
  float low=e.podium,height=f.b-low;
  if(height<1.65f||e.w<1.55f||f.sub>=10||t.style==3)return;
  vec3 r=e.r,n=e.n;

@@ -1,41 +1,78 @@
 // Append to common.glsl before world.frag and lite.frag. See docs/nature.md.
 uniform sampler2D natureAtlas;
+vec3 natureTile(vec2 st,vec2 cell){
+ // Preserve a wrapped, half-texel guard band even at the last usable mip.
+ vec2 q=cell*.25+(.03125+.9375*fract(st))*.25;
+ vec2 dx=dFdx(st)*.234375,dy=dFdy(st)*.234375;
+ float k=min(.84,.0155*inversesqrt(max(1.e-12,max(dot(dx,dx),dot(dy,dy)))));
+ return textureGrad(natureAtlas,q,dx*k,dy*k).rgb;
+}
 vec3 natureSurface(vec2 st, float column){
- // Sixteen pixels of wrapped border on either side prevent texture bleeding.
- vec2 q=vec2(column,3.)*.25+(.03125+.9375*fract(st))*.25;
- return textureGrad(natureAtlas,q,dFdx(st)*.234375,dFdy(st)*.234375).rgb;
+ return natureTile(st,vec2(column,3.));
 }
 void natureLeaves(vec2 st,vec3 normal,float rangeToEye,inout vec3 n,inout vec3 albedo){
-  vec3 leaf=texture(natureAtlas,st).rgb;
-  if(leaf.b<.39-.13*smoothstep(12.,85.,rangeToEye))discard;
-  vec2 rg=leaf.rg/max(.24,leaf.b);
-  // Two-sided diffuse wrap. Card normals describe the whole crown, not a
-  // mirror. Retain the cool blue fill on shaded lower leaves.
-  n=normalize(normal+vec3(0.,.61,0.));
-  albedo*=vec3(rg,.074+.38*rg.g)*(.99-.13*wet);
+  // Thin out narrow edge-on boughs before they become bright slivers.
+  float cutoff=.387-.071*smoothstep(12.,85.,rangeToEye);
+  if(quality<2){
+   vec3 leaf=texture(natureAtlas,st).rgb;
+   if(quality==1){
+    vec2 a=dFdx(st),b=dFdy(st);
+    float aspect=abs(a.x*b.y-a.y*b.x)/max(1.e-12,max(dot(a,a),dot(b,b)));
+    cutoff+=.69*(1.-smoothstep(.043,.203,aspect));
+   }
+   if(leaf.b<cutoff)discard;
+   vec2 rg=leaf.rg/leaf.b;
+   n=normalize(normal+vec3(0.,.26,0.));
+   albedo*=vec3(rg,.045+.46*rg.g)*((quality==0?.91:.97)-.14*wet);
+   return;
+  }
+  vec2 du=dFdx(st),dv=dFdy(st);
+  float span=max(1.e-12,max(dot(du,du),dot(dv,dv)));
+  float area=abs(du.x*dv.y-du.y*dv.x);
+  float aspect=area/span;
+  // Limit minification to the scale of a shoot rather than blending
+  // adjacent cells. Maintain coverage across mildly oblique forks.
+  float k=min(.71+.23*smoothstep(.04,.44,aspect),.0117*inversesqrt(span));
+  vec3 leaf=textureGrad(natureAtlas,st,du*k,dv*k).rgb;
+  float start=st.y<.25?.078:.028;
+  float fade=st.y<.25?.314:.168;
+  if(leaf.b<cutoff+.74*(1.-smoothstep(start,fade,aspect)))discard;
+  vec2 rg=min(leaf.rg/leaf.b,vec2(.91));
+  // Cluster normals also supply wrapped light to the undersides of
+  // leaves. Stems retain a warmer, less saturated reflected colour.
+  float wood=smoothstep(.98,1.14,rg.r/max(.04,rg.g));
+  n=normalize(normal+vec3(0.,.26,0.));
+  vec3 pigment=vec3(rg.r*1.058,rg.g,.049+.46*rg.g);
+  pigment.b+=wood*rg.g*.38;
+  albedo*=pigment*(.97-.14*wet);
 }
 // The blue/green ratio distinguishes warm granite from the cooler forest
 // floor, independent of the random per-vertex brightness.
 float natureExposure(vec3 tint){
  return 1.-smoothstep(.817,.878,tint.b/max(.1,tint.g));
 }
-// One surface fetch per fragment except where the trail meets the verge.
+// Low quality uses one projected layer apiece for soil, moss and trail.
 void natureLite(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
                 inout vec3 n,inout vec3 albedo){
  if(kind==34){
   natureLeaves(st,normal,rangeToEye,n,albedo);
  }else if(kind==35||kind==37){
-  albedo*=natureSurface(st,float(kind-35))*(kind==35?.95-.18*wet:1.19-.29*wet);
+  albedo*=natureSurface(st,float(kind-35))*(kind==35?.89-.18*wet:1.01-.29*wet);
  }else{
   float rock=natureExposure(albedo);
-  albedo.b=albedo.g*.92;
+  albedo=mix(vec3(.823,.843,.774),vec3(.895,.883,.844),rock);
   n=normalize(normal);
+  if(rangeToEye>74.&&rock<.5){
+   albedo*=natureTile(p.xz/68.,vec2(3.,1.));
+   return;
+  }
   vec3 moss=natureSurface(p.xz*.28,2.);
-  vec3 base=mix(moss*vec3(.49,.65,.36),moss*1.07,rock);
+  vec3 floorColor=moss*mix(vec3(.536,.412,.303),vec3(.36,.524,.338),smoothstep(.28,.55,moss.g));
+  vec3 base=mix(floorColor,mix(moss,vec3(moss.g),.73),rock);
   if(kind==36){
    vec3 path=natureSurface(p.xz*.37,1.);
    float edge=smoothstep(.43,.88,abs(st.x)+.39*(moss.g-.37));
-   base=mix(mix(path*vec3(1.,.96,.89),moss,.4*rock),base,edge);
+   base=mix(mix(path*vec3(.875,.829,.746),base,.84*rock),base,edge);
   }
   albedo*=base*(1.-.24*wet);
  }
@@ -44,20 +81,37 @@ void natureMaterial(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
                     inout vec3 n,inout vec3 albedo,inout float rough){
  if(kind==34){
   natureLeaves(st,normal,rangeToEye,n,albedo);
-  rough=.74;
+  rough=.97;
   return;
  }
  vec3 tex;
  rough=.91;
  if(kind==35||kind==37){
   tex=natureSurface(st,float(kind-35));
-  albedo*=tex*(kind==35?.95-.18*wet:1.19-.29*wet);
+  if(kind==37){
+   // Weathered granite. Retain the darker lichen veins in the diffuse.
+   vec3 weights=n*n;
+   vec3 ground=natureSurface(p.xz*.39,2.);
+   vec3 side=natureSurface(vec2(p.x+p.z*.67,p.y)*.45,2.);
+   tex=mix(tex,mix(side,ground,weights.y),.65);
+   tex=mix(tex,vec3(dot(tex,vec3(.33,.51,.16))),.68)*vec3(1.02,1.01,.98);
+   albedo*=tex*(1.015-.27*wet);
+  }else{
+   // Mottled lichen and darker pockets within the bark fissures.
+   float shade=dot(tex,vec3(.29,.57,.14));
+   float blotch=noise(p.xz*1.88+p.y*vec2(.73,1.39));
+   tex*=vec3(.94,.986,.96)*(.79+.42*shade);
+   tex=mix(tex,tex.g*vec3(.83,.99,.73),smoothstep(.57,.98,blotch)*.73);
+   albedo*=tex*(.911-.18*wet);
+  }
  }else{
   // Trails and surrounding woodland share continuous world UVs. st.x on
   // path vertices is signed distance to the centreline in half-widths.
   vec2 q=p.xz;
   float exposed=natureExposure(albedo);
-  albedo.b=albedo.g*.92;
+  // A clipped path and the DTM must decode to identical pigments at
+  // their shared edge. Weathering is evaluated in world coordinates.
+  albedo=mix(vec3(.823,.843,.774),vec3(.895,.883,.844),exposed);
   n=normalize(normal);
   // Cross-fade to a canopy-scale pattern where individual understorey
   // plants are culled. Use the same treatment on the coarse ridge grid.
@@ -65,53 +119,72 @@ void natureMaterial(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
   float farEnd=quality>0?104.:64.;
   vec3 ridge=vec3(0.);
   if(rangeToEye>farStart){
-   float clusters=.65*noise(q*.13)+.35*noise(q*.38);
-   ridge=mix(vec3(.136,.225,.124),vec3(.39,.36,.29),exposed)*(.58+.84*clusters);
+   float clusters=noise(q*.052);
+   vec3 crown=natureTile(q/68.,vec2(3.,1.));
+   if(quality==2){
+    vec3 smaller=natureTile(mat2(.8,-.6,.6,.8)*q/37.,vec2(3.,1.));
+    crown=mix(crown,smaller,.37);
+   }
+   vec3 foliage=crown*(.78+.46*clusters);
+   ridge=mix(foliage,vec3(.39,.36,.29)*(.64+.7*clusters),exposed);
   }
   if(rangeToEye>=farEnd){
    albedo*=ridge;
    return;
   }
+  // Mineral aggregate, red-brown leaf mould and lichen occupy different
+  // scales. A warped transition lets pockets of soil run up through moss.
+  vec3 face=cross(dFdx(p),dFdy(p));
+  if(abs(face.y)>.0000001)n=normalize(mix(n,normalize(face)*sign(face.y),.46));
+  float slope=1.-n.y;
   float canopy=noise(q*.34);
   float patches=noise(q*1.45);
-  if(quality>0){
-   canopy+=.28*noise(q*1.94)+.16*noise(q*7.7);
-   patches+=.41*noise(q*6.7);
-  }else{
-   canopy+=.22;
-   patches+=.205;
+  float flecks=noise(q*7.7);
+  float relief=.61*canopy+.39*patches;
+  float shade=.69+.47*smoothstep(.22,.74,relief+flecks*.12);
+  vec2 oblique=mat2(.8,-.6,.6,.8)*q;
+  vec3 dirt=natureSurface(oblique*.42,3.);
+  vec3 moss=natureSurface(q*.263,2.);
+  // Reproject on banks where a horizontal projection stretches out.
+  float bank=smoothstep(.14,.46,slope);
+  if(quality==2&&bank>.001){
+   vec3 rockX=natureSurface(vec2(p.z,-p.y)*.276,2.);
+   vec3 rockZ=natureSurface(vec2(p.x,-p.y)*.276,2.);
+   moss=mix(moss,mix(rockZ,rockX,smoothstep(.23,.66,abs(n.x))),bank);
   }
-  float shade=.81+.32*smoothstep(.53,.86,canopy);
-  vec3 dirt=natureSurface(q*.49,3.);
-  vec3 moss=natureSurface(q*.28,2.);
-  vec3 floorColor=mix(dirt*vec3(1.,1.14,.91),moss*vec3(.39,.55,.31),
-                       smoothstep(.34,1.08,patches));
-  float cliff=smoothstep(.26,.64,1.-normal.y);
-  vec3 stone=mix(moss,vec3(dot(moss,vec3(.32,.54,.14))),.54)*vec3(1.08,1.02,.94);
+  float layer=.53*patches+.26*canopy+.21*flecks+.49*(moss.g-dirt.r-.154);
+  float green=smoothstep(.375,.77,layer+.24*slope);
+  vec3 soil=dirt*vec3(1.05,1.055,.964);
+  vec3 carpet=moss*vec3(.379,.534,.338);
+  vec3 floorColor=mix(soil,carpet,green);
+  float cliff=smoothstep(.28,.65,slope+.23*(layer-.5));
+  vec3 stone=mix(moss,vec3(dot(moss,vec3(.32,.54,.14))),.81)*vec3(1.04,1.04,1.01);
+  stone*=.86+.25*patches;
   floorColor=mix(floorColor,stone,max(cliff,exposed));
   if(kind==36){
    vec3 path=natureSurface(q*.37,1.);
-   float wear=smoothstep(.18,.93,patches);
-   float edge=smoothstep(.38,.91,abs(st.x)+.43*(patches-.7));
-   vec3 tread=mix(path*vec3(.98,.91,.85),dirt*1.55,wear*.47);
-   tex=mix(mix(tread,stone,.42*exposed),floorColor,edge);
-   vec3 face=cross(dFdx(p),dFdy(p));
-   if(abs(face.y)>.0000001)n=normalize(mix(n,normalize(face)*sign(face.y),.69));
+   float extent=abs(st.x);
+   float erosion=.29*(patches-.5)+.18*(flecks-.5)+.27*(dirt.g-.22);
+   float edge=smoothstep(.42,.88,extent+erosion);
+   float litter=smoothstep(.13,.84,extent+erosion)*.55+.18*relief;
+   vec3 tread=mix(path*vec3(.898,.844,.789),dirt*1.29,litter);
+   tex=mix(mix(tread,stone,.951*exposed),floorColor,edge);
   }else{
    tex=floorColor;
   }
   albedo*=mix(tex*shade*(1.-.24*wet),ridge,smoothstep(farStart,farEnd,rangeToEye));
  }
+ if(quality<2)return;
  // Screen-space derivative of the sampled diffuse, projected back onto the
  // actual tangent plane. Works on arbitrary rock faces and tree forks.
  vec3 dx=dFdx(p),dy=dFdy(p);
  float h=dot(tex,vec3(.30,.57,.13));
  vec2 dh=vec2(dFdx(h),dFdy(h));
- if(quality>0 && rangeToEye<25.){
+ if(rangeToEye<25.){
   vec3 r=cross(dy,n),s=cross(n,dx);
   float det=dot(dx,r);
   vec3 slope=sign(det)*(dh.x*r+dh.y*s);
-  n=normalize(n-clamp(slope*(kind==35?.019:.031)/max(abs(det),.000001),
+  n=normalize(n-clamp(slope*(kind==35?.026:kind==37?.036:.024)/max(abs(det),.000001),
                       vec3(-.39),vec3(.39))*(1.-smoothstep(10.,25.,rangeToEye)));
  }
 }

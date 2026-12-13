@@ -7,11 +7,12 @@ from PIL import Image
 import subprocess as sp
 import sys,os,re
 codes=re.findall(r'\{"([a-z\-]+)","',Path('src/places.hpp').read_text())
-assert len(codes)==12, codes
+assert len(codes)==16, codes
 program=sys.argv[1] if len(sys.argv)>1 else 'build/harbour'
 def capture(code):
     path='shots/place-'+code+'.png'
     args=[program,'--mute','--place',code,'--quality','2','--size','1440','900','--seed','852','--no-hud','--capture',path]
+    if code=='macchina':args.extend(['--enter','--yaw','-1.482','--pitch','-.259'])
     if not os.environ.get('DISPLAY'):args=['xvfb-run','-a']+args
     result=sp.run(args,capture_output=True,text=True)
     print(code, result.returncode,result.stderr.strip().splitlines()[-4:],flush=True)
@@ -19,7 +20,7 @@ def capture(code):
     return path
 def make():
     Path('shots').mkdir(exist_ok=True)
-    atlas=Image.new('RGB',(512*4,264*3))
+    atlas=Image.new('RGB',(512*4,264*4))
     with ThreadPoolExecutor(2) as pool:
         for i,path in enumerate(pool.map(capture,codes)):
             im=Image.open(path)

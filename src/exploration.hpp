@@ -2,6 +2,8 @@
 #include "interface.hpp"
 #include "sound.hpp"
 #include "approach.hpp"
+#include "door_step.hpp"
+#include "macchina_guest.hpp"
 
 // Simulation and interactions are independent of input and rendering. Test
 // runs can drive the same state transitions as a player with a keyboard.
@@ -10,6 +12,8 @@ struct Explore{
  Interiors rooms;
  Railway&rail=city.rail;
  Walker player,anchor;
+ DoorStep crossing;
+ macchina::Guest guest;
  Interface ui;
  Path guide;
  Sound sound;
@@ -25,7 +29,7 @@ struct Explore{
  }
  void reset(){
   r.temporal.reset();
-  rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
+  guest={};crossing={};rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
   chosen={};arrival=-1;player.flying=false;reload=true;
  }
  void home(){
@@ -46,6 +50,7 @@ struct Explore{
    }
   }
   vec3 p=db.floorPoint({t.x,0,t.z});
+  if(t.code=="macchina")p=macchina::place({macchina::door,0,-2.62f}),p=city.surfacePoint(p);
   player.place(p,t.yaw);player.pitch=t.pitch;
   if(t.altitude>0){
    player.p.y=t.altitude;player.flying=true;
@@ -142,7 +147,11 @@ struct Explore{
   coach({},0.f);boardGuide();
  }
  void sit(){
-  if(!riding())return;
+  if(!riding()){
+   if(!rooms.active()&&guest.sit(player))ui.notify(guest.seated?"Macchina    /    Seated":"Back on foot");
+   return;
+  }
+  if(crossing.active())return;
   rail.seated=!rail.seated;
   if(rail.seated){
    float side=rail.lateral<0?-1.f:1.f;
@@ -239,35 +248,85 @@ struct Explore{
  void leaveBuilding(){
   rooms.leave(city,player);guide={};reload=true;
  }
+ // The E action also works from the back of a platform or a seat.
+ // At a door, match the real vehicle and cross its open sill at walking speed.
+ bool embark(Train tr,DoorStep::Door door){
+  if(door.car<0)return false;
+  auto source=player;
+  ride(tr);
+  rail.currentCar=door.car;rail.alongCar=door.z+.325f;rail.lateral=door.side*.51f;
+  auto&line=rail.services[tr.line];
+  coaches::Pose pose(line,rail.carS(line,tr,door.car));
+  rail.viewYaw=yawOf(pose.dir);
+  player.yaw=source.yaw;player.pitch=source.pitch;player.phase=source.phase;
+  crossing.startWalk(player,source.p,door.at(2.21f),door.at(1.02f),door.at(.51f));
+  return true;
+ }
+ bool alight(Train tr,DoorStep::Door door,bool assisted){
+  auto&svc=rail.services[tr.line];auto&stop=svc.stops[tr.stop];
+  city.ensureStation(stop.station);
+  auto source=player;
+  bool step=door.car>=0&&!rail.seated&&DoorStep::landing(*city.station(stop.station),door.lobby());
+  if(!step&&!assisted)return false;
+  vec3 p=step?door.lobby():stop.pad;
+  auto face=unit(horiz(p-svc.pos(tr.s)));
+  int target=ui.journey.active()?ui.journey.destination:-1;
+  reset();player.place(p,step?source.yaw:yawOf(face+svc.dir(tr.s)*.75f),stop.station);
+  if(target==stop.station){
+   directions();
+   ui.notify("Arrived at "+db.stations[target].en+"   /   "+db.stations[target].zh);
+  }else if(target>=0)routeTo(target);
+  if(step){
+   player.pitch=source.pitch;player.phase=source.phase;
+   crossing.startWalk(player,source.p,door.at(.79f),door.at(2.19f),p);
+  }
+  return true;
+ }
+ bool walkThrough(Controls in){
+  bool aboard=riding();
+  if(aboard?rail.seated:player.mode<0||player.flying)return false;
+  if(player.jump>.08f||player.slide>0||abs(in.fwd)+abs(in.strafe)<.12f)return false;
+  // Avoid a route search on every simulation step of a long concourse.
+  if(!aboard){
+   bool close=false;
+   for(auto ref:rail.departures[player.mode]){
+    const auto&stop=rail.services[ref.line].stops[ref.index];
+    if(abs(player.p.y-stop.pad.y)<.51f&&stop.platformDistance(player.p)<2.13f){close=true;break;}
+   }
+   if(!close)return false;
+  }
+  auto tr=aboard?rail.onboard:ready(onPlatform());
+  auto door=DoorStep::nearest(rail,tr,player.p,aboard,false);
+  if(door.car<0)return false;
+  vec3 direction=forward(player.yaw)*in.fwd+forward(player.yaw+PI*.5f)*in.strafe;
+  if(dot(unit(direction),door.normal)*(aboard?1.f:-1.f)<.72f)return false;
+  return aboard?alight(tr,door,false):embark(tr,door);
+ }
  void interact(){
+  if(crossing.active())return;
   if(rooms.active()){
    if(rooms.interact(city,player)){guide={};reload=true;sound.tone=1;}
    else ui.notify("G    Guide to exit      /      R    Leave building");
    return;
   }
+  if(!riding()&&player.mode==-1&&macchina::forecourt(player.p)){
+   ui.notify("Macchina    /    Shop 4, Centre Point    ·    Walk through the open door");return;
+  }
   if(player.mode<0&&!riding()&&rooms.interact(city,player)){guide={};return;}
   if(riding()){
    auto tr=rail.onboard;
    if(tr.stop<0||tr.open<.65f){ui.notify("Wait for the doors to open");return;}
-   auto&svc=rail.services[tr.line];auto&stop=svc.stops[tr.stop];
-   city.ensureStation(stop.station);
-   auto p=stop.pad;
-   auto face=unit(horiz(p-svc.pos(tr.s)));
-   int target=ui.journey.active()?ui.journey.destination:-1;
-   reset();player.place(p,yawOf(face+svc.dir(tr.s)*.75f),stop.station);
-   if(target==stop.station){
-    directions();
-    ui.notify("Arrived at "+db.stations[target].en+"   /   "+db.stations[target].zh);
-   }else if(target>=0)routeTo(target);
+   alight(tr,DoorStep::nearest(rail,tr,player.p,true),true);
    return;
   }
   vec3 dest;
   if(lift(dest)){player.place(dest,player.yaw,player.mode);sound.tone=1;return;}
   auto ref=onPlatform();auto tr=ready(ref);
   if(tr.line<0){wait();return;}
-  ride(tr);
+  if(!embark(tr,DoorStep::nearest(rail,tr,player.p,false)))ride(tr);
  }
  void drone(){
+  guest.rise(player);
   if(rooms.active()){ui.notify("Leave the building to fly");return;}
   if(riding()){ui.notify("Leave the train to fly");return;}
   if(!player.flying){
@@ -376,7 +435,11 @@ struct Explore{
   float phase=player.phase;
   float wasAirborne=player.jump;
   r.time+=dt*speed;rail.tick(dt*speed);
-  if(riding()){
+  if(guest.seated)guest.tick(player,in,dt);
+  else if(crossing.active()||walkThrough(in)){
+   crossing.advance(player,dt);
+   if(!crossing.active()&&riding())coach({},0);
+  }else if(riding()){
    coach(in,dt);boardGuide();
   }else if(rooms.active())rooms.tick(city,player,in,dt);
   else player.tick(city,in,dt);
@@ -403,9 +466,15 @@ struct Explore{
    }
    vec3 target;if(lift(target))prompt="E    Take lift "+string(target.y>player.p.y?"up":"down");
   }
+  if(crossing.active())prompt.clear();
   if(entering()&&ui.panel==PLAY){
    sub=db.stations[arrival].en+"   /   Entrance";
    if(prompt.empty()&&guide.points.empty())prompt="G    Guide to a departure platform";
+  }else if(!riding()&&player.mode==-1&&!player.flying&&!rooms.active()&&macchina::forecourt(player.p)){
+   sub="Macchina    /    Centre Point    ·    Wan Chai";
+   if(!macchina::inside(player.p))prompt="Shop 4    ·    Walk in";
+   else if(guest.seated)prompt="X    Stand";
+   else if(guest.possible(player))prompt="X    Sit";
   }else if(!riding()&&player.mode<0&&ui.panel==PLAY)prompt=rooms.prompt(city,player);
   if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying);
   else ui.hud(city,player,r,guide,prompt,sub,rooms);

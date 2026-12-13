@@ -25,7 +25,7 @@ def encoder():
 
 
 def controls(options):
-    count = round(30 * options.seconds)
+    count = round(options.fps * options.seconds)
     if count < 1:
         raise SystemExit("The clip must include at least one frame.")
     if options.track:
@@ -48,12 +48,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary',type=Path,default=ROOT/'build/harbour')
     parser.add_argument('--size',type=int,nargs=2,default=(1280,720),metavar=('W','H'))
+    parser.add_argument('--fps',type=int,choices=(24,30,60),default=30)
+    parser.add_argument('--trace',action='store_true',help='log position and mode changes')
     parser.add_argument('--seconds',type=float,default=5)
     parser.add_argument('--pan',type=float,default=0,help='relative yaw in degrees')
     parser.add_argument('--tilt',type=float,default=0,help='relative pitch in degrees')
     parser.add_argument('--move',choices=('still','walk','sprint','fast'),default='still')
     parser.add_argument('--track',type=Path,help='use a custom control track')
     parser.add_argument('--hud',action='store_true')
+    parser.add_argument('--intermediate',action='store_true',help='retain 4:4:4 video and 24-bit lossless audio for editing')
     parser.add_argument('output',type=Path)
     parser.add_argument('game',nargs=argparse.REMAINDER)
     args=parser.parse_args()
@@ -74,12 +77,17 @@ def main():
         actions.write_text(track)
         pcm,video=tmp/'sound.f32',tmp/'image.mp4'
         game=[str(args.binary.resolve()),'--size',str(w),str(h),'--film',str(actions),str(pcm)]
+        game+=['--film-fps',str(args.fps)]
+        if args.trace:game.append('--film-trace')
         if not args.hud:game.append('--no-hud')
+        pixel='yuv444p' if args.intermediate else 'yuv420p'
+        compression=['-preset','ultrafast','-qp','0'] if args.intermediate else ['-preset','veryfast','-crf','16']
+        codec=['-c:a','alac','-sample_fmt','s32p'] if args.intermediate else ['-c:a','aac','-b:a','192k']
         video_args=[ffmpeg,'-nostdin','-loglevel','error','-f','rawvideo','-pix_fmt','rgba',
-                    '-video_size',f'{w}x{h}','-framerate','30','-i','pipe:0',
-                    '-vf','vflip,scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p',
+                    '-video_size',f'{w}x{h}','-framerate',str(args.fps),'-i','pipe:0',
+                    '-filter_threads','2','-vf','vflip,scale=in_range=full:out_range=tv:out_color_matrix=bt709,format='+pixel,
                     '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',
-                    '-c:v','libx264','-preset','veryfast','-crf','16','-threads','3',str(video)]
+                    '-c:v','libx264',*compression,'-threads','3',str(video)]
         with subprocess.Popen([*game,*args.game],cwd=ROOT,stdout=subprocess.PIPE) as run:
             try:
                 encode=subprocess.Popen(video_args,stdin=run.stdout)
@@ -88,14 +96,14 @@ def main():
                 if run.wait():raise SystemExit('Harbour exited before the last frame')
             finally:
                 if run.poll() is None:run.terminate()
-        if pcm.stat().st_size != count*1600*2*4:
+        if pcm.stat().st_size != count*(48000//args.fps)*2*4:
             raise SystemExit('Unexpected length of stereo track')
         movie=tmp/'film.mp4'
         subprocess.run([ffmpeg,'-nostdin','-loglevel','error','-i',str(video),'-f','f32le',
-            '-ar','48000','-ac','2','-i',str(pcm),'-c:v','copy','-c:a','aac','-b:a','192k',
+            '-ar','48000','-ac','2','-i',str(pcm),'-c:v','copy',*codec,
             '-movflags','+faststart',str(movie)],check=True)
         movie.replace(output)
-    print(f'{output}    {w}x{h}    {count} frames, {count/30:.2f} s, 48 kHz stereo')
+    print(f'{output}    {w}x{h}    {count} frames, {count/args.fps:.2f} s, 48 kHz stereo')
 
 
 if __name__=='__main__':

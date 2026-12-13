@@ -218,6 +218,7 @@ struct Walker{
  bool insideBuilding(const City&city,vec3 q,float margin=.18f)const{
   // An entrance under a podium roof is an accessible void in the solid
   // building footprint. Only bypass the footprint at the link's true level.
+  if(macchina::inside(q))return false;
   for(auto&m:city.stations)for(auto&t:m->doorways)
    if(t.linkContains(q,margin))return false;
   for(auto&[k,t]:city.tiles){
@@ -236,6 +237,14 @@ struct Walker{
  }
  bool supports(City&city,vec3 q,float&y,int&next){
   float ground=city.surfaceHeight(q);float current=p.y;
+  if(mode==-1&&macchina::near(q)){
+   vec3 local=macchina::local(q);
+   if(macchina::approach(local)){
+    next=-1;y=macchina::height(local,ground);
+    return !macchina::blocked(local);
+   }
+   if(macchina::exteriorDoor(q)){next=-1;y=macchina::height(local,ground);return true;}
+  }
   next=mode;y=ground;
   // At a portal, respect the actual walking surface of the apron even
   // where the sampled terrain lies above or below the station floor.

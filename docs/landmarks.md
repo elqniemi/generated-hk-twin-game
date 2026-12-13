@@ -74,19 +74,4 @@ r.skyPending=false;
 r.environment(false,lights);
 ```
 
-Material 45 receives horizontal bay counts in U and storeys in V. Material 44 can use a negative vertex `E` to identify a floodlit non-office surface. Apply this mask just after computing the occupied-window factor in the photographic material.
-
-```glsl
-lit *= step(0.,E) * (1.-abs(n.y));
-```
-
-After the existing window colour and emission calculation, apply the warm wash to the marked parts.
-
-```glsl
-if (E < 0.) {
-    emit = .08 - E * (1.-day);
-    albedo *= mix(vec3(1.,.84,.64),vec3(1.),day);
-}
-```
-
-Without this optional shader change, the standard occupied-window effect can appear on the Clock Tower, piers and museum shells.
+Material 45 receives horizontal bay counts in U and storeys in V. Material 44 uses negative vertex `E` to identify a floodlit non-office surface. The High and Fast shaders suppress occupied windows there and give the Clock Tower, piers and museum shells a warm wash at night.

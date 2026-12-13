@@ -24,6 +24,11 @@ void main(){
  vec3 v=diff/max(.001,dist);
  vec3 n=normalize(N);
  if(dot(v,n)<0.)n=-n;
+ if(M==73){
+  float reflectance=.034+.22*pow(max(0.,1.-abs(dot(v,n))),4.);
+  vec3 sheen=mix(C,vec3(.85,.89,.95),reflectance);
+  frag=vec4(sheen,clamp(E+reflectance,.039,.92));return;
+ }
  if(inside==0&&dist<53.){
   if(hasStationMask!=0&&dist<31.&&inStation(P))discard;
   for(int i=0;i<24;i++){
@@ -67,6 +72,7 @@ void main(){
  float emit=E,shine=0.;
  if(M==44){
   a=texture(landmark,uv).rgb;emit=.14;
+  if(E<0.){emit=.08-E*(1.-day);a*=mix(vec3(1.,.84,.64),vec3(1.),day);}
  }else if(M==45||M==23){
   if(M==45&&length(diff.xz)<inner)discard;
   float t=hash(floor(uv)+seed+floor(C.xy*10.));

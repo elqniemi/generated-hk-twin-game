@@ -83,6 +83,11 @@ void main(){
  float dist=length(delta);
  vec3 v=delta/max(.001,dist);
  vec3 n=normalize(N);if(dot(v,n)<0.)n=-n;
+ if(M==73){
+  float reflectance=.034+.22*pow(max(0.,1.-abs(dot(v,n))),4.);
+  vec3 sheen=mix(C,vec3(.85,.89,.95),reflectance);
+  frag=vec4(sheen,clamp(E+reflectance,.039,.92));return;
+ }
  if(inside==0&&dist<53.){
   if(hasStationMask!=0&&dist<31.&&inStation(P))discard;
   for(int i=0;i<24;i++){
@@ -194,8 +199,13 @@ void main(){
   float column=dot(P.xz,normalize(n.zx*vec2(1.,-1.)+vec2(.0001)));
   vec2 pane=vec2(column/2.5,P.y/3.76);
   float lit=smoothstep(.91,.967,hash(floor(pane)+seed))*(1.-day);
+  lit*=step(0.,E)*(1.-abs(n.y));
   emit=.11+.85*lit;
   albedo+=vec3(.95,.74,.5)*lit*.66*(1.-seam(pane,.091))*(1.-abs(n.y));
+  if(E<0.){
+   emit=.08-E*(1.-day);
+   albedo*=mix(vec3(1.,.84,.64),vec3(1.),day);
+  }
   rough=.33;
  }else if(M==45){
   if(length(delta.xz)<inner)discard;
@@ -362,6 +372,19 @@ void main(){
   if(M==10||M==31){
    vec3 image=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);
    float m=noise(P.xz*.19);
+   if(M==31){
+    // Separate grass in a courtyard from hardscape using two-sided
+    // chroma in the source space. Do not tint mapped roads or paving.
+    vec3 aerial=(image-vec3(.056,.069,.045))/vec3(1.16,1.19,1.204);
+    float green=min(aerial.g-aerial.r-.003,aerial.g-aerial.b-.011);
+    float garden=smoothstep(.002,.047,green+.014*(m-.5))*
+                 (1.-smoothstep(.59,.73,aerial.g));
+    vec3 lawn=texture(surfaces,vec3(P.xz*.339,10.)).rgb;
+    float mottling=.81+.55*noise(P.xz*.11+11.41);
+    albedo=mix(albedo*.931,lawn*vec3(.426,.65,.418)*mottling,garden);
+    rough=mix(rough,.957,garden);
+    shine*=1.-garden;
+   }
    image=max(vec3(.026),image*vec3(.95,.858,.908)-vec3(.035,.087,.11));
    if(M==10){
     rough=.945;

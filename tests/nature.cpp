@@ -19,8 +19,11 @@ struct Stats{
   for(auto index:m.idx)require(index<m.v.size(),"Mesh index out of bounds");
   for(const auto&v:m.v){
    require(std::isfinite(v.pos.x+v.pos.y+v.pos.z+v.uv.x+v.uv.y+v.emit),"Nonfinite vertex");
-   if(v.color>>24==nature::foliage)
-    require(v.uv.x>=0&&v.uv.x<=1&&v.uv.y>=0&&v.uv.y<.75f,"Bad cutout UV");
+   if(v.color>>24==nature::foliage){
+    require(v.uv.x>=0&&v.uv.x<1&&v.uv.y>=0&&v.uv.y<.75f,"Bad cutout UV");
+    int cell=int(v.uv.x*4)+4*int(v.uv.y*4);
+    require(cell!=7,"Foliage overlaps the ground canopy tile");
+   }
   }
   for(const auto&b:m.boxes){
    require(std::isfinite(len2(b.center)+len2(b.r)+len2(b.u)+len2(b.n)),"Nonfinite instance");
@@ -39,6 +42,98 @@ Stats generate(Key k,int lod){
  stats.validate(m);
  for(const auto&item:props.parts)stats.validate(item.second.m);
  return stats;
+}
+void checkAtlas(){
+ int w=0,h=0,n=0;
+ std::unique_ptr<stbi_uc,decltype(&stbi_image_free)> atlas(
+  stbi_load("data/nature.jpg",&w,&h,&n,3),stbi_image_free);
+ auto pixels=atlas.get();
+ require(pixels&&n==3&&w==2048&&h==2048,"Missing RGB nature atlas");
+ for(int cell=0;cell<12;cell++){
+  int count=0;bool rooted=false;
+  for(int z=0;z<512;z++)for(int x=0;x<512;x++){
+   size_t offset=((cell/4*512+z)*w+cell%4*512+x)*3;
+   if(pixels[offset+2]>=90){
+    count++;
+    if(z>493&&abs(x-256)<9)rooted=true;
+   }
+  }
+  if(cell==7)require(count<512*512/50,"Canopy tile contains cutout blue");
+  else require(count>512*512/10&&rooted,"Empty or off-axis foliage cell");
+ }
+}
+
+void checkTrees(){
+ vec3 p=db.floorPoint({4284.4f,0,4163.3f});
+ for(u32 id=1;id<=64;id++){
+  nature::Tree t(p,id,6.f+float(id%11));
+  // Include narrow park trees, broad specimens and high street forks.
+  if(id%3==0)t.width=3.5f;
+  if(id%5==0)t.width=t.h*1.41f;
+  if(id%7==0)t.fork=p+Y*t.h*.64f;
+  for(int lod=0;lod<4;lod++){
+   Mesh m;t.crown(m,lod);
+   if(lod>=2){
+    // Exercise both the open hillside and the ordinary branching path.
+    t.opening=id%2?X:vec3(0);
+    t.detail(m,lod==3);
+   }
+   Stats stats;stats.validate(m);
+   require(stats.triangles<=(lod<2?8u:lod==2?88u:256u),"Unexpected tree geometry cost");
+   vec3 lo(1e6f),hi(-1e6f);
+   for(auto&v:m.v){
+    if(v.color>>24!=nature::foliage)continue;
+    int cell=int(v.uv.x*4)+4*int(v.uv.y*4);
+    require(cell<7,"Tree UV in a non-branch cell");
+    vec3 n=vec3(unpackSnorm4x8(v.normal));
+    require(dot(n,n)>.005f,"Invalid crown normal");
+    lo=min(lo,v.pos-p);hi=max(hi,v.pos-p);
+   }
+   require(hi.y>t.h*.78f&&hi.y<t.h*1.36f,"Crown outside the tree envelope");
+   if(lod){
+    require(hi.x-lo.x>.33f*t.width&&hi.z-lo.z>.33f*t.width,"Narrow tree crown");
+    vec3 a=m.v[0].pos,normal=unit(cross(m.v[1].pos-a,m.v[2].pos-a));
+    float depth=0;
+    for(const auto&v:m.v)if(v.color>>24==nature::foliage)
+     depth=max(depth,abs(dot(normal,v.pos-a)));
+    require(depth>.12f*t.width,"Coplanar woodland crown");
+   }
+  }
+ }
+}
+void checkGround(){
+ // Test both halves of a DTM cell and shared grid vertices, including
+ // negative coordinates on the Lugard Road side of the harbour.
+ for(vec3 p:{vec3(4284.4f,0,4163.3f),vec3(-1833.3f,0,4522.2f)}){
+  Mesh ground;Surface::terrain(ground,key(p),false,2);
+  for(auto&v:ground.v)require(nature::groundNormal(v.pos)==v.normal,"DTM normal seam");
+  for(size_t i=0;i<ground.idx.size();i+=3){
+   vec3 center(0),expected(0);
+   for(size_t j=0;j<3;j++){
+    const auto&v=ground.v[ground.idx[i+j]];
+    center+=v.pos;expected+=vec3(unpackSnorm4x8(v.normal));
+   }
+   vec3 n=vec3(unpackSnorm4x8(nature::groundNormal(center/3.f)));
+   require(length(n-expected/3.f)<.018f,"Path normal misses the terrain plane");
+  }
+ }
+}
+void checkFork(){
+ // The two dirt tracks meet at Lo Fung Au. Their eroded edges need
+ // to sit below the middle of the tread and above the DTM surface.
+ bool shoulder=false,centre=false;
+ for(auto&f:db.streets.load({21,25}))if(f.k==2&&f.id==895736951u){
+  Mesh path;Groups fixtures;
+  require(natureRoad(path,fixtures,f,1),"Missing Lo Fung Au trail");
+  for(auto&v:path.v){
+   require(v.color>>24==nature::trail,"Unexpected fork material");
+   float lift=v.pos.y-db.ground(v.pos);
+   require(lift>.014f&&lift<.05f,"Detached trail");
+   if(abs(v.uv.x)>.95f&&lift<.025f)shoulder=true;
+   if(abs(v.uv.x)<.01f&&lift>.04f)centre=true;
+  }
+ }
+ require(shoulder&&centre,"Missing graded trail junction");
 }
 void verifyPack(){
  auto&data=nature::habitat();
@@ -72,6 +167,14 @@ void load(City&city,vec3 p){
   t->buildings=db.blocks.load(a);
   t->buildings.erase(std::remove_if(t->buildings.begin(),t->buildings.end(),natureOpenBay),t->buildings.end());
   t->bridges.edges=db.structures.load(a);
+  t->roads=db.streets.load(a);
+  // Match Tile::init's mutable road dispatch before the walking test.
+  for(auto&f:t->roads)if(f.k==2&&(f.flags&2048)){
+   Mesh ground;Groups fixtures;
+   bool handled=natureRoad(ground,fixtures,f,1);
+   if(f.id==776756376u)require(handled&&!(f.flags&2048)&&(f.flags&32),"Stale viaduct profile");
+   else require(f.flags&2048,"Changed unrelated road profile");
+  }
   city.tiles.emplace(a,std::move(t));
  }
 }
@@ -142,7 +245,11 @@ void peakRoute(City&city){
      throw std::runtime_error("Obstructed Peak circuit");
     }
    }
-   total+=dist(a,b);if(it->id==776756376)viaduct+=dist(a,b);
+   total+=dist(a,b);
+   if(it->id==776756376){
+    require(abs(walker.p.y-db.ground(walker.p))<.15f,"Floating over Lugard Road");
+    viaduct+=dist(a,b);
+   }
   }
   pieces.erase(it);
  }
@@ -151,7 +258,7 @@ void peakRoute(City&city){
 }
 }
 int main(){
- db.init();verifyPack();
+ db.init();verifyPack();checkAtlas();checkTrees();checkGround();checkFork();
  City city;
  std::cout<<std::fixed<<std::setprecision(3);
  spawn(city,3335.9f,4064.7f);spawn(city,3329,4064.9f);

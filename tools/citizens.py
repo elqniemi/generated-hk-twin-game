@@ -184,11 +184,26 @@ class Rig:
             chest = rz(.014*np.sin(2*a)) @ ry(.041*np.sin(a)) @ rx(
                 (.153 if phone else .055) + .008*np.sin(3*a))
             glance = .29*smooth((t-.35)/.09)*(1-smooth((t-.57)/.105)) - .109*np.sin(a)
+        bar = clip == 'barista'
+        if bar:
+            # One pour, ease up, settle, check the cup. Two held props share
+            # the same rig space as the hands and therefore never interpolate
+            # independently of the character's motion.
+            lift = .5-.5*np.cos(a)
+            pour = smooth((lift-.28)/.56)
+            chest = ry(-.142+.176*np.sin(a)) @ rx(.103+.051*lift)
+            cup = np.array([.055+.018*np.sin(2*a), 1.17+.083*lift, .421+.041*lift])
+            pitch = rz(-.93*pour-.075) @ ry(-.083)
+            jug = cup+np.array([-.235+.102*pour, .032+.153*lift, -.031+.036*lift])
+            m[DEVICE] = transform(np.eye(3), np.zeros(3), cup)
+            m[HANDLE] = transform(pitch, np.zeros(3), jug)
         m[PELVIS] = transform(hip, b[5], pelvis)
         m[SPINE] = transform((hip+chest)*.5, b[5], pelvis)
         m[CHEST] = transform(chest, b[5], pelvis)
         look = ry(.111 if phone else glance) @ rx((.558 if phone else .052)
                                                   + (.015 if walk else .034)*np.sin(2*a))
+        if bar:
+            look = ry(-.104*np.sin(a)-.055) @ rx(.179+.383*lift)
         m[NECK] = transform((chest+look)*.5, b[50], point(m[CHEST], b[50]))
         m[HEAD] = transform(look, b[51], point(m[NECK], b[51]))
         if clip == 'seat-bag':
@@ -228,7 +243,15 @@ class Rig:
             span = np.linalg.norm(b[arm+1]-b[arm]) + np.linalg.norm(b[wrist]-b[arm+1])
             curl, fold = .21, .41
             swing = -s*stride
-            if phone and not side:
+            if bar:
+                if not side:
+                    hand = cup+np.array([.096, .018, -.087])
+                    width, fingers = Y, Z-.22*X
+                else:
+                    hand = jug+pitch @ np.array([-.098, .007, -.081])
+                    width, fingers = pitch @ Y, pitch @ (Z+.19*X)
+                curl, fold = .984, 1.09
+            elif phone and not side:
                 adjust = 0. if walk else .017*np.sin(2*a)
                 hand = shoulder + np.array([-.075, -.122+adjust, .304-adjust*.5])*k
                 device = rx(.65-adjust*2.7) @ ry(.13)
@@ -935,5 +958,18 @@ def export():
     Path('data/citizens.hk').write_bytes(pack)
 
 
+def baristas():
+    data = bytearray(b'BR01')
+    for name in SOURCES:
+        rig = Rig(name)
+        poses = np.stack([rig.pose('barista', i/40) for i in range(40)])
+        assert np.isfinite(poses).all() and np.max(abs(poses)) < 4.
+        data += np.round(poses*8192).astype('<i2').tobytes()
+    Path('data/baristas.hk').write_bytes(data)
+
+
 if __name__ == '__main__':
-    export()
+    import sys
+    if '--baristas' not in sys.argv:
+        export()
+    baristas()

@@ -2,9 +2,13 @@
 
 ## Terrain and planting
 
-The headers use the mesh builder, surveyed terrain samples, camera culling and shadow pass. The runtime pack contains `data/nature.hk`, `data/nature.jpg` and `data/nature.glsl`. The two world shaders share texture unit 9 for the plant atlas. Materials 34–38 cover leaves, rock and regional ground. The solar pass respects the leaf cutouts.
+Rebuild the native game when changing `src/nature.hpp`. Ship `data/nature.jpg` and `data/nature.glsl` together with the existing `data/nature.hk`. The two world shaders already bind the atlas on texture unit 9. Materials 34–38 cover leaves, bark, trail, granite and regional soil. The solar pass reads blue coverage for leaf shadows. No new uniforms or texture units are required.
 
-At each level of detail the city shades terrain vertices and adds regional forest cover, paths, signs, steps, the open bays at Lions Pavilion and the foundation below the surveyed Peak Tower landmark. Mountain paths use the sampled terrain and their own contour viaduct geometry. Urban parks come from the corresponding mapped polygons.
+The 5 m habitat grid follows the terrain mesh. Each 160 m tile includes a one-sample border. The game keys each grove to its map position and world seed, so tile loading order does not affect the trees. The park layer can supply measured height, crown span and trunk radius. Nearby trees use tapered rings along curved stems, forks and roots. Taller trees on downhill openings reach over the trail. The leaves grow in twisted, sometimes folded clusters with a stem anchored at the base. Ferns and broad leaves bend along separate midribs. Ridge silhouettes use fewer branches. A tiled image of overlapping crowns takes over on the ground as the understorey disappears.
+
+The trail overlay follows the same terrain triangles and interpolated normals as the hills. At mapped junctions the middle of the dirt tread rises about 24 mm above its edges so that the two worn surfaces meet. Weathering uses continuous world coordinates. On High, steep banks use a vertical texture projection and a mix of stone, moss, soil and litter. Small plants and loose stones use the existing close-range culling groups. Larger plants and trail fixtures use 32 m groups.
+
+The mapped contour walk at Lugard Road follows the sampled hillside. For OSM way 776756376 the live tile keeps the original bridge tag and coordinates, but clears the separate elevated walking profile once the contour path is built. This prevents a second deck above the lookout. The survey layer supplies the railings at the lookout. With `HARBOUR_NO_SURVEY` set, only the steeper sections receive procedural railings.
 
 ## Travel menu and native captures
 
@@ -27,7 +31,7 @@ Use the outdoor ground layer, `db.floorPoint({x,0,z})`, and angles in radians. T
 
 The Peak circuit and tower are separate from the summit trig station. [Lo Fung Au](https://www.openstreetmap.org/node/5588327819) connects via OSM 895736951, 123533051, 105734898 and 123533052 to the loop around [Red Incense Burner Summit](https://www.openstreetmap.org/node/1377259599). The beacon uses the [Lands Department station 144](https://www.geodetic.gov.hk/SummarySheet/144.pdf) position E 838337.851, N 815933.972 and local terrain elevation. The [Lugard lookout](https://www.openstreetmap.org/node/4140175192) is beside [viaduct 776756376](https://www.openstreetmap.org/way/776756376). The entry is on [Lugard Road 300497950](https://www.openstreetmap.org/way/300497950).
 
-Run from the repository root. Set `GAME=raw/nature` to reproduce the isolated test build on this machine, or use the integrated native binary.
+Run from the repository root with the integrated native binary. High stills use four jittered samples. Set `SAMPLES=1` for a faster framing check.
 
 ```sh
 GAME=${GAME:-./build/harbour}
@@ -36,13 +40,15 @@ capture_hill() {
   file=$1
   weather=$2
   shift 2
-  xvfb-run -a "$GAME" --seed 852 --time 42 --quality 2 --size 1440 900 --mute --no-hud \
+  xvfb-run -a "$GAME" --seed 852 --time 42 --quality 2 --samples "${SAMPLES:-4}" --size 1920 1080 --mute --no-hud \
     --weather "$weather" --capture "shots/nature-$file.png" --ground "$@"
 }
 capture_hill braemar 4 3334.8 4063.8 -1.325 -.145
 capture_hill lo-fung-au 1 3395.35 4151.81 -.05 .05
 capture_hill summit-trail 1 3383.2 4115.8 -.54 .119
 capture_hill cecil 1 4287.3 4156.7 .72 .021
+capture_hill under-canopy 1 4284.4 4163.3 .45 .85
+capture_hill bank 1 4284.4 4163.3 -.38 -.45
 capture_hill beacon 1 3340.88 4069.72 -.92 -.061
 capture_hill summit 1 3335.9 4064.7 -1.12 -.13
 capture_hill entry 1 -1553.7 5282.9 -.81 .114
@@ -55,7 +61,7 @@ capture_hill peak 1 -1526 5323 .54 .49 --fov 84
 
 ## Build, tests and performance
 
-Run the Python steps only when rebuilding the assets. The inputs are the shared Geofabrik Hong Kong extract, roads, parks and buildings pickles, and the same terrain used by geo.py. Regenerate nature.hk after changing the source terrain. Neither tool rewrites any of those inputs.
+Run the Python steps only when rebuilding the assets. The map builder uses the shared Geofabrik Hong Kong extract, roads, parks and buildings pickles, and the same terrain used by `geo.py`. Regenerate `nature.hk` after changing the source terrain. The atlas can be rebuilt separately. It requires only Pillow, NumPy and the four diffuse maps listed below.
 
 ```sh
 PYTHONPATH=tools .venv/bin/python tools/nature.py
@@ -64,21 +70,45 @@ g++ -std=c++17 -O1 -Ithird_party -Isrc -o raw/nature-qa tests/nature.cpp src/ima
 raw/nature-qa
 for q in 0 1
 do
-  HARBOUR_PROFILE=1 xvfb-run -a "$GAME" --ground 4284.4 4163.3 .45 .02 --no-hud --mute \
+  SDL_AUDIODRIVER=dummy LP_NUM_THREADS=4 xvfb-run -a "$GAME" --seed 852 --place cecil --no-hud --mute \
     --weather 1 --time 42 --benchmark 60 --quality "$q" --size 960 540
 done
+SDL_AUDIODRIVER=dummy LP_NUM_THREADS=4 xvfb-run -a "$GAME" --seed 852 --place cecil --no-hud --mute \
+  --weather 1 --time 42 --benchmark-walk 120 --quality 0 --size 960 540
 ```
 
-The CPU test decodes every chunk, verifies indices and finite positions, tests repeatability across different build orders and seeds, and exercises the real Walker on the ground. It checked 22 spawns, the 123.27 m summit approach and 3,482.27 m of connected Lugard and Harlech roads in one walk, including the 302.69 m viaduct. The last two endpoints of the circuit are about 8 m apart at the two road entrances.
+The CPU test decodes every chunk, verifies indices and finite positions, and checks repeatability across different build orders and seeds. It checks all atlas cells, 64 tree profiles at four detail levels, terrain normals on both sides of the map origin, and the graded fork at Lo Fung Au. With the current street profiles loaded, the Walker test covers 22 spawns, the 123.27 m summit approach and 3,482.27 m of connected Lugard and Harlech roads in one walk. It also checks the walking elevation on 302.69 m of viaduct. The last two endpoints of the circuit are about 8 m apart at the two road entrances.
 
-The 17:52 terrain revision yielded 9,898 classified ways, 4,710 stair sections, 385 survey pillars, 266 rocks, 287 numbered distance posts and 295 signs. The importer skips one incomplete multipolygon in this extract. The 5 m cover grid is stored by tile with a one-sample border. Distant tiles keep sparse crown silhouettes. Near cover uses 32 m groups, and the densest branches and roots are concentrated beside paths.
+The current pack contains 9,898 classified ways, 4,710 stair sections and 287 numbered distance posts. The importer skips one incomplete multipolygon in this extract.
 
-The twelve native 1440 × 900 screenshots were captured during the trail tests, with GL error 0. Headless llvmpipe is software rendering. At Sir Cecil's Ride with 960 × 540 output and 60 samples, quality 0 averaged 30.3 fps at 556 × 313 internal resolution, 55,407 triangles and 40 draws. Quality 1 averaged 12.0 fps at 806 × 453, 142,245 triangles and 88 draws. Quality 0 had a 48.7 ms p95 frame time. These measurements do not establish a sustained 30 fps target on other scenes or WebGL.
+The native tests ran on a shared llvmpipe host with four worker threads. At Sir Cecil’s Ride, High submitted 194,533 triangles and 191 draws. The prior build submitted 204,552 triangles and 180 draws. The extra groups allow small verge plants to drop out at short range.
+
+In paired 60-frame stationary checks at 960 × 540 output, Low averaged 36.2 fps and the previous build averaged 32.4 fps. Medium averaged 6.5 fps and 6.9 fps respectively. Reversing the run order put both Medium builds at 7.3 fps. Timings fluctuate under concurrent rendering.
+
+The following walking checks use `--place cecil --seed 852 --time 42 --weather 1` with the HUD hidden. The 120-frame runs produced identical final PNGs. Repeating the four-sample High still at 1920 × 1080 also gave identical PNGs. A separate single-sample check with a different seed changed the vegetation.
+
+| Preset | Output | Scene resolution | Frames | Average fps | p95 frame time |
+|---|---|---|---:|---:|---:|
+| Low | 960 × 540 | 556 × 313 | 120, twice | 42.0 and 41.9 | 36.0 and 30.3 ms |
+| Low | 1920 × 1080 | 1113 × 626 | 90 | 17.2 | 83.5 ms |
+| Low with `--scale .25` | 1920 × 1080 | 480 × 270 | 90 | 31.2 | 43.2 ms |
+| High | 1920 × 1080 | 1920 × 1080 | 18 | 1.54 | 825.6 ms |
+
+These software-rendered samples do not establish sustained 30 fps at full resolution. The low internal resolutions visibly soften leaf edges. The High stills retain the full canopy and surface detail.
 
 ## Sources and scope
 
-The Python tools require numpy, pyproj, shapely 2.1, rasterio, osmium and Pillow. The map builder caches source observations in `raw/nature-observations.pickle`. The atlas generator downloads four [Poly Haven CC0](https://polyhaven.com/license) diffuse maps on the first run, checks their hashes and wraps them into one 2048 × 2048 RGB texture. These are [Japanese camphor bark](https://polyhaven.com/a/japanese_camphor_bark), [Rocky trail](https://polyhaven.com/a/rocky_trail), [Mossy rock](https://polyhaven.com/a/mossy_rock) and [Stony dirt path](https://polyhaven.com/a/stony_dirt_path). All foliage cells are original seeded drawings. No reference photos are distributed.
+The map tool uses NumPy, pyproj, Shapely 2.1, rasterio, osmium and Pillow. It caches the source observations in `raw/nature-observations.pickle`. The atlas generator downloads four [Poly Haven CC0](https://polyhaven.com/license) 1K diffuse maps on the first run and verifies their MD5 checksums against `tools/nature_atlas.py`.
+
+| Source | Creator | In-game use |
+|---|---|---|
+| [Japanese Camphor Bark](https://polyhaven.com/a/japanese_camphor_bark) | Charlotte Baglioni | Bark and timber |
+| [Rocky Trail](https://polyhaven.com/a/rocky_trail) | Amal Kumar | Worn tread |
+| [Mossy Rock](https://polyhaven.com/a/mossy_rock) | Rob Tuytel | Granite, lichen and moss |
+| [Stony Dirt Path](https://polyhaven.com/a/stony_dirt_path) | eye-candy.xyz | Soil with generated twigs and leaf litter |
+
+The 2048 × 2048 RGB atlas contains sixteen 512 px cells. Eleven original, seeded plant drawings store premultiplied red and green reflectance with blue coverage. Cell 7 stores a full-colour overhead crown texture. The bottom row holds the four wrapped ground and bark maps. The five repeating textures have a 16 px border. Rebuilding with the same cached maps and Python environment produced identical JPEG bytes.
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. Nature data uses land-cover polygons, way surfaces and furniture from the shared 2026-12-12 extract. Preserve the project's Hong Kong Lands Department attribution for terrain, buildings and the 3D-BIT00 landmark.
 
-Tree positions within mapped cover, species, ground scatter, stair treads, roadside railings and sign designs are procedural. The trailhead direction boards illustrate mapped routes. Mapped distance posts retain their actual references. Steps visually follow the walking surface. Terrain and existing street collision govern travel, so props do not obstruct movement. The [Lions Pavilion](https://thingstodoinhk.com/article/the-lions-pavilion) is an approximation of LandsD block 1103118632. The tower uses the existing surveyed skyline asset, which stops at 397 m, plus a generated foundation. No new transport service or navigation graph is introduced.
+Unsurveyed tree positions within mapped cover, species, ground scatter, stair treads, roadside railings and sign designs are procedural. The trailhead direction boards illustrate mapped routes. Mapped distance posts retain their actual references. Steps visually follow the walking surface. Terrain and existing street collision govern travel, so props do not obstruct movement. The [Lions Pavilion](https://thingstodoinhk.com/article/the-lions-pavilion) is an approximation of LandsD block 1103118632. The tower uses the existing surveyed skyline asset, which stops at 397 m, plus a generated foundation. No new transport service or navigation graph is introduced.

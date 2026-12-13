@@ -95,6 +95,7 @@ bool guidedTrips(Explore&g){
    g.tick({},float(arrival-rail.clock+3));
    if(rail.onboard.stop!=leg.last||rail.onboard.open<.65f){std::cerr<<label<<" wrong stop\n";return false;}
    g.interact();rides++;
+   if(g.crossing.active())g.tick({},1.71f);
    if(g.riding()||w.mode!=leg.end(rail).station){std::cerr<<label<<" wrong exit\n";return false;}
    if(w.mode!=dest)changes++;
   }
@@ -217,7 +218,8 @@ int main(int argc,char**argv){
        rail.onboard.remaining!=hold.remaining||rail.onboard.s!=next.s){report("terminal lock");bad++;}
    }
    g.interact();
-   if(g.riding()||w.mode!=next.station||distance(w.p,next.pad)>.01f){report("wrong exit");bad++;}
+   if(g.crossing.active())g.tick({},1.71f);
+   if(g.riding()||w.mode!=next.station||next.platformDistance(w.p)>.014f||!g.city.station(w.mode)->support(w.p)){report("wrong exit");bad++;}
   }
  }
  std::cout<<"stops "<<stops<<", route legs "<<trips<<", supported pads "<<supported<<", obstructed pads "<<blocked<<"\nexit routes "<<exits<<"/"<<routes<<", walkable "<<guides<<", terminal holds "<<terminals<<", train failures "<<bad<<"\n";

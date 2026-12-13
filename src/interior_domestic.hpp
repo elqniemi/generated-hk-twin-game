@@ -66,7 +66,7 @@ struct Domestic : FixtureFrame {
    for(float s:{-1.f,1.f})box(s*(w*.43f),y-.113f,-.242f,.023f,.231f,.031f,chrome);
    for(int k=0;k<4;k++){
     vec3 a=pos((k-1.5f)*.274f,y+.023f,-.126f);
-    if(k==0||j==1&&k==2)bottle(a,.261f,0xb75429);
+    if(k==0||(j==1&&k==2))bottle(a,.261f,0xb75429);
     else for(int i=0;i<3;i++)m.tube(a+Y*(i*.043f),a+Y*(.074f+i*.043f),.056f,.101f,enamel,9);
    }
   }

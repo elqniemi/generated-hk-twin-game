@@ -1,4 +1,5 @@
 #pragma once
+#include "macchina_layout.hpp"
 #include "pavement.hpp"
 #include "traffic.hpp"
 #include <atomic>
@@ -317,6 +318,10 @@ struct Listener {
   s.inside=game.r.cam.interior;
   s.pace=pl.flying?0.f:length(pl.v);
   s.skid=pl.slide>0?min(1.f,s.pace*.16f):0.f;
+  if(!s.aboard&&!game.rooms.active()&&pl.mode==-1&&macchina::inside(pl.p)){
+   s.inside=.89f;s.floor=Floor::Tile;s.people=.39f;s.rain=w.rain*.112f;
+   return s;
+  }
   if(game.rooms.active()){
    s.inside=1;
    // indoor::Plan stores its Use as int. Keep this header independent of GL scenes.

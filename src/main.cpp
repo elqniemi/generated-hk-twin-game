@@ -8,8 +8,8 @@ struct Options {
  int samples=0;bool temporal=true;
  int width=1440,height=900,frames=0,quality=2,weather=0;
  bool benchmarkWalk=false,choosePlaces=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
- string film,audio;
- string capture,station,line,platform,branch,layer,place,destination;
+ string film,audio;int filmRate=30,filmStride=1;bool trace=false;
+ string capture,station,line,platform,branch,layer,place,destination,room;
  int floor=0;
  std::optional<float> ride,dwell,time,yaw,pitch,scale;
  float fov=66,bob=1;int lens=0;
@@ -28,6 +28,11 @@ struct Options {
    else if(opt=="--capture")capture=value();
 #ifndef __EMSCRIPTEN__
    else if(opt=="--film"){film=value();audio=value();}
+   else if(opt=="--film-fps"){
+    filmRate=stoi(value());if(filmRate!=24&&filmRate!=30&&filmRate!=60)throw std::runtime_error("Supported recording rates are 24, 30, 60");
+   }
+   else if(opt=="--film-stride")filmStride=clamp(stoi(value()),1,3600);
+   else if(opt=="--film-trace")trace=true;
 #endif
    else if(opt=="--benchmark"||opt=="--benchmark-walk"){
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
@@ -38,6 +43,7 @@ struct Options {
    else if(opt=="--scale")scale=clamp(number(),.25f,2.f);
    else if(opt=="--weather"){weather=clamp(stoi(value()),0,4);atmosphere=true;}
    else if(opt=="--place")place=value();
+   else if(opt=="--room")room=upper(value());
    else if(opt=="--places")choosePlaces=true;
    else if(opt=="--enter")enter=true;
    else if(opt=="--floor"){enter=true;floor=clamp(stoi(value()),-20,160);}
@@ -74,9 +80,10 @@ struct Options {
 };
 const char* usage=R"(Harbour   香港
   --places           Open the illustrated destination browser
-  --place CODE       mong-kok, braemar, lugard, harbour, mikiki, dragon,
-                     office, home, peak, cecil, summit, train
+  --place CODE       macchina, mong-kok, braemar, lugard, harbour, mikiki, dragon,
+                     office, home, peak, cecil, summit, train, court, wheel, clock
   --enter [--floor N]   Enter the building in front of the current position
+  --room TYPE        Start inside a room on this floor, e.g. bedroom, kitchen
   --station MOK [--line TWL --platform 2 --branch TWL] [--street]
   --to CODE          Guide a trip or preview it with --map
   --ride SECONDS     Travel on the selected service, from the arrival time
@@ -157,9 +164,27 @@ struct Harbour: Explore {
   if(options.seated&&riding())sit();
   if(options.yaw)player.yaw=(riding()?rail.viewYaw:0)+*options.yaw;
   if(options.pitch)player.pitch=clamp(*options.pitch,-1.546f,1.546f);
-  if(options.enter){
+  if(options.enter&&options.place=="macchina"){
+   player.place(macchina::place({macchina::door,0,1.31f}),2.84155f);
+   player.yaw=options.yaw.value_or(-2.086f);
+   player.pitch=options.pitch.value_or(-.15f);
+  }else if(options.enter){
    if(!rooms.active()){city.update(player.p,true);if(!rooms.interact(city,player))throw std::runtime_error("No building is facing this position");}
    if(options.floor!=rooms.plan.level)floorStep(options.floor-rooms.plan.level);
+  }
+  if(!options.room.empty()){
+   if(!rooms.active())throw std::runtime_error("--room requires a building interior");
+   const indoor::Unit* pick=nullptr;
+   float best=0;
+   for(auto&u:rooms.plan.units){
+    string name=upper(indoor::spaceName(u.kind));
+    if((name!=options.room&&name!=options.room+" ROOM")||!rooms.plan.free(u.local(0,.43f)))continue;
+    float size=min(u.w,5.f)*min(u.d,5.f);
+    if(!pick||size>best){pick=&u;best=size;}
+   }
+   if(!pick)throw std::runtime_error("No accessible room of this type on this floor");
+   player.place(pick->local(0,.43f),options.yaw.value_or(yawOf(-pick->n)));
+   player.pitch=options.pitch.value_or(-.11f);
   }
   if(options.drone&&!player.flying){drone();ui.until=0;}
   if(!options.destination.empty()&&!options.map)routeTo(stationId(options.destination));
@@ -172,6 +197,7 @@ struct Harbour: Explore {
   if(options.choosePlaces)ui.panel=PLACES;
   if(options.guide)directions();
 #ifndef __EMSCRIPTEN__
+  record.rate=options.filmRate;record.skip=options.filmStride;record.logging=options.trace;
   if(!options.film.empty())record.open(options.film,options.audio,sound,options.mute);
 #endif
   if(!options.batch()){
@@ -276,7 +302,7 @@ struct Harbour: Explore {
    if(code==GLFW_KEY_M){ignoreM=true;panel(MAP);return;}
    if(code==GLFW_KEY_ENTER&&!repeat){act(VISIT);return;}
    int delta=code==GLFW_KEY_LEFT?-1:code==GLFW_KEY_RIGHT?1:code==GLFW_KEY_DOWN?4:code==GLFW_KEY_UP?-4:0;
-   ui.spot=(ui.spot+12+delta)%12;return;
+   ui.spot=(ui.spot+int(places.size())+delta)%int(places.size());return;
   }
   if(ui.panel==MAP){
    if(code==GLFW_KEY_ESCAPE){panel(PLAY);return;}
@@ -317,7 +343,7 @@ struct Harbour: Explore {
    case GLFW_KEY_E:interact();break;
    case GLFW_KEY_PAGE_UP:floorStep(1);break;
    case GLFW_KEY_PAGE_DOWN:floorStep(-1);break;
-   case GLFW_KEY_X:if(riding())sit();break;
+   case GLFW_KEY_X:sit();break;
    case GLFW_KEY_T:wait();break;
    case GLFW_KEY_G:directions();break;
    case GLFW_KEY_J:endJourney();break;
@@ -367,19 +393,40 @@ struct Harbour: Explore {
   if(now-lastFPS>.55){ui.fps=fpsFrames/(now-lastFPS);fpsFrames=0;lastFPS=now;}
   int w,h,ww,hh;glfwGetFramebufferSize(win,&w,&h);glfwGetWindowSize(win,&ww,&hh);
   if(w<=0||h<=0||ww<=0||hh<=0)return;
-  ui.now=options.batch()?frame/30.:now-startup;ui.start(w,h,pointer*vec2(float(w)/ww,float(h)/hh),click);click=false;
+  ui.now=options.batch()?frame/double(options.filmRate):now-startup;ui.start(w,h,pointer*vec2(float(w)/ww,float(h)/hh),click);click=false;
   r.resize(w,h);
+#ifndef __EMSCRIPTEN__
+  // Map toggles still run while the overlay has paused the simulation.
+  Controls scripted;
+  if(record.active())scripted=record.apply(*this);
+#endif
   if(ui.panel==PLAY){
    auto in=input();
 #ifndef __EMSCRIPTEN__
-   if(record.active())in=record.apply(*this);
+   if(record.active())in=scripted;
 #endif
    if(options.benchmarkWalk){in.fwd=1;in.sprint=true;}
    constexpr double dt=1./120;
-   acc+=options.batch()?(frame==0?0:1./30):delta;
-   while(acc>=dt){tick(in,float(dt));acc-=dt;in.jump=jump=false;}
+   if(options.batch()){
+    if(frame>0)for(int step=0;step<120/options.filmRate;step++){
+     tick(in,float(dt));in.jump=jump=false;
+    }
+   }else{
+    acc+=delta;
+    while(acc>=dt){tick(in,float(dt));acc-=dt;in.jump=jump=false;}
+   }
+#ifndef __EMSCRIPTEN__
+   if(record.active())record.afterStep(*this);
+#endif
    trim();
   }
+#ifndef __EMSCRIPTEN__
+  // Sparse proof streams still run every physics step. The game loop owns
+  // frame numbering, so advance it here when the render pass is omitted.
+  if(record.active()&&frame%record.skip!=0&&frame+1<int(record.track.size())){
+   camera();++frame;return;
+  }
+#endif
   if(ui.panel!=MAP&&ui.panel!=PLACES){
    camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
    bool still=!options.capture.empty()&&options.frames==0;

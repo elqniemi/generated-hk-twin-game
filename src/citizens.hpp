@@ -12,6 +12,7 @@ struct Cycle {
  struct Piece {vector<Sample> samples;vector<u16> indices;};
  using Pose=array<mat4x3,Bones>;
  array<vector<Pose>,Clips> motion;
+ vector<Pose> service;
  array<array<Piece,Parts>,3> mesh;
  int frames=0; // also checked by the interior renderer
  // Analytic rest-space shape keys. Keep the nose, cheeks and jaw
@@ -95,12 +96,18 @@ struct Cycle {
    }
   }
  };
- void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0)const{
+ void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,bool working=false)const{
   Look look(id,female);
+  if(working){
+   look.color[Top]=rgb(0x19191b);look.color[Pants]=rgb(0x262428);
+   look.color[Hair]=rgb(0x241d19);look.color[Outer]=rgb(0x211c1a);
+   look.pack=look.jacket=look.tie=look.collar=false;look.shortSleeves=true;
+   look.height=female?1.017f:.986f;look.width=female?.99f:1.04f;
+  }
   bool seat=clip==Seat||clip==Browse||clip==Hold;
   bool grip=clip==Grip||clip==GripPhone;
   bool phone=clip==Read||clip==Wait||clip==Browse||clip==GripPhone;
-  const auto&cycle=motion[clip];
+  const auto&cycle=working&&!service.empty()?service:motion[clip];
   float phase=fract(t)*float(cycle.size());
   int index=min(int(phase),int(cycle.size())-1);
   const Pose&a=cycle[index],&b=cycle[(index+1)%cycle.size()];
@@ -197,6 +204,33 @@ struct Cycle {
   if(clip==Rain)part(Umbrella);
   if(phone)part(Phone);
   if(clip==Hold)part(Lap);
+  if(working&&!service.empty())implements(m,p,world);
+ }
+ // Accessory bones 19 and 21 carry the cup and tilting milk pitcher.
+ // Use the same signed transform when a character is left-handed.
+ static void implements(Mesh&m,vec3 p,const Pose&world){
+  auto axis=[&](int joint,int k){return unit(world[joint][k]);};
+  const Paint china(0xe4ddca,77,.26f),steel(0xb7b5b1,71,.24f),ink(0x28272a,77,.26f);
+  vec3 cup=p+world[19][3],up=axis(19,1),c=axis(19,0);
+  vec3 jug=p+world[21][3],u=axis(21,1),r=axis(21,0);
+  m.tube(cup-up*.044f,cup+up*.032f,.033f,.055f,china,16,true);
+  m.tube(cup+up*.032f,cup+up*.033f,.05f,.05f,0x844321,16,true);
+  m.tube(cup+up*.033f,cup+up*.034f,.028f,.026f,0xdbbc8b,14,true);
+  m.tube(jug-u*.065f,jug+u*.068f,.063f,.051f,ink,18,true);
+  m.tube(jug+u*.067f,jug+u*.072f,.053f,.053f,steel,18,true);
+  m.tube(jug+u*.072f,jug+u*.073f,.048f,.047f,0xe5ddd4,18,true);
+  auto handle=[&](vec3 center,vec3 side,vec3 top,float h,Paint mat){
+   vec3 a=center+side*.045f,b=center+side*.09f;
+   m.rod(a-top*h,b-top*h,.006f,mat,6);m.rod(b-top*h,b+top*h,.006f,mat,6);
+   m.rod(b+top*h,a+top*h,.006f,mat,6);
+  };
+  handle(cup,c,up,.023f,china);handle(jug,-r,u,.039f,steel);
+  vec3 tip=jug+r*.067f+u*.081f;
+  m.tube(jug+r*.034f+u*.055f,tip,.021f,.008f,steel,9,true);
+  if(dot(u,up)<.658f){
+   vec3 base=tip-up*dot(tip-cup-up*.034f,up);
+   if(dist(base,cup)<.05f)m.tube(tip,base,.0044f,.0028f,0xe9e0ca,6,true);
+  }
  }
 };
 
@@ -212,6 +246,15 @@ struct Crowd {
   if(reader.get<u32>()!=0x315a5443u)throw std::runtime_error("Unknown citizen pack");
   for(int i=0;i<2;i++)people[i].load(reader,i==1);
   if(reader.more())throw std::runtime_error("Unexpected citizen data");
+  auto extra=slurp("data/baristas.hk");
+  Reader motions(extra);
+  if(extra.size()!=48004||motions.get<u32>()!=0x31305242u)throw std::runtime_error("Invalid service motion");
+  for(auto&rig:people){
+   rig.service.resize(40);
+   for(auto&pose:rig.service)for(auto&joint:pose)
+    for(int row=0;row<3;row++)for(int col=0;col<4;col++)
+     joint[col][row]=motions.get<int16_t>()*(1.f/8192);
+  }
  }
  static int level(float distance){return distance<4.8f?0:distance<13.f?1:2;}
  void walker(Mesh&m,vec3 p,vec3 d,float distance,float t,u32 id,bool wet)const{

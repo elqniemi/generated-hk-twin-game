@@ -182,7 +182,7 @@ struct Walker{
   }return false;
  }
  bool supports(City&city,vec3 q,float&y,int&next){
-  float ground=db.ground(q);float current=p.y;
+  float ground=city.surfaceHeight(q);float current=p.y;
   next=mode;y=ground;
   // At a portal, respect the actual walking surface of the apron even
   // where the sampled terrain lies above or below the station floor.

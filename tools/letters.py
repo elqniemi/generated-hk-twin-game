@@ -10,6 +10,8 @@ for k,i in [('roads',4),('shops',2),('buildings',3),('points',2),('parks',2)]:
 for f in Path('src').rglob('*'):
  if f.suffix in ('.cpp','.hpp'):letters.update(f.read_text())
 letters.update(Path('data/stations.txt').read_text())
+plates=Path('raw/surface/names.txt')
+if plates.exists():letters.update(plates.read_text())
 for f in Path('raw/maps/extracted').rglob('*.geojson'):
  if f.name in ['amenity.geojson','occupant.geojson']:
   for u in json.load(open(f))['features']:

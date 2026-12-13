@@ -79,6 +79,13 @@ void main(){
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
  }
+ if(M==58){
+  float t=mod(time+(E>3.?27.:0.),54.);
+  int state=t<23.?2:t<26.?1:0;
+  bool activeLamp=abs(mod(E,4.)-float(state))<.25;
+  float sheen=.024+.046*max(n.y,0.);
+  frag=vec4(activeLamp?C*(1.55+.33*(1.-day)):C*.086+sheen,0.);return;
+ }
  if(M==32||M==33){
   for(int d=0;d<24;d++){
    if(d>=doorCount)break;
@@ -108,9 +115,9 @@ void main(){
  float rough=.82,shine=0.,emit=E,ao=1.;
  vec2 st=uv;
  bool exterior=inside==0;
- bool road=M==0||M==11;
+ bool road=M==0||M==11||M==56||M==57;
  bool floorMat=M==6||M==5;
- bool sidewalk=M==1||M==31;
+ bool sidewalk=M==1||M==31||(M>=53&&M<=55);
  if(M>=48&&M<=51){
   vec3 ray=transpose(mat3(object))*reflect(-v,n);
   vec3 local=transpose(mat3(object))*(P-object[3].xyz);
@@ -198,8 +205,16 @@ void main(){
   emit=.052;
  }else if(M>=34&&M<=38){
   natureMaterial(M,uv,P,N,dist,n,albedo,rough);
- }else if(M<16||M==31){
-  int layer=M==31?1:M;
+ }else if(M==52){
+  vec2 q=P.xz;
+  float grit=texture(surfaces,vec3(q*.853,11.)).r;
+  float scatter=.36*noise(q*8.7)+.22*noise(q*41.4)+.44*grit+.18*hash(floor(q*64.));
+  float abrasion=1.-smoothstep(.32,.454,scatter);
+  albedo=C*(.734+.33*grit)*mix(1.,.66,abrasion);
+  rough=.68-.25*wet;
+  shine=.18*wet;
+ }else if(M<16||M==31||(M>=53&&M<=57)){
+  int layer=M==31?1:M>=53?M-37:M;
   vec3 tex=texture(surfaces,vec3(st,float(layer))).rgb;
   vec3 det=texture(details,vec3(st,float(layer))).rgb;
   rough=det.z;
@@ -221,6 +236,17 @@ void main(){
   if(inside==1)fitoutMaterial(M,uv,v,C,tex,E,n,albedo,rough,shine);
   if(road||sidewalk){
    vec2 q=P.xz+seed*.8;
+   if(road){
+    // Break the repeating tile with a second, rotated scan at a different
+    // physical scale and broad variation in aggregate colour.
+    vec2 other=mat2(.844,.536,-.536,.844)*(q*.311);
+    float mixPatch=smoothstep(.33,.69,noise(q*.092+.27*noise(q*.29)));
+    vec3 second=texture(surfaces,vec3(other,19.)).rgb;
+    float grit=texture(surfaces,vec3(P.xz*1.73,11.)).g;
+    albedo=mix(albedo,C*second*1.28,mixPatch*(M==57?.32:.45));
+    albedo*=.829+.233*grit+.178*noise(q*.4);
+    if(M==57)albedo*=1.-.15*seam(P.xz*vec2(.34,.181),.0035);
+   }else if(M>=53)albedo*=.853+.27*noise(P.xz*.54);
    float water=noise(q*.34)+.27*noise(q*1.65)+.1*noise(q*6.);
    float puddle=smoothstep(.68,.76,water)*wet;
    albedo*=1.-.33*wet-.14*puddle;

@@ -32,6 +32,13 @@ void main(){
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
  }
+ if(M==58){
+  float t=mod(time+(E>3.?27.:0.),54.);
+  int state=t<23.?2:t<26.?1:0;
+  bool activeLamp=abs(mod(E,4.)-float(state))<.25;
+  float sheen=.024+.046*max(n.y,0.);
+  frag=vec4(activeLamp?C*(1.55+.33*(1.-day)):C*.086+sheen,0.);return;
+ }
  if(M==32||M==33){
   for(int d=0;d<24;d++){
    if(d>=doorCount)break;
@@ -65,8 +72,10 @@ void main(){
   a*=1.24;
  }else if(M>=34&&M<=38){
   natureLite(M,uv,P,N,dist,n,a);
- }else if(M<16||M==31||M==49){
-  int layer=M==31?1:M==49?6:M;
+ }else if(M==52){
+  a*=.758+.35*texture(surfaces,vec3(P.xz*.864,11.)).r;
+ }else if(M<16||M==31||M==49||(M>=53&&M<=57)){
+  int layer=M==31?1:M==49?6:M>=53?M-37:M;
   vec3 b=texture(surfaces,vec3(uv,float(layer))).rgb;
   a*=1.36*b;
   if(M==7)a=C*(.754+.19*b.g-.265*border(uv*21.,.027));
@@ -75,7 +84,7 @@ void main(){
    shine=.15;
   }
   if(inside==1)fitoutLite(M,uv,C,E,a);
-  if(M==1||M==0||M==11||M==31){
+  if(M==1||M==0||M==11||M==31||M>=53){
    a*=1.-.35*wet;
    shine=wet*mix(.17,.56,smoothstep(.57,.687,b.g+.12*hash(floor(P.xz*.87))));
   }

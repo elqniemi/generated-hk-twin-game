@@ -3,7 +3,7 @@ import json, hashlib, concurrent.futures as cf, urllib.request as req
 from pathlib import Path
 from PIL import Image
 import time
-MATERIALS='asphalt_02 brick_pavement_03 plastered_wall_03 painted_concrete_02 rectangular_facade_tiles large_grey_tiles terrazzo_tiles square_tiled_wall painted_metal_shutter metal_plate_02 leafy_grass worn_asphalt concrete_floor_02 worn_plaster_wall brick_wall_07 rough_concrete'.split()
+MATERIALS='asphalt_02 brick_pavement_03 plastered_wall_03 painted_concrete_02 rectangular_facade_tiles large_grey_tiles terrazzo_tiles square_tiled_wall painted_metal_shutter metal_plate_02 leafy_grass worn_asphalt concrete_floor_02 worn_plaster_wall brick_wall_07 rough_concrete herringbone_pavement concrete_pavement concrete_tiles_02 clean_asphalt asphalt_06'.split()
 def fetch(p,url):
     if not p.exists():
         for i in range(4):

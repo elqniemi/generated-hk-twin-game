@@ -3,15 +3,17 @@
 #include "ambient.hpp"
 #include "rail.hpp"
 #include "skyline.hpp"
+#include "streetscape.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
- Groups shells,ground,fixtures,roadsGeo; Passages bridges;
- void init(Key kk,int level){
+ Groups shells,ground,fixtures,roadsGeo,nearby; Passages bridges;
+ streets::Map survey;
+ void init(Key kk,int level,int quality=2){
   k=kk;lod=level;
   buildings=db.blocks.load(k);
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),natureOpenBay),buildings.end());
   if(lod>=1)roads=db.streets.load(k);
-  if(lod>=2){paths=db.paths.load(k);loops=db.traffic.load(k);bridges.build(k);}
+  if(lod>=2){paths=db.paths.load(k);loops=db.traffic.load(k);bridges.build(k);if(!std::getenv("HARBOUR_NO_SURVEY"))survey.load(k);}
   for(auto&f:buildings){
    if(skyline.has(f.id))continue;
    if(level==0&&f.b-f.a<13)continue;
@@ -22,7 +24,7 @@ struct Tile{
   Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod);
   if(lod>0)for(auto&f:roads){
    auto&g=roadsGeo.get(at((f.p.front()+f.p.back())*.5f,0),lod==2?38.f:125.f);
-   if(f.k==2&&!natureRoad(g,fixtures,f,lod))Surface::road(g,f,lod-1);
+   if(f.k==2&&!natureRoad(g,fixtures,f,lod))Surface::road(g,f,lod-1,&survey);
    if(f.k==5&&!naturePark(f)){
     Surface::park(g,f);
     if(f.sub==1&&lod>1){
@@ -37,35 +39,41 @@ struct Tile{
     }
    }
   }
-  if(lod>=2)props();
+  if(lod>=2){
+   props();
+   streets::Build{survey,roadsGeo,fixtures,nearby,quality}.create(roads);
+   survey.discardVectors();
+  }
   natureTile(g,fixtures,k,lod);
-  shells.bake();ground.bake();roadsGeo.bake();fixtures.bake();
+  shells.bake();ground.bake();roadsGeo.bake();fixtures.bake();nearby.bake();
  }
  void props(){
   for(auto&f:roads){
    vec3 p=f.p[0];auto&m=fixtures.get(p,48);
    if(f.k==4){
-    if(f.sub==11&&f.p.size()==2){roadSign(m,db.floorPoint(p),unit(horiz(f.p[1]-p)),f.name);continue;}
+    if(f.sub==11&&f.p.size()==2){if(survey.nearLayer(p,streets::NamePlate,22.f))continue;roadSign(m,db.floorPoint(p),unit(horiz(f.p[1]-p)),f.name);continue;}
     if((f.sub==1||f.sub==2||f.sub==12)&&f.p.size()==2){
-     crossing(m,p,unit(horiz(f.p[1]-p)),f.a,f.sub);continue;
+     if(!survey.nearLayer(p,streets::Crossing,8.f)&&!survey.nearLayer(p,streets::Signal,12.f))
+      crossing(m,p,unit(horiz(f.p[1]-p)),f.a,f.sub);
+     continue;
     }
     vec3 d=X;float best=1e6;
     for(auto&rd:roads)if(rd.k==2&&rd.sub<=6&&!(rd.flags&96))for(size_t i=1;i<rd.p.size();i++){
      auto a=rd.p[i-1],b=rd.p[i];float l=dist(p,foot(p,a,b));
      if(l<best){best=l;d=unit(horiz(b-a));}
     }
-    auto q=db.floorPoint(p);
-    if(f.sub==3)streetlight(m,q,out(d),true);
+    auto q=db.floorPoint(p,streets::top(survey.atPoint(p)));
+    if(f.sub==3&&!survey.nearLayer(p,streets::Lamp,7.f))streetlight(m,q,out(d),true);
     if(f.sub==4)busStop(m,q,d,f.name);
     if(f.sub==5)bench(m,q,d);
     if(f.sub==6){m.tube(q,q+Y*.94f,.28f,.24f,0xff8423);m.tube(q+Y*.76f,q+Y*.83f,.26f,.26f,rubber);}
-    if(f.sub==10)tree(m,q,f.id,5.4f,true);
+    if(f.sub==10&&!survey.nearLayer(p,streets::Tree,2.4f))tree(m,q,f.id,5.4f,true);
    }
    if(f.k==2&&f.sub>=2&&f.sub<=5&&!(f.flags&(96|256))){
     RNG rng(f.id);
     for(size_t j=1;j<f.p.size();j++){
      auto a=f.p[j-1],b=f.p[j];auto d=unit(b-a),r=out(d);float l=dist(a,b);
-     if(l<12.f)continue;
+     if(l<12.f||survey.atPoint((a+b)*.5f))continue;
      float s=rng.yes(.5f)?-1:1;
      vec3 off=r*(f.a*.5f+.74f)*s;
      for(float t=8.f;t<l;t+=26.f){
@@ -89,7 +97,7 @@ struct Tile{
  }
 };
 struct Facing{
- vec3 a,b;int level;Cluster geo;
+ vec3 a,b;int level;Cluster geo;unsigned seen=0;
 };
 struct City{
  map<Key,std::unique_ptr<Tile>> tiles;
@@ -97,19 +105,35 @@ struct City{
  vector<std::unique_ptr<Metro>> stations;
  GPU far;vec3 origin=vec3(1e6),focus=vec3(1e6);
  int quality=2;
+ bool below=false,streaming=false;
+ unsigned revision=0;
  Metro* station(int id){for(auto&m:stations)if(m->id==id)return m.get();return nullptr;}
  void ensureStation(int id){
-  if(!station(id)){auto m=std::make_unique<Metro>();m->load(id);stations.push_back(std::move(m));}
+  if(station(id))return;
+  auto m=std::make_unique<Metro>();m->load(id);
+  auto at=std::lower_bound(stations.begin(),stations.end(),id,[](auto&s,int k){return s->id<k;});
+  stations.insert(at,std::move(m));
  }
  void reset(){skyline.reset();tiles.clear();faces.clear();stations.clear();origin=focus=vec3(1e6);}
  void update(vec3 eye,bool full=false,bool underground=false){
-  if(!full&&dist(eye,focus)<3.5f)return;
-  focus=eye;skyline.init();
-  if(dist(eye,origin)>122&&!underground){origin=eye;Mesh m;horizon(m,eye,quality);far.upload(m);}
-  int nearest=db.nearest(eye);
-  stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){return dist(m->s.platform,eye)>690&&nearest!=m->id;}),stations.end());
-  for(int i=0;i<int(db.stations.size());i++)if(dist(eye,db.stations[i].platform)<452)ensureStation(i);
+  // LOD and coverage depend only on a fixed world grid. Never use the
+  // previous camera as the origin of a new neighbourhood. Otherwise walking
+  // in from another side leaves extra detail and stale shadows behind.
+  eye=round(eye/vec3(4,16,4))*vec3(4,16,4);
+  if(!full&&!streaming&&eye==focus&&underground==below)return;
+  streaming=false;focus=eye;below=underground;
+  skyline.init();
+  auto horizonCenter=round(horiz(eye)/80.f)*80.f;
+  if(origin!=horizonCenter&&!underground){
+   origin=horizonCenter;Mesh m;horizon(m,origin,quality);far.upload(m);
+  }
+  constexpr float stationRadius=522.f;
+  stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){
+   return dist(m->s.platform,eye)>=stationRadius;
+  }),stations.end());
+  for(int i=0;i<int(db.stations.size());i++)if(dist(eye,db.stations[i].platform)<stationRadius)ensureStation(i);
   if(underground)return;
+  ++revision;
   int radius=quality>=2?5:quality==1?4:3;
   Key k=key(eye);
   vector<pair<float,Key>> pending;
@@ -117,21 +141,17 @@ struct City{
    Key a(k.first+i,k.second+j);float d=dist(center(a),eye);
    if(d<radius*T+30.f)pending.push_back({d,a});
   }
-  for(auto it=tiles.begin();it!=tiles.end();)if(dist(center(it->first),eye)>radius*T+108)it=tiles.erase(it);else ++it;
+  for(auto it=tiles.begin();it!=tiles.end();)if(dist(center(it->first),eye)>=radius*T+30.f)it=tiles.erase(it);else ++it;
   std::sort(pending.begin(),pending.end());
   int made=0;
   for(auto [d,a]:pending){
    int l=d<(quality==0?219:248)?2:d<(quality==0?294:420)?1:0;
    auto it=tiles.find(a);
-   if(it!=tiles.end()&&it->second->lod>=l)continue;
-   if(!full&&made++>1){focus=vec3(1e6);break;}
-   auto tile=std::make_unique<Tile>();tile->init(a,l);tiles[a]=std::move(tile);
+   if(it!=tiles.end()&&it->second->lod==l)continue;
+   if(!full&&made++>1){streaming=true;break;}
+   auto tile=std::make_unique<Tile>();tile->init(a,l,quality);tiles[a]=std::move(tile);
   }
   const float range=quality==2?112:quality==1?85:44;
-  for(auto it=faces.begin();it!=faces.end();){
-   auto&e=it->second;
-   if(dist(foot(eye,e.a,e.b),eye)>range+12)it=faces.erase(it);else ++it;
-  }
   for(auto&[key,tile]:tiles)if(tile->lod==2&&dist(center(key),eye)<280){
    for(auto&f:tile->buildings){
     if(skyline.has(f.id)||f.b<eye.y-8||f.a>eye.y+40||f.sub>=10||f.sub==3)continue;
@@ -144,9 +164,12 @@ struct City{
      int lod=d<(quality>1?37.f:quality==1?26.f:10.f)?2:d<(quality>1?66.f:quality==1?48.f:22.f)?1:0;
      if(lod==0&&!e.shop)continue;
      auto index=std::make_pair(f.id,i);auto it=faces.find(index);
-     if(it!=faces.end()&&it->second.level==lod)continue;
-     if(!full&&made++>14){focus=vec3(1e6);return;}
-     auto&face=faces[index];face.a=e.a;face.b=e.b;face.level=lod;
+     if(it!=faces.end()){
+      it->second.seen=revision;
+      if(it->second.level==lod)continue;
+     }
+     if(!full&&made++>14){streaming=true;continue;}
+     auto&face=faces[index];face.seen=revision;face.a=e.a;face.b=e.b;face.level=lod;
      auto&m=face.geo.m;
      if(e.shop)shopRow(m,f,i,e,type,max(1,lod));
      if(lod>=1)detailBays(m,f,i,e,type,lod);
@@ -154,7 +177,16 @@ struct City{
     }
    }
   }
+  for(auto it=faces.begin();it!=faces.end();){
+   if(it->second.seen!=revision)it=faces.erase(it);
+   else ++it;
+  }
  }
+ float surfaceHeight(vec3 p)const{
+  auto it=tiles.find(key(p));
+  return db.ground(p)+(it==tiles.end()?0.f:streets::top(it->second->survey.atPoint(p)));
+ }
+ vec3 surfacePoint(vec3 p)const{return at(p,surfaceHeight(p));}
  Railway rail;
  Crowd crowd;
  GPU peopleGPU,carsGPU;
@@ -195,7 +227,7 @@ struct City{
     p+=out(d)*random.range(-.41f,.41f);
     float phase=time*speed/2.6f+random.f();
     if(!inside){
-     float y=db.ground(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.062f;
+     float y=surfaceHeight(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.013f;
     }else p.y+=.018f;
     float dis=distance(eye,p);
     if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||
@@ -279,7 +311,7 @@ struct City{
     }
    }
   }
-  r.sunlight.prepare(r.world,r.fbo,r.w,r.h,c.eye,c.interior<.99f,r.weather,quality,focus.x>1e5,[&](auto add){
+  r.sunlight.prepare(r.world,r.fbo,r.w,r.h,c.eye,c.interior<.99f,r.weather,quality,streaming,[&](auto add){
    auto groups=[&](Groups&g){for(auto&[key,part]:g.parts)add(part.lo,part.hi,part.gpu);};
    for(auto&[key,t]:tiles){
     groups(t->shells);groups(t->ground);groups(t->roadsGeo);groups(t->fixtures);groups(t->bridges.elevated);
@@ -288,7 +320,8 @@ struct City{
    for(auto&m:stations)groups(m->street);
    glActiveTexture(GL_TEXTURE11);
    for(auto&[i,s]:skyline.landmarks)if(distance(c.eye,clamp(c.eye,s.lo,s.hi))<468){
-    if(s.lod<0)s.load(skyline.models,0);
+    int lod=distance(focus,clamp(focus,s.lo,s.hi))<420?1:0;
+    if(s.lod!=lod)s.load(skyline.models,lod);
     add(s.lo,s.hi,s.mesh);
    }
   });
@@ -317,7 +350,10 @@ struct City{
    if(dist(foot(c.eye,f.a,f.b),c.eye)<38)lights.insert(lights.end(),f.geo.lights.begin(),f.geo.lights.end());
   }
   for(auto&[k,t]:tiles){t->bridges.elevated.select(c,218,draws,lights,80);holes.insert(holes.end(),t->bridges.cuts.begin(),t->bridges.cuts.end());}
-  for(auto&[k,t]:tiles)t->fixtures.select(c,quality==0?48:142,draws,lights,95);
+  for(auto&[k,t]:tiles){
+   t->fixtures.select(c,quality==0?48:142,draws,lights,95);
+   t->nearby.select(c,quality==0?9:quality==1?23:43,draws,lights,40);
+  }
   lights.insert(lights.end(),carsMesh.lights.begin(),carsMesh.lights.end());
   std::sort(holes.begin(),holes.end(),[&](auto&a,auto&b){
    return len2(a.center-c.eye)<len2(b.center-c.eye);

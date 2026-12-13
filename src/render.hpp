@@ -111,8 +111,8 @@ struct Renderer{
  }
  void loadArray(int unit,int size,string prefix){
   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[unit]);
-  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size,size,16,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
-  for(int i=0;i<16;i++){
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size,size,21,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+  for(int i=0;i<21;i++){
    string name="data/materials/"+prefix+to_string(i)+".jpg";
    int w,h,n;auto p=stbi_load(name.c_str(),&w,&h,&n,3);
    if(!p||w!=size||h!=size)throw std::runtime_error(name);

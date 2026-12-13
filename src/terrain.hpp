@@ -1,5 +1,6 @@
 #pragma once
 #include "facade.hpp"
+#include "pavement.hpp"
 struct Surface{
  // Clip each road polygon to the DTM's two triangles per 5 m cell. A constant
  // centimetre offset then works even on steep slopes and at junctions.
@@ -53,7 +54,7 @@ struct Surface{
    }
   }
  }
- static void road(Mesh&m,const Feature&f,int lod){
+ static void road(Mesh&m,const Feature&f,int lod,const streets::Map* survey=nullptr){
   if(f.flags&64)return;
   int lanes=f.flags&15,cls=f.sub;
   bool bridge=f.flags&32,profile=f.flags&2048;
@@ -65,6 +66,13 @@ struct Surface{
    auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.05f)continue;
    if(bridge&&!profile){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
    float startPhase=phase;phase+=l;
+   if(survey&&!bridge){
+    // Use real ground patches in preference to estimated width. Keep the
+    // OSM surfaces at any uncovered part of a way and on raised decks.
+    bool covered=survey->atPoint(mix(a,b,.12f))&&survey->atPoint(mix(a,b,.50f))&&
+                 survey->atPoint(mix(a,b,.88f));
+    if(covered)continue;
+   }
    vec3 d=unit(horiz(b-a)),r=out(d),gradient=(b-a)/l;
    auto normal=[&](vec3 v){auto t=unit(r+out(unit(horiz(v))),r);return t/max(.67f,dot(t,r));};
    auto left=i<2?r:normal(a-f.p[i-2]);

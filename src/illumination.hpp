@@ -43,8 +43,9 @@ struct Sunlight{
   world.set("shaded",int(enabled));
   if(!enabled)return;
   allocate(quality==2?3072:1536);
-  if(lastSeed!=seed||lastWeather!=weather||distance(anchor,eye)>17.5f||dirty){
-   anchor=round(eye*.25f)*4.f;
+  vec3 targetCell=round(eye/vec3(4,16,4))*vec3(4,16,4);
+  if(lastSeed!=seed||lastWeather!=weather||(!streaming&&(pending||anchor!=targetCell))||dirty){
+   anchor=targetCell;
    lastSeed=seed;lastWeather=weather;
    float radius=quality>=2?109.f:81.f;
    auto proj=ortho(-radius,radius,-radius,radius,-705.f,705.f);
@@ -88,7 +89,7 @@ struct Sunlight{
    // If the lens moved before the area finished streaming, refresh once on
    // settling, never perpetually while walking.
    dirty=false;pending=streaming;
-  }else if(!streaming&&pending){dirty=true;pending=false;}
+  }else if(streaming)pending=true;
   world.set("solarVP",solar);world.set("zenithVP",sky);
   world.set("lightCenter",anchor);world.set("pcfStep",1.f/side);
  }

@@ -14,10 +14,26 @@ The importer reads 806 separate infrastructure meshes. The deck solver intersect
 
 Pedestrian structures prefer the separate 3D pedestrian network. Their geometry includes stairs and ramps that can exceed the slope limits for vehicle streets. The game omits duplicate OSM footways that would otherwise be drawn over those structures.
 
-## Markings and signs
+## Pavement, markings and signs
 
-The compiler uses OSM road widths, lane tags and travel direction. Missing widths use class-specific defaults. Street plates show mapped names, with actual English and Chinese strings on separate lines where available. Positions are inferred by testing clearances at junctions. The data distinguishes ordinary zebra crossings, signalised pedestrian crossings and vehicle stop lines. Paint breaks at junctions and retains its metric spacing across tile boundaries. The [Transport Department overview](https://www.td.gov.hk/en/transport_in_hong_kong/pedestrians/pedestrian_crossing_facilities/at_grade_pedestrian_crossings/index.html) describes local crossing markings.
+Ground-level pavement polygons identify the carriageway, footpath, vehicular entrances, cycle tracks and refuge islands. The compiler keeps their interior rings, clips features to 160 m tiles and stores horizontal coordinates in 2 cm steps. The runtime samples the same terrain triangles for surface rendering and foot height. Kerbs have vertical faces. Surface classes select asphalt, concrete, clay brick, granite, and interlocking paver materials. The surface grid used by the walker remains available when the game drops distant visual details.
+
+Ground-level traffic drawings supply the geometry of lane separators, box junctions, crossing bars, stop lines, some island tactile paving, arrows, signals and pedestrian railings. The red, amber and green cycle is simulated. The compiler also records lampposts, gratings, manholes, roadside planter walls and trees. Tree crowns, trunks and species groups use the inventory measurements where available. Heights, surface wear, fixture shapes and planting details still require reconstruction. OSM road widths, lanes, travel direction, crossings and land cover fill in gaps. Bridge decks use a separate height profile.
+
+The source of the 31,119 bilingual plate locations is the Highways Department. The compiler finds the closest centreline with a matching normalized street name within 53 m, obtains both names there and estimates bearing from the local tangent. It collapses repeated and full-width spaces before glyph lookup. This avoids assigning a nearby intersecting road's name. Unmatched records are omitted. Some positions come from the fallback junction rules where the survey is absent. See the [data credits](sources.md) and [Transport Department manual](https://www.td.gov.hk/en/publications_and_press_releases/publications/tpdm/index.html).
+
+### Rebuilding the ground-level survey
+
+Run from the root with GeoPandas, Shapely 2.1 or later, NumPy, pandas, pyogrio and an OpenFileGDB-capable GDAL installed.
+
+```sh
+python tools/survey.py names plates trees lamps drains manholes planters pavement aids
+python tools/streetscape.py
+python tools/letters.py
+```
+
+Source archives, intermediate layers and the glyph inventory stay under `raw/surface/`. The tiled result is `data/streetscape.hk`. Use `--refresh plates` on the second command to recompile the plate layer and reuse other cached layers. Public datasets can change between editions.
 
 ## Regression test
 
-Run `build/harbour_street` from the repository root. The test scans the packed game data, samples the interpolated road surfaces, checks continuity across bridge chunks, checks glyph coverage and tests walking above and beneath a bridge. It does not check every possible walking route or verify the ground truth of inferred geometry.
+Run `build/harbour_streetscape` to validate every tile, both languages of all surveyed plates, and a distributed sample of generated surfaces. Run `build/harbour_street` from the repository root. The test scans the packed game data, samples the interpolated road surfaces, checks continuity across bridge chunks, checks glyph coverage and tests walking above and beneath a bridge. It does not check every possible walking route or verify the ground truth of inferred geometry.

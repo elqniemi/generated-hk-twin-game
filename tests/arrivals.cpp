@@ -18,6 +18,7 @@ int main(int argc,char**argv){
    Key k{xz.first+x,xz.second+z};
    if(dist(center(k),s.platform)>=248)continue;
    auto tile=std::make_unique<Tile>();tile->k=k;tile->lod=2;
+   tile->survey.load(k);tile->survey.discardVectors();
    tile->buildings=db.blocks.load(k);
    tile->buildings.erase(std::remove_if(tile->buildings.begin(),tile->buildings.end(),natureOpenBay),tile->buildings.end());
    tile->roads=db.streets.load(k);tile->paths=db.paths.load(k);

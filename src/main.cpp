@@ -1,0 +1,414 @@
+#include "exploration.hpp"
+#include <iomanip>
+#include <limits>
+#include <optional>
+
+struct Options {
+ int width=1440,height=900,frames=0,quality=2,weather=0;
+ bool choosePlaces=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
+ string capture,station,line,platform,branch,layer,place;
+ int floor=0;
+ std::optional<float> ride,dwell,time,yaw,pitch,scale;
+ float fov=66,bob=1;int lens=0;
+ std::optional<vec3> position;
+ void parse(int argc,char** argv){
+#ifdef __EMSCRIPTEN__
+  quality=1;
+#endif
+  int i=1;
+  auto value=[&]()->string{if(i>=argc)throw std::runtime_error(string("Missing argument after ")+argv[i-1]);return argv[i++];};
+  auto number=[&](){auto f=stof(value());if(!std::isfinite(f))throw std::runtime_error("Expected a finite number");return f;};
+  while(i<argc){
+   string opt=value();
+   if(opt=="--size"){width=clamp(stoi(value()),320,8192);height=clamp(stoi(value()),240,8192);}
+   else if(opt=="--help"||opt=="-h")help=true;
+   else if(opt=="--capture")capture=value();
+   else if(opt=="--benchmark")frames=clamp(stoi(value()),1,18000);
+   else if(opt=="--quality")quality=clamp(stoi(value()),0,2);
+   else if(opt=="--scale")scale=clamp(number(),.25f,2.f);
+   else if(opt=="--weather"){weather=clamp(stoi(value()),0,4);atmosphere=true;}
+   else if(opt=="--place")place=value();
+   else if(opt=="--places")choosePlaces=true;
+   else if(opt=="--enter")enter=true;
+   else if(opt=="--floor"){enter=true;floor=clamp(stoi(value()),-20,160);}
+   else if(opt=="--seed")seed=u32(stoul(value()));
+   else if(opt=="--station")station=upper(value());
+   else if(opt=="--line")line=upper(value());
+   else if(opt=="--branch")branch=upper(value());
+   else if(opt=="--platform")platform=value();
+   else if(opt=="--street")street=true;
+   else if(opt=="--layer")layer=upper(value());
+   else if(opt=="--ride")ride=number();
+   else if(opt=="--dwell")dwell=number();
+   else if(opt=="--time")time=number();
+   else if(opt=="--yaw")yaw=number();
+   else if(opt=="--pitch")pitch=number();
+   else if(opt=="--fov")fov=clamp(number(),35.f,108.f);
+   else if(opt=="--bob")bob=clamp(number(),0.f,1.5f);
+   else if(opt=="--at"){position=vec3{number(),number(),number()};yaw=number();pitch=number();}
+   else if(opt=="--ground"){float x=number(),z=number();position=vec3{x,-1e5f,z};yaw=number();pitch=number();}
+   else if(opt=="--seated")seated=true;
+   else if(opt=="--map")map=true;
+   else if(opt=="--menu")menu=true;
+   else if(opt=="--drone")drone=true;
+   else if(opt=="--camcorder")lens=1;
+   else if(opt=="--no-hud")hide=true;
+   else if(opt=="--stats")stats=true;
+   else if(opt=="--mute")mute=true;
+   else if(opt=="--guide")guide=true;
+   else throw std::runtime_error("Unknown flag "+opt+"  (see --help)");
+  }
+ }
+ bool batch()const{return frames>0||!capture.empty();}
+};
+const char* usage=R"(Harbour   香港
+  --places           Open the illustrated destination browser
+  --place CODE       mong-kok, braemar, lugard, harbour, mikiki, dragon,
+                     office, home, peak, cecil, summit, train
+  --enter [--floor N]   Enter the building in front of the current position
+  --station MOK [--line TWL --platform 2 --branch TWL] [--street]
+  --ride SECONDS     Travel on the selected service, from the arrival time
+  --seated           Sit on the nearest bench during --ride
+  --dwell SECONDS    Stand on the platform at this offset from arrival
+  --ground X Z YAW PITCH   Set position at terrain level, angles in radians
+  --at X Y Z YAW PITCH     Coordinates in metres relative to HK1980 835000 E,
+                          820000 N, positive Z south, height in HKPD
+  --layer MOK        Use the specified station floor with --at
+  --seed N --time SEC --weather 0..4 --quality 0..2 --scale 0.25..2
+  --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
+  --drone --camcorder --map --menu --guide --no-hud --stats --mute
+  --capture FILE.png --benchmark FRAMES
+)";
+
+struct Harbour: Explore {
+ GLFWwindow* win=nullptr;
+ Options options;
+ double last=0,startup=0,lastFPS=0,acc=0;
+ int fpsFrames=0,frame=0;
+ bool jump=false,click=false,drag=false,dragged=false,ignoreM=false,firstLook=true,paused=false;
+ vec2 pointer{},dragStart{};
+ vector<double> frameTimes;
+ int savedX=0,savedY=0,savedW=0,savedH=0;
+ bool key(int k)const{return glfwGetKey(win,k)==GLFW_PRESS;}
+ int stationId(const string&name){
+  auto it=db.ids.find(name);
+  if(it==db.ids.end())throw std::runtime_error("Unknown station "+name);
+  return it->second;
+ }
+ void start(){
+  double loading=glfwGetTime();
+  init();r.init();
+  setQuality(options.quality);r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
+  view=options.fov;bob=options.bob;lens=options.lens;
+  int w,h;glfwGetFramebufferSize(win,&w,&h);r.resize(w,h);ui.start(w,h,{},false);
+  ui.hidden=options.hide;ui.debug=options.stats;
+  home();
+  if(!options.place.empty()){
+   auto it=std::find_if(places.begin(),places.end(),[&](auto&t){return t.code==options.place;});
+   if(it==places.end())throw std::runtime_error("Unknown place "+options.place);
+   visitPlace(it-places.begin());
+   if(options.atmosphere)r.weather=options.weather;
+  }
+  if(!options.station.empty()||options.ride){
+   int id=stationId(options.station.empty()?"MOK":options.station);
+   if(options.street)visitStreet(id);
+   else{
+    bool found=false;
+    for(auto ref:rail.departures.at(id)){
+     auto&line=rail.services[ref.line];auto&s=line.stops[ref.index];
+     if(!options.line.empty()&&options.line!=line.line)continue;
+     if(!options.branch.empty()&&options.branch!=line.branch)continue;
+     if(!options.platform.empty()&&options.platform!=s.number)continue;
+     platform(ref,options.dwell?-*options.dwell:6.f);found=true;
+     if(options.ride){
+      rail.meet(ref,-*options.ride);
+      auto tr=line.state(rail.clock,0);
+      if(tr.line<0)throw std::runtime_error("Requested time is outside this trip");
+      ride(tr);r.time=*options.ride;
+     }
+     break;
+    }
+    if(!found)throw std::runtime_error("No service matches station and platform");
+   }
+  }
+  if(options.position){
+   reset();auto p=*options.position;
+   int layer=options.layer.empty()?-1:stationId(options.layer);
+   player.place(p.y<-99999?db.floorPoint(p):p,0,layer);
+  }
+  if(options.time){r.time=*options.time;if(options.station.empty()&&!riding())rail.clock=r.time;}
+  if(options.seated&&riding())sit();
+  if(options.yaw)player.yaw=(riding()?rail.viewYaw:0)+*options.yaw;
+  if(options.pitch)player.pitch=clamp(*options.pitch,-1.546f,1.546f);
+  if(options.enter){
+   if(!rooms.active()){city.update(player.p,true);if(!rooms.interact(city,player))throw std::runtime_error("No building is facing this position");}
+   if(options.floor!=rooms.plan.level)floorStep(options.floor-rooms.plan.level);
+  }
+  if(options.drone&&!player.flying){drone();ui.until=0;}
+  camera();
+  if(options.map)ui.showMap(player.mode>=0?player.mode:db.nearest(player.p));
+  if(options.menu)ui.panel=MENU;
+  if(options.choosePlaces)ui.panel=PLACES;
+  if(options.guide)directions();
+  if(!options.batch()){sound.open();if(options.mute)sound.toggle();}
+  pointerMode();
+  auto p=player.p;
+  std::cerr<<std::fixed<<std::setprecision(3)<<"Loaded "<<db.stations.size()<<" stations, "<<rail.services.size()<<" services in "<<glfwGetTime()-loading<<" s.\n"
+    <<"Player "<<p.x<<" "<<p.y<<" "<<p.z<<"  yaw "<<player.yaw<<"  pitch "<<player.pitch<<"  layer "<<player.mode<<"\n";
+  startup=last=lastFPS=glfwGetTime();
+ }
+ void pointerMode(){
+  firstLook=true;drag=dragged=click=false;
+  if(options.batch())return;
+  bool look=ui.panel==PLAY;
+  glfwSetInputMode(win,GLFW_CURSOR,look?GLFW_CURSOR_DISABLED:GLFW_CURSOR_NORMAL);
+#ifndef __EMSCRIPTEN__
+  if(look&&glfwRawMouseMotionSupported())glfwSetInputMode(win,GLFW_RAW_MOUSE_MOTION,GLFW_TRUE);
+  if(!look)glfwSetCursorPos(win,savedW>0?savedW/2:r.sw*.5f,savedH>0?savedH/2:r.sh*.5f);
+#endif
+ }
+ void panel(Panel p){
+  if(p==MAP){
+   int id=player.mode>=0?player.mode:db.nearest(player.p);
+   ui.showMap(id);
+   for(size_t i=0;i<rail.departures[id].size();i++)if(rail.departures[id][i].line==chosen.line)ui.departure=i;
+  }else if(p==MENU){ui.editSeed=false;ui.seedInput=to_string(seed);}
+  ui.panel=p;pointerMode();acc=0;jump=false;last=glfwGetTime();
+ }
+ void field(float delta){
+  view=clamp(view+delta,35.f,108.f);
+  if(ui.panel==PLAY)ui.notify("Vertical FOV    "+integer(int(view))+"°",1.3f);
+ }
+ void act(Action a){
+  switch(a){
+   case NONE:break;
+   case RESUME:panel(PLAY);break;
+   case OPENMAP:panel(MAP);break;
+   case OPENPLACES:panel(PLACES);break;
+   case VISIT:visitPlace(ui.spot);ui.notify(places.at(ui.spot).name);panel(PLAY);break;
+   case TRAVEL:platform(rail.departures.at(ui.selected).at(ui.departure));panel(PLAY);break;
+   case STREET:visitStreet(ui.selected);panel(PLAY);break;
+   case RESET:home();panel(PLAY);break;
+   case WEATHER:r.weather=ui.option;break;
+   case QUALITY:setQuality(ui.option);city.reset();break;
+   case APPLY:
+    if(ui.seedInput.empty())ui.seedInput=to_string(seed);
+    seed=u32(std::min(std::strtoull(ui.seedInput.c_str(),nullptr,10),4294967295ULL));
+    ui.seedInput=to_string(seed);ui.editSeed=false;city.reset();reload=true;panel(PLAY);
+    ui.notify("Generated seed "+ui.seedInput);break;
+   case LENS:
+    if(player.flying)drone();
+    lens=ui.option;break;
+   case BOB:bob=bob>=1?0:bob+.5f;break;
+   case DRONE:drone();if(player.flying)lens=0;panel(PLAY);break;
+   case FIELD:field(ui.option);break;
+   case EXIT:glfwSetWindowShouldClose(win,1);break;
+   default:break;
+  }
+ }
+ void search(){
+  ui.scroll=0;auto v=ui.matches();
+  if(v.empty())return;
+  int id=v.front();
+  for(auto j:v)if(db.stations[j].code==upper(ui.query)||upper(db.stations[j].en)==upper(ui.query))id=j;
+  ui.choose(id,false);
+ }
+ void type(u32 c){
+  if(ui.panel==MAP&&c>=32&&c<0x110000){
+   if(ignoreM&&(c=='M'||c=='m')){ignoreM=false;return;}
+   if(ui.query.size()>=48)return;
+   if(c<128)ui.query+=char(c);
+   else if(c<2048){ui.query+=char(192|(c>>6));ui.query+=char(128|(c&63));}
+   else if(c<65536){ui.query+=char(224|(c>>12));ui.query+=char(128|((c>>6)&63));ui.query+=char(128|(c&63));}
+   search();
+  }
+  if(ui.panel==MENU&&ui.editSeed&&c>='0'&&c<='9'&&ui.seedInput.size()<10)ui.seedInput+=char(c);
+ }
+ void fullscreen(){
+#ifndef __EMSCRIPTEN__
+  if(glfwGetWindowMonitor(win))glfwSetWindowMonitor(win,nullptr,savedX,savedY,savedW,savedH,0);
+  else{
+   glfwGetWindowPos(win,&savedX,&savedY);glfwGetWindowSize(win,&savedW,&savedH);
+   auto m=glfwGetPrimaryMonitor();auto v=glfwGetVideoMode(m);
+   glfwSetWindowMonitor(win,m,0,0,v->width,v->height,v->refreshRate);
+  }
+#endif
+ }
+ void press(int code,int action,int mods){
+  if(action==GLFW_RELEASE)return;
+  bool repeat=action==GLFW_REPEAT;
+  if(code==GLFW_KEY_F11&&!repeat){fullscreen();return;}
+  if(ui.panel==PLACES){
+   if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_P){panel(PLAY);return;}
+   if(code==GLFW_KEY_M){ignoreM=true;panel(MAP);return;}
+   if(code==GLFW_KEY_ENTER&&!repeat){act(VISIT);return;}
+   int delta=code==GLFW_KEY_LEFT?-1:code==GLFW_KEY_RIGHT?1:code==GLFW_KEY_DOWN?4:code==GLFW_KEY_UP?-4:0;
+   ui.spot=(ui.spot+12+delta)%12;return;
+  }
+  if(ui.panel==MAP){
+   if(code==GLFW_KEY_ESCAPE){panel(PLAY);return;}
+   if(code==GLFW_KEY_ENTER&&!repeat&&!ui.matches().empty()){act((mods&GLFW_MOD_SHIFT)?STREET:TRAVEL);return;}
+   if(code==GLFW_KEY_BACKSPACE&&!ui.query.empty()){
+    size_t i=ui.query.size()-1;while(i>0&&(ui.query[i]&192)==128)i--;
+    ui.query.erase(i);search();return;
+   }
+   if(code==GLFW_KEY_DOWN||code==GLFW_KEY_UP){
+    auto list=ui.matches();if(list.empty())return;
+    int index=std::find(list.begin(),list.end(),ui.selected)-list.begin();
+    index=clamp(index+(code==GLFW_KEY_UP?-1:1),0,int(list.size())-1);
+    ui.choose(list[index],false);ui.scroll=max(0,index-3);
+   }
+   if(code==GLFW_KEY_RIGHT||code==GLFW_KEY_LEFT||code==GLFW_KEY_TAB){
+    int n=rail.departures[ui.selected].size();
+    ui.departure=(ui.departure+n+(code==GLFW_KEY_LEFT?-1:1))%n;
+   }
+   return;
+  }
+  if(ui.panel==MENU){
+   if(code==GLFW_KEY_ESCAPE)panel(PLAY);
+   if(code==GLFW_KEY_ENTER&&!repeat)act(ui.editSeed?APPLY:RESUME);
+   if(code==GLFW_KEY_BACKSPACE&&ui.editSeed&&!ui.seedInput.empty())ui.seedInput.pop_back();
+   return;
+  }
+  if(code==GLFW_KEY_LEFT_BRACKET)field(-2);
+  if(code==GLFW_KEY_RIGHT_BRACKET)field(2);
+  if(repeat)return;
+  switch(code){
+   case GLFW_KEY_SPACE:jump=true;break;
+   case GLFW_KEY_ESCAPE:panel(MENU);break;
+   case GLFW_KEY_M:ignoreM=true;panel(MAP);break;
+   case GLFW_KEY_P:panel(PLACES);break;
+   case GLFW_KEY_F3:ui.debug=!ui.debug;break;
+   case GLFW_KEY_F:drone();if(player.flying)lens=0;break;
+   case GLFW_KEY_H:ui.hidden=!ui.hidden;break;
+   case GLFW_KEY_E:interact();break;
+   case GLFW_KEY_PAGE_UP:floorStep(1);break;
+   case GLFW_KEY_PAGE_DOWN:floorStep(-1);break;
+   case GLFW_KEY_X:if(riding())sit();break;
+   case GLFW_KEY_T:wait();break;
+   case GLFW_KEY_G:directions();break;
+   case GLFW_KEY_B:lens=1-lens;ui.notify(lens?"Camcorder":player.flying?"Drone":"Eyes");break;
+   case GLFW_KEY_R:if(rooms.active())leaveBuilding();else visitStreet(player.mode>=0?player.mode:db.nearest(player.p));break;
+   case GLFW_KEY_V:r.weather=(r.weather+1)%5;ui.notify(skies[r.weather]);break;
+   case GLFW_KEY_N:sound.toggle();ui.notify(sound.enabled?"Sound on":"Sound off");break;
+   default:break;
+  }
+ }
+ void look(vec2 delta){
+  float gain=.00225f*view/66.f;
+  player.yaw+=delta.x*gain;player.pitch=clamp(player.pitch-delta.y*gain,-1.546f,1.546f);
+ }
+ void cursor(double x,double y){
+  vec2 pos(x,y),delta=pos-pointer;pointer=pos;
+  if(firstLook){firstLook=false;return;}
+  if(ui.panel==PLAY)look(delta);
+  if(drag&&ui.panel==MAP){
+   if(distance(dragStart,pointer)>4)dragged=true;
+   if(dragged){int w,h;glfwGetWindowSize(win,&w,&h);ui.pan-=delta*ui.w/(max(w,1)*ui.zoom);}
+  }
+ }
+ void button(int action){
+  if(ui.panel==PLAY)return;
+  if(action==GLFW_PRESS){
+   int w,h;glfwGetWindowSize(win,&w,&h);
+   dragStart=pointer;dragged=false;
+   drag=ui.panel==MAP&&pointer.x*ui.w/max(1,w)>322&&pointer.y*ui.h/max(1,h)<ui.h-96;
+  }else{if(!dragged)click=true;drag=dragged=false;}
+ }
+ void wheel(float amount){
+  if(ui.panel==PLAY)field(-amount*2);
+  if(ui.panel==MAP)ui.wheel(amount);
+ }
+ Controls input(){
+  Controls c;
+  c.fwd=key(GLFW_KEY_W)-key(GLFW_KEY_S);c.strafe=key(GLFW_KEY_D)-key(GLFW_KEY_A);
+  c.sprint=key(GLFW_KEY_LEFT_SHIFT)||key(GLFW_KEY_RIGHT_SHIFT);
+  c.super=key(GLFW_KEY_Q)||(c.sprint&&key(GLFW_KEY_LEFT_ALT));
+  c.duck=key(GLFW_KEY_C)||key(GLFW_KEY_LEFT_CONTROL);
+  c.vertical=key(GLFW_KEY_SPACE)-c.duck;c.jump=jump;return c;
+ }
+ void render(){
+  double now=glfwGetTime();float delta=clamp(float(now-last),0.f,.18f);last=now;
+  fpsFrames++;
+  if(now-lastFPS>.55){ui.fps=fpsFrames/(now-lastFPS);fpsFrames=0;lastFPS=now;}
+  int w,h,ww,hh;glfwGetFramebufferSize(win,&w,&h);glfwGetWindowSize(win,&ww,&hh);
+  if(w<=0||h<=0||ww<=0||hh<=0)return;
+  ui.now=now-startup;ui.start(w,h,pointer*vec2(float(w)/ww,float(h)/hh),click);click=false;
+  r.resize(w,h);
+  if(ui.panel==PLAY){
+   auto in=input();
+   constexpr double dt=1./120;
+   acc+=options.batch()?(frame==0?0:1./30):delta;
+   while(acc>=dt){tick(in,float(dt));acc-=dt;in.jump=jump=false;}
+   trim();
+  }
+  if(ui.panel!=MAP&&ui.panel!=PLACES){
+   camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");r.begin();if(rooms.active())rooms.draw(r);else city.draw(r);r.finish();
+   sound.rain=presets[r.weather].rain*(1-r.cam.interior);
+   sound.indoor=r.cam.interior;sound.road=rooms.active()?0.f:clamp(1-city.nearestCar/25.f,0.f,1.f);
+   sound.speed=riding()?rail.onboard.speed:0;
+  }else{glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,w,h);glDisable(GL_DEPTH_TEST);}
+  display();
+  if(ui.soundToggle){sound.toggle();ui.soundToggle=false;}
+  if(ui.action!=NONE){auto a=ui.action;ui.action=NONE;act(a);}
+  if(options.batch())glFinish();
+  if(frame==0&&options.batch())std::cerr<<r.triangles<<" triangles, "<<r.draws<<" draws, GL "<<glGetError()<<", first frame "<<(glfwGetTime()-now)*1000<<" ms\n";
+  if(frame>=3&&options.frames>0)frameTimes.push_back((glfwGetTime()-now)*1000);
+  if(options.batch()&&(options.frames==0||frame>=options.frames+2)){
+   if(!options.capture.empty())r.capture(options.capture);
+   if(frameTimes.size()){
+    std::sort(frameTimes.begin(),frameTimes.end());
+    double ms=std::accumulate(frameTimes.begin(),frameTimes.end(),0.)/frameTimes.size();
+    std::cout<<r.w<<" × "<<r.h<<"  "<<frameTimes.size()<<" samples  "<<1000/ms<<" FPS  average "<<ms<<" ms  p95 "<<frameTimes[size_t(.95*frameTimes.size())]<<" ms\n";
+   }
+   glfwSetWindowShouldClose(win,GLFW_TRUE);
+  }
+  glfwSwapBuffers(win);frame++;ignoreM=false;
+ }
+};
+Harbour* app(GLFWwindow*w){return static_cast<Harbour*>(glfwGetWindowUserPointer(w));}
+int run(int argc,char**argv){
+ auto g=std::make_unique<Harbour>();
+ auto&o=g->options;o.parse(argc,argv);
+ if(o.help){std::cout<<usage;return 0;}
+ glfwSetErrorCallback([](int code,const char*description){std::cerr<<"GLFW "<<code<<"  "<<description<<"\n";});
+ if(!glfwInit())throw std::runtime_error("Unable to start GLFW. Use a graphical session or xvfb-run for captures.");
+#ifndef __EMSCRIPTEN__
+ glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
+ glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
+ if(o.batch())glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+#else
+ glfwWindowHint(GLFW_CLIENT_API,GLFW_OPENGL_ES_API);
+ glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,0);
+#endif
+ GLFWwindow*win=g->win=glfwCreateWindow(o.width,o.height,"Harbour   香港",nullptr,nullptr);
+ if(!win)throw std::runtime_error("Unable to create an OpenGL 3.3 window");
+ glfwMakeContextCurrent(win);
+#ifndef __EMSCRIPTEN__
+ glewExperimental=GL_TRUE;
+ if(glewInit()!=GLEW_OK)throw std::runtime_error("Could not initialize GLEW");
+ glGetError();
+ glfwSwapInterval(o.batch()?0:1);
+#endif
+ glfwSetWindowUserPointer(win,g.get());
+ glfwSetKeyCallback(win,[](GLFWwindow*w,int k,int sc,int action,int mods){app(w)->press(k,action,mods);});
+ glfwSetCharCallback(win,[](GLFWwindow*w,unsigned int c){app(w)->type(c);});
+ glfwSetCursorPosCallback(win,[](GLFWwindow*w,double x,double y){app(w)->cursor(x,y);});
+ glfwSetMouseButtonCallback(win,[](GLFWwindow*w,int button,int action,int mods){if(button==GLFW_MOUSE_BUTTON_LEFT)app(w)->button(action);});
+ glfwSetScrollCallback(win,[](GLFWwindow*w,double dx,double dy){app(w)->wheel(dy);});
+ glfwSetWindowFocusCallback(win,[](GLFWwindow*w,int focus){
+  auto*g=app(w);if(!focus&&g->ui.panel==PLAY&&!g->options.batch())g->panel(MENU);
+ });
+ g->start();
+#ifdef __EMSCRIPTEN__
+ emscripten_set_main_loop_arg([](void*p){glfwPollEvents();static_cast<Harbour*>(p)->render();},g.release(),0,1);
+#else
+ while(!glfwWindowShouldClose(win)){glfwPollEvents();g->render();}
+ g.reset();skyline.reset();skyline.landmarks.clear();glfwDestroyWindow(win);glfwTerminate();
+#endif
+ return 0;
+}
+int main(int argc,char**argv){
+ try{return run(argc,argv);}
+ catch(const std::exception&e){std::cerr<<"Harbour failed to start. "<<e.what()<<std::endl;return 1;}
+}

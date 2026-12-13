@@ -1,0 +1,308 @@
+#pragma once
+#include "passages.hpp"
+#include "ambient.hpp"
+#include "rail.hpp"
+#include "skyline.hpp"
+struct Tile{
+ Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
+ Groups shells,ground,fixtures,roadsGeo; Passages bridges;
+ void init(Key kk,int level){
+  k=kk;lod=level;
+  buildings=db.blocks.load(k);
+  buildings.erase(std::remove_if(buildings.begin(),buildings.end(),natureOpenBay),buildings.end());
+  if(lod>=1)roads=db.streets.load(k);
+  if(lod>=2){paths=db.paths.load(k);loops=db.traffic.load(k);bridges.build(k);}
+  for(auto&f:buildings){
+   if(skyline.has(f.id))continue;
+   if(level==0&&f.b-f.a<13)continue;
+   Architecture t(f);
+   shell(shells.get(at(f.p[0],0),lod>=2?38.f:96.f),f,t,lod<2);
+  }
+  auto&g=ground.get(center(k),160.f);
+  Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod);
+  if(lod>0)for(auto&f:roads){
+   auto&g=roadsGeo.get(at((f.p.front()+f.p.back())*.5f,0),lod==2?38.f:125.f);
+   if(f.k==2&&!natureRoad(g,fixtures,f,lod))Surface::road(g,f,lod-1);
+   if(f.k==5){
+    Surface::park(g,f);
+    if(f.sub==1&&lod>1){
+     int i=0;
+     for(auto q:f.p)if((hash32(f.id+i++)%8)==0)tree(fixtures.get(q),db.floorPoint(q),f.id+i,5.6f,false);
+    }
+   }
+   if(f.k==3&&f.sub<=2&&lod>1){
+    for(size_t j=1;j<f.p.size();j++){
+     vec3 a=f.p[j-1],b=f.p[j],r=out(unit(b-a));
+     for(float side:{-.72f,.72f})Surface::strip(g,a+r*side,b+r*side,r,.115f,.102f,chrome,f.flags?5.4f:0.f);
+    }
+   }
+  }
+  if(lod>=2)props();
+  natureTile(g,fixtures,k,lod);
+  shells.bake();ground.bake();roadsGeo.bake();fixtures.bake();
+ }
+ void props(){
+  for(auto&f:roads){
+   vec3 p=f.p[0];auto&m=fixtures.get(p,48);
+   if(f.k==4){
+    vec3 d=X;float best=1e6,w=7;string name;
+    for(auto&rd:roads)if(rd.k==2&&rd.sub<=6&&!(rd.flags&96))for(size_t i=1;i<rd.p.size();i++){
+     auto a=rd.p[i-1],b=rd.p[i];float l=dist(p,foot(p,a,b));
+     if(l<best){best=l;d=unit(b-a);w=rd.a;name=rd.name;}
+    }
+    auto q=db.floorPoint(p);
+    if((f.sub==1||f.sub==2)&&best<2)crossing(m,p,d,w,f.sub==2);
+    if(f.sub==3)streetlight(m,q,out(d),true);
+    if(f.sub==4)busStop(m,q,d,f.name);
+    if(f.sub==5)bench(m,q,d);
+    if(f.sub==6){m.tube(q,q+Y*.94f,.28f,.24f,0xff8423);m.tube(q+Y*.76f,q+Y*.83f,.26f,.26f,rubber);}
+    if(f.sub==10)tree(m,q,f.id,5.4f,true);
+   }
+   if(f.k==2&&f.sub>=2&&f.sub<=5&&!(f.flags&96)){
+    RNG rng(f.id);
+    for(size_t j=1;j<f.p.size();j++){
+     auto a=f.p[j-1],b=f.p[j];auto d=unit(b-a),r=out(d);float l=dist(a,b);
+     if(l<12.f)continue;
+     float s=rng.yes(.5f)?-1:1;
+     vec3 off=r*(f.a*.5f+.74f)*s;
+     if(rng.yes(.49f))roadSign(m,db.floorPoint(a+d*3.f+off),d*(-s),f.name);
+     for(float t=8.f;t<l;t+=26.f){
+      vec3 q=db.floorPoint(a+d*t+off);
+      streetlight(m,q,-r*s,true);
+      if(rng.yes(.32f))tree(m,db.floorPoint(a+d*(t+3.1f)+off),f.id+int(t),rng.range(4.5f,7.f),false);
+     }
+     if(f.sub<5&&rng.yes(.63f)){
+      for(float t=3;t<l-4;t+=2.5f){
+       vec3 q=db.floorPoint(a+d*t+off*.956f),v=db.floorPoint(a+d*(t+2.5f)+off*.956f);
+       m.bar(q,q+Y*.91f,.056f,.062f,chrome);m.bar(q+Y*.91f,v+Y*.91f,.051f,.047f,chrome);
+       m.bar(q+Y*.33f,v+Y*.33f,.043f,.043f,chrome);
+       for(int j=1;j<=6;j++){
+        vec3 c=mix(q,v,j/7.f);m.box(c+Y*.62f,d,.026f,.61f,.026f,chrome);
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+};
+struct Facing{
+ vec3 a,b;int level;Cluster geo;
+};
+struct City{
+ map<Key,std::unique_ptr<Tile>> tiles;
+ map<pair<u32,int>,Facing> faces;
+ vector<std::unique_ptr<Metro>> stations;
+ GPU far;vec3 origin=vec3(1e6),focus=vec3(1e6);
+ int quality=2;
+ Metro* station(int id){for(auto&m:stations)if(m->id==id)return m.get();return nullptr;}
+ void ensureStation(int id){
+  if(!station(id)){auto m=std::make_unique<Metro>();m->load(id);stations.push_back(std::move(m));}
+ }
+ void reset(){skyline.reset();tiles.clear();faces.clear();stations.clear();origin=focus=vec3(1e6);}
+ void update(vec3 eye,bool full=false,bool underground=false){
+  if(!full&&dist(eye,focus)<3.5f)return;
+  focus=eye;skyline.init();
+  if(dist(eye,origin)>122&&!underground){origin=eye;Mesh m;horizon(m,eye,quality);far.upload(m);}
+  int nearest=db.nearest(eye);
+  stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){return dist(m->s.platform,eye)>690&&nearest!=m->id;}),stations.end());
+  for(int i=0;i<int(db.stations.size());i++)if(dist(eye,db.stations[i].platform)<452)ensureStation(i);
+  if(underground)return;
+  int radius=quality>=2?5:quality==1?4:3;
+  Key k=key(eye);
+  vector<pair<float,Key>> pending;
+  for(int i=-radius;i<=radius;i++)for(int j=-radius;j<=radius;j++){
+   Key a(k.first+i,k.second+j);float d=dist(center(a),eye);
+   if(d<radius*T+30.f)pending.push_back({d,a});
+  }
+  for(auto it=tiles.begin();it!=tiles.end();)if(dist(center(it->first),eye)>radius*T+108)it=tiles.erase(it);else ++it;
+  std::sort(pending.begin(),pending.end());
+  int made=0;
+  for(auto [d,a]:pending){
+   int l=d<(quality==0?219:248)?2:d<(quality==0?294:420)?1:0;
+   auto it=tiles.find(a);
+   if(it!=tiles.end()&&it->second->lod>=l)continue;
+   if(!full&&made++>1){focus=vec3(1e6);break;}
+   auto tile=std::make_unique<Tile>();tile->init(a,l);tiles[a]=std::move(tile);
+  }
+  const float range=quality==2?112:quality==1?85:44;
+  for(auto it=faces.begin();it!=faces.end();){
+   auto&e=it->second;
+   if(dist(foot(eye,e.a,e.b),eye)>range+12)it=faces.erase(it);else ++it;
+  }
+  for(auto&[key,tile]:tiles)if(tile->lod==2&&dist(center(key),eye)<280){
+   for(auto&f:tile->buildings){
+    if(skyline.has(f.id)||f.b<eye.y-8||f.a>eye.y+40||f.sub>=10||f.sub==3)continue;
+    Architecture type(f);
+    for(int i=0;i<int(f.p.size());i++){
+     vec3 a=f.p[i],b=f.p[(i+1)%f.p.size()];
+     float d=dist(foot(eye,a,b),eye);if(d>range||dist(a,b)<1.9f)continue;
+     Edge e(f,i,type);
+     if(!e.cls&&d>36)continue;
+     int lod=d<(quality>1?37.f:quality==1?26.f:10.f)?2:d<(quality>1?66.f:quality==1?48.f:22.f)?1:0;
+     if(lod==0&&!e.shop)continue;
+     auto index=std::make_pair(f.id,i);auto it=faces.find(index);
+     if(it!=faces.end()&&it->second.level==lod)continue;
+     if(!full&&made++>14){focus=vec3(1e6);return;}
+     auto&face=faces[index];face.a=e.a;face.b=e.b;face.level=lod;
+     auto&m=face.geo.m;
+     if(e.shop)shopRow(m,f,i,e,type,max(1,lod));
+     if(lod>=1)detailBays(m,f,i,e,type,lod);
+     face.geo.bake();
+    }
+   }
+  }
+ }
+ Railway rail;
+ Crowd crowd;
+ GPU peopleGPU,carsGPU;
+ Mesh peopleMesh,carsMesh;
+ float nearestCar=100,nearestPerson=100;
+ // Soften the contact between moving objects and the road without updating
+ // the cached light maps. Clip the decal to the same triangles as the road.
+ static void contact(Mesh&m,vec3 p,vec3 d,float width,float depth){
+  vec3 r=out(d);
+  vec3 u=r*width*.5f,v=d*depth*.5f;
+  bool car=width>1.5f;
+  Paint paint(0x040808,SHADOW,car?2:1);
+  size_t end=m.idx.size(),first=m.v.size();
+  Surface::groundPoly(m,{p-u-v,p+u-v,p+u+v,p-u+v},paint,car?.098f:.091f,1);
+  for(size_t j=first;j<m.v.size();j++){
+   vec3 q=m.v[j].pos-p;m.v[j].uv=vec2(dot(q,r)/width,dot(q,d)/depth)+.5f;
+  }
+  m.transparent.insert(m.transparent.end(),m.idx.begin()+end,m.idx.end());m.idx.resize(end);
+ }
+ void populate(Renderer&r){
+  auto&c=r.cam;auto eye=c.eye;auto time=r.time;
+  peopleMesh.clear();carsMesh.clear();
+  nearestCar=100;nearestPerson=100;
+  struct Ped{vec3 p,d;float phase,dist;u32 id;bool wet,inside;};
+  vector<Ped> people;
+  auto walks=[&](const Feature&f,bool inside){
+   if(f.sub!=1&&f.sub!=23)return;
+   RNG random(f.id+uint(f.p.front().x*10+321000)*35401u+uint(f.p.front().z*10+333000));
+   if(abs(f.p.front().y-eye.y)>3.35f||dist(f.p.front(),eye)>125)return;
+   float l=0;for(size_t j=1;j<f.p.size();j++)l+=distance(f.p[j-1],f.p[j]);
+   if(l<2.8f)return;
+   int count=min(9,int(l/(inside?15.f:12.f)+random.f()));
+   for(int i=0;i<count;i++){
+    auto id=random.next();float speed=random.range(1.02f,1.53f);
+    float t=fmod(time*speed+random.f()*l*2,l*2);
+    vec3 d=X;vec3 p=along(f.p,max(.01f,min(l-.01f,t>l?2*l-t:t)),l,d);
+    if(t>l)d=-d;
+    p+=out(d)*random.range(-.41f,.41f);
+    if(!inside){
+     float y=db.ground(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.062f;
+    }else p.y+=.018f;
+    float dis=distance(eye,p);
+    if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||
+       !c.intersects(p-vec3(.8f,.2f,.8f),p+vec3(.8f,2.4f,.8f)))continue;
+    people.push_back({p,d,(time*speed)/2.6f+random.f(),dis,id,!inside&&presets[r.weather].rain>.3f,inside});
+   }
+  };
+  if(c.interior>.05f)for(auto&m:stations)for(auto f:m->links)walks(*f,true);
+  std::set<u32> seen;vector<vec3> cars;
+  if(c.interior<.99f)for(auto&[k,t]:tiles)if(t->lod==2&&dist(center(k),eye)<231){
+   for(auto&f:t->paths)if(!(f.flags&8))walks(f,false);
+   for(auto&f:t->loops)if(seen.insert(f.id).second){
+    RNG rng(f.id+374);
+    int count=max(1,int(f.a/117.f));float speed=rng.range(5.2f,9.3f);
+    float clock=time*speed+f.a*rng.f();
+    for(int j=0;j<count;j++){
+     auto id=rng.next();int kind=rng.i(10);
+     float t=clock+j*f.a/count;
+     vec3 d=X;
+     auto p=along(f.p,t,f.a,d);float dis=dist(p,eye);
+     if(dis>108)continue;
+     vec3 ahead=along(f.p,t+2.6f,f.a,d),behind=along(f.p,t+f.a-2.6f,f.a,d);d=unit(horiz(ahead-behind));
+     p=db.floorPoint(p,.074f);
+     nearestCar=min(nearestCar,distance(p,eye));
+     if(dot(p-eye,c.dir)<-5||!c.intersects(p-vec3(5.8f,1,5.8f),p+vec3(5.8f,4.6f,5.8f)))continue;
+     bool overlap=false;for(auto q:cars)if(dist(p,q)<5.4f)overlap=true;
+     if(overlap)continue;
+     cars.push_back(p);car(carsMesh,p,d,kind<4?1:kind==9?2:0,id,dis<29);
+     contact(carsMesh,p,d,kind==9?3.77f:2.61f,kind==9?12.4f:5.74f);
+    }
+   }
+  }
+  std::sort(people.begin(),people.end(),[](auto&a,auto&b){return a.dist<b.dist;});
+  vector<vec3> drawn;
+  for(auto&w:people){
+   if(drawn.size()>=size_t(quality==0?6:quality==1?13:24))break;
+   bool overlap=false;for(auto q:drawn)if(dist(w.p,q)<.86f)overlap=true;
+   if(overlap)continue;
+   drawn.push_back(w.p);nearestPerson=min(nearestPerson,w.dist);
+   crowd.walker(peopleMesh,w.p,w.d,w.dist,w.phase,w.id,w.wet);
+   if(w.inside)peopleMesh.pane(w.p+Y*.013f,out(w.d)*.872f,w.d*1.204f,{0x0b1216,SHADOW,1});
+   else contact(peopleMesh,w.p,w.d,.87f,1.304f);
+  }
+  peopleGPU.upload(peopleMesh,GL_STREAM_DRAW);carsGPU.upload(carsMesh,GL_STREAM_DRAW);
+ }
+ void draw(Renderer&r){
+  auto&c=r.cam;
+  if(c.interior<.01f&&c.eye.y<db.ground(c.eye)+60&&!std::getenv("HARBOUR_NO_OCCLUSION")){
+   c.coverage.start(c.eye,c.vp);
+   for(auto&[key,t]:tiles)if(t->lod==2&&dist(center(key),c.eye)<232){
+    for(auto&f:t->buildings){
+     if(skyline.has(f.id)||f.sub>=10||f.b<c.eye.y-25)continue;
+     auto a=f.p.back();
+     for(auto b:f.p){
+      if(dot(c.eye-a,out(horiz(a-b)))<-.01f&&dist(a,c.eye)<144)
+       c.coverage.add(a,b,f.a+.35f,f.b-.35f);
+      a=b;
+     }
+    }
+   }
+  }
+  r.sunlight.prepare(r.world,r.fbo,r.w,r.h,c.eye,c.interior<.99f,r.weather,quality,focus.x>1e5,[&](auto add){
+   auto groups=[&](Groups&g){for(auto&[key,part]:g.parts)add(part.lo,part.hi,part.gpu);};
+   for(auto&[key,t]:tiles){
+    groups(t->shells);groups(t->ground);groups(t->roadsGeo);groups(t->fixtures);groups(t->bridges.elevated);
+   }
+   for(auto&[key,f]:faces)add(f.geo.lo,f.geo.hi,f.geo.gpu);
+   for(auto&m:stations)groups(m->street);
+   glActiveTexture(GL_TEXTURE11);
+   for(auto&[i,s]:skyline.landmarks)if(distance(c.eye,clamp(c.eye,s.lo,s.hi))<468){
+    if(s.lod<0)s.load(skyline.models,0);
+    add(s.lo,s.hi,s.mesh);
+   }
+  });
+  r.mark("shadow");populate(r);r.mark("crowd");rail.prepare(r.cam,quality);r.mark("rail_build");
+  r.world.set("doorCount",int(rail.portals.size()));r.world.list("doors",rail.portals);
+  vector<GPU*> draws;vector<Light> lights;vector<RectHole> holes;
+  bool inShaft=rail.riding>=0&&rail.services[rail.riding].inTunnel(rail.carS(rail.services[rail.riding],rail.onboard,rail.currentCar));
+  if(!inShaft){
+   for(auto&m:stations)if(dist(c.eye,m->s.platform)<460){
+    float range=quality==0?71:quality==1?114:155;
+    if(c.interior<.01f&&m->s.platform.y<db.ground(m->s.platform)-4.35f)range=34;
+    m->rooms.select(c,range,draws,lights,quality==0?3.1f:5.2f);
+   }
+   for(auto&[k,t]:tiles)t->bridges.subways.select(c,c.interior<.01f?31:124,draws,lights,5);
+  }
+  lights.insert(lights.end(),rail.fleet.lights.begin(),rail.fleet.lights.end());
+  r.environment(true,lights);rail.fleet.draw(r);r.mark("train");for(auto g:rail.trackDraws)r.draw(*g);r.mark("railtrack");if(c.interior>.05f)r.draw(peopleGPU);for(auto g:draws)r.draw(*g);
+  r.mark("stations");if(c.interior>.99f)return;
+  draws.clear();lights.clear();
+  for(auto&m:stations){
+   m->street.select(c,245,draws,lights);
+   holes.insert(holes.end(),m->holes.begin(),m->holes.end());
+  }
+  for(auto&[k,f]:faces)if(f.geo.visible(c,quality==0?45:124)&&dot(c.eye-f.a,out(unit(f.a-f.b)))>-2.25f){
+   draws.push_back(&f.geo.gpu);
+   if(dist(foot(c.eye,f.a,f.b),c.eye)<38)lights.insert(lights.end(),f.geo.lights.begin(),f.geo.lights.end());
+  }
+  for(auto&[k,t]:tiles){t->bridges.elevated.select(c,218,draws,lights,80);holes.insert(holes.end(),t->bridges.cuts.begin(),t->bridges.cuts.end());}
+  for(auto&[k,t]:tiles)t->fixtures.select(c,quality==0?48:142,draws,lights,95);
+  lights.insert(lights.end(),carsMesh.lights.begin(),carsMesh.lights.end());
+  r.environment(false,lights,holes);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
+  r.mark("cars");for(auto g:draws)r.draw(*g);r.mark("fronts");
+  draws.clear();
+  for(auto&[k,t]:tiles){
+   t->shells.select(c,quality==0?264:quality==1?590:900,draws,lights,1200);
+   t->ground.select(c,quality==0?286:quality==1?505:900,draws,lights,1200);
+   t->roadsGeo.select(c,quality==0?88:quality==1?241:430,draws,lights,880);
+  }
+  for(auto g:draws)r.draw(*g);
+  r.mark("bulk");skyline.draw(r);r.mark("skyline");r.draw(far);r.mark("land");
+ }
+};

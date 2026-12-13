@@ -1,0 +1,232 @@
+#pragma once
+#include "mesh.hpp"
+struct Shader{
+ GLuint id=0;
+ unordered_map<string,int> locations;
+ int loc(const string&name){
+  auto i=locations.find(name);if(i!=locations.end())return i->second;
+  return locations[name]=glGetUniformLocation(id,name.c_str());
+ }
+ void use(){glUseProgram(id);}
+ void set(string n,int v){glUniform1i(loc(n),v);}
+ void set(string n,float v){glUniform1f(loc(n),v);}
+ void set(string n,vec2 v){glUniform2fv(loc(n),1,value_ptr(v));}
+ void set(string n,vec3 v){glUniform3fv(loc(n),1,value_ptr(v));}
+ void set(string n,const mat4&m){glUniformMatrix4fv(loc(n),1,GL_FALSE,value_ptr(m));}
+ void list(string n,const vector<vec4>&v){if(!v.empty())glUniform4fv(loc(n),v.size(),value_ptr(v[0]));}
+ void init(string vs,string fs){
+  id=glCreateProgram();
+  for(auto file:{vs,fs}){
+#ifdef __EMSCRIPTEN__
+   string source="#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;precision highp sampler2DShadow;\n";
+#else
+   string source="#version 330 core\n";
+#endif
+   if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
+   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl");
+   if(file=="world.frag")source+=slurp("data/facade.glsl");
+   source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
+   GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
+   glShaderSource(s,1,&ptr,nullptr);glCompileShader(s);
+   GLint ok;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);char log[4096];
+   if(!ok){glGetShaderInfoLog(s,sizeof log,nullptr,log);throw std::runtime_error(file+" "+log);}
+   glAttachShader(id,s);glDeleteShader(s);
+  }
+  glLinkProgram(id);int ok;glGetProgramiv(id,GL_LINK_STATUS,&ok);
+  if(!ok){char log[4096];glGetProgramInfoLog(id,sizeof log,nullptr,log);throw std::runtime_error(log);}
+ }
+};
+#include "illumination.hpp"
+struct RectHole{vec3 center,r;float hw,hd,lo,hi;};
+#include "occlusion.hpp"
+struct Camera{
+ Coverage coverage;
+ vec3 eye{},dir=vec3(0,0,-1);float fov=71,roll=0,interior=0;
+ mat4 vp,inv;
+ array<vec4,6> planes;
+ bool intersects(vec3 lo,vec3 hi)const{
+  vec3 center=(hi+lo)*.5f-eye,half=(hi-lo)*.5f;
+  for(vec4 p:planes){
+   if(dot(vec3(p),center)+p.w+dot(abs(vec3(p)),half)<-.1f)return false;
+  }
+  return !coverage.hidden(lo,hi);
+ }
+ void update(float aspect){
+  coverage.reset();
+  vec3 up=Y*cos(roll)+unit(cross(dir,Y))*sin(roll);
+  // Project relative to the lens. With a world-space translation inside VP,
+  // subtracting 20 km floats after projection loses the millimetres separating
+  // signs, glazing, lane paint and the surfaces directly behind them.
+  vp=perspective(radians(fov),aspect,.075f,6400.f)*lookAt(vec3(0),dir,up);inv=inverse(vp);
+  mat4 tr=transpose(vp);int j=0;
+  for(int axis=0;axis<3;axis++)for(float s:{-1.f,1.f}){
+   auto p=tr[3]+tr[axis]*s;planes[j++]=p/max(1e-8f,length(vec3(p)));
+  }
+ }
+};
+struct Weather{float day=.19f,cloud=.8f,wet=1,rain=.62f;};
+const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0}};
+const string skies[]={"Blue hour","Clear noon","Midnight","Monsoon","Sunset"};
+struct Renderer{
+ int w=0,h=0,sw=0,sh=0,quality=2,triangles=0,draws=0,inst=-1;
+ float ratio=1,time=0,fade=1;int weather=0,lens=0;
+ Shader world,spare,sky,post,ui;
+ bool fast=false;
+ Sunlight sunlight;
+ GLuint blank=0,fbo=0,depth=0,scene=0,tex[16]={};
+ bool profile=false;
+ double prevStamp=0;
+ int lastTriangles=0;
+ void mark(const char*label){
+  if(!profile)return;
+  glFinish();double t=glfwGetTime();
+  if(prevStamp>0)std::cerr<<label<<" "<<(t-prevStamp)*1000<<" ms "<<triangles-lastTriangles<<" tri\n";
+  lastTriangles=triangles;prevStamp=t;
+ }
+ int skyIndex=-1;
+ Camera cam;
+ GPU overlay;
+ struct Layer {const GPU*mesh;mat4 frame;bool local;};
+ vector<Layer> glassQueue;
+ bool local=false;
+ mat4 frame{1};
+ void model(const mat4&basis){
+  if(!local)world.set("transformed",1);
+  frame=basis;local=true;world.set("object",frame);
+ }
+ void global(){
+  if(local)world.set("transformed",0);
+  local=false;
+ }
+ void loadTexture(int unit,string name,int channels=3){
+  int w,h,n;auto p=stbi_load(("data/"+name).c_str(),&w,&h,&n,channels);
+  if(!p)throw std::runtime_error("Cannot load "+name);
+  glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,tex[unit]);
+  glTexImage2D(GL_TEXTURE_2D,0,channels==1?GL_R8:GL_RGB8,w,h,0,channels==1?GL_RED:GL_RGB,GL_UNSIGNED_BYTE,p);
+  glGenerateMipmap(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+  stbi_image_free(p);
+ }
+ void loadArray(int unit,int size,string prefix){
+  glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[unit]);
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size,size,16,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+  for(int i=0;i<16;i++){
+   string name="data/materials/"+prefix+to_string(i)+".jpg";
+   int w,h,n;auto p=stbi_load(name.c_str(),&w,&h,&n,3);
+   if(!p||w!=size||h!=size)throw std::runtime_error(name);
+   glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,i,w,h,1,GL_RGB,GL_UNSIGNED_BYTE,p);stbi_image_free(p);
+  }
+  glGenerateMipmap(GL_TEXTURE_2D_ARRAY);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+ }
+ void configureMaterial(){
+  world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
+  world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("landmark",11);world.set("dome",12);
+  world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
+ }
+ void init(){
+  std::cerr<<"Renderer: "<<glGetString(GL_RENDERER)<<std::endl;
+  glGenVertexArrays(1,&blank);glBindVertexArray(blank);
+  glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+  glGenTextures(16,tex);loadTexture(8,"relief.jpg");loadArray(0,768,"");loadArray(1,512,"n");loadTexture(2,"letters.png",1);
+  loadTexture(3,"shops.jpg");loadTexture(4,"windows.jpg");loadTexture(5,"posters.jpg");loadTexture(14,"land.jpg");loadTexture(9,"nature.jpg");
+  if(std::ifstream("data/places.jpg"))loadTexture(10,"places.jpg");
+  else loadTexture(10,"relief.jpg");
+  sunlight.init();world.init("world.vert","world.frag");sky.init("full.vert","sky.frag");
+  post.init("full.vert","post.frag");ui.init("ui.vert","ui.frag");
+  configureMaterial();
+  sky.use();sky.set("dome",12);
+  post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);
+  ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("destinations",10);
+  glGenFramebuffers(1,&fbo);glGenTextures(1,&depth);glGenTextures(1,&scene);
+ }
+ void resize(int ww,int hh){
+  sw=ww;sh=hh;int nx=max(16,int(sw*ratio)),ny=max(16,int(sh*ratio));if(nx==w&&ny==h)return;
+  w=nx;h=ny;glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+  for(int i=0;i<2;i++){
+   GLuint target=i?depth:scene;
+   glActiveTexture(GL_TEXTURE6+i);glBindTexture(GL_TEXTURE_2D,target);
+   glTexImage2D(GL_TEXTURE_2D,0,i?GL_DEPTH_COMPONENT24:GL_RGBA8,w,h,0,i?GL_DEPTH_COMPONENT:GL_RGBA,i?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,i?GL_NEAREST:GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,i?GL_NEAREST:GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+   glFramebufferTexture2D(GL_FRAMEBUFFER,i?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
+  }
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("Framebuffer incomplete");
+  glBindFramebuffer(GL_FRAMEBUFFER,0);
+ }
+ void uniforms(Shader&s){
+  const Weather& a=presets[weather];s.use();s.set("vp",cam.vp);s.set("invVP",cam.inv);
+  s.set("eye",cam.eye);s.set("time",time);s.set("day",a.day);s.set("wet",a.wet);s.set("cloud",a.cloud);s.set("rain",a.rain);
+  s.set("weather",weather);s.set("quality",quality);s.set("seed",float(seed%10000)*.01f);
+ }
+ void fullscreen(){glBindVertexArray(blank);glDrawArrays(GL_TRIANGLES,0,3);}
+ void begin(){
+  if(fast!=(quality==0)){
+   std::swap(world,spare);fast=quality==0;
+   if(!world.id)world.init("world.vert","lite.frag");
+   configureMaterial();
+  }
+  mark("start");
+  if(weather!=skyIndex){
+   skyIndex=weather;loadTexture(12,"sky"+to_string(weather)+".jpg");
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  }
+  cam.update(float(sw)/sh);
+  triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
+  glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
+  glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  if(cam.interior<.99f){uniforms(sky);fullscreen();}
+  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);mark("sky");
+ }
+ void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){
+  world.set("inside",int(interior));
+  vec3 p=cam.eye+cam.dir*7.f;
+  std::sort(ls.begin(),ls.end(),[&](auto&a,auto&b){return len2(p-a.p)<len2(p-b.p);});
+  vector<vec4> a,b;
+  for(auto&l:ls){
+   if(a.size()>=size_t(quality==0?4:quality==1?12:24))break;
+   a.emplace_back(l.p,1.f/sq(l.radius));b.emplace_back(l.color,0);
+  }
+  world.set("numLights",int(a.size()));world.list("lights",a);world.list("power",b);
+  a.clear();b.clear();
+  for(auto&g:holes){
+   if(a.size()>=24)break;
+   if(dist(g.center,cam.eye)>52)continue;
+   a.emplace_back(flat(g.center),flat(g.r));b.emplace_back(g.hw,g.hd,g.lo,g.hi);
+  }
+  world.set("numHoles",int(a.size()));world.list("holes",a);world.list("limits",b);
+ }
+ void draw(const GPU&g){
+  triangles+=g.draw(inst);draws+=int(g.indices>0)+int(g.cubes>0);
+  if(g.panes)glassQueue.push_back({&g,frame,local});
+ }
+ void layers(){
+  if(glassQueue.empty())return;
+  world.use();glUniform1i(inst,0);world.set("inside",1);
+  glDepthMask(GL_FALSE);glEnable(GL_BLEND);
+  glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
+  for(auto&entry:glassQueue){
+   if(entry.local)model(entry.frame);else global();
+   auto g=entry.mesh;g->glass();triangles+=g->panes/3;draws++;
+  }
+  global();
+  glDisable(GL_BLEND);glDepthMask(GL_TRUE);glassQueue.clear();
+ }
+ void finish(){
+  layers();mark("glass");
+  glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,sw,sh);
+  glDisable(GL_DEPTH_TEST);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,scene);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,quality>0?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
+  if(quality>0)glGenerateMipmap(GL_TEXTURE_2D);
+  mark("post_mips");uniforms(post);post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);fullscreen();mark("composite");
+ }
+ void hud(Mesh&m,vec2 size){
+  if(m.idx.empty())return;
+  ui.use();ui.set("extent",size);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+  overlay.upload(m,GL_STREAM_DRAW);overlay.draw(-1);glDisable(GL_BLEND);
+ }
+ void capture(const string&name){
+  vector<u8> pixels(sw*sh*4);glReadPixels(0,0,sw,sh,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+  stbi_flip_vertically_on_write(1);
+  if(!stbi_write_png(name.c_str(),sw,sh,4,pixels.data(),sw*4))throw std::runtime_error("Could not save "+name);
+ }
+};

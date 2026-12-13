@@ -1,0 +1,132 @@
+// Reduced material path for integrated GPUs and CPU rasterizers. Retain the
+// physical geometry, bilingual type, actual photographs and moving doors.
+in vec3 P,N,C;
+in vec2 uv;
+in float E;
+flat in int M;
+out vec4 frag;
+uniform sampler2DArray surfaces;
+uniform sampler2D letters,shop,windows,poster,landmark,landscape;
+uniform float inner;
+uniform int inside,numLights,numHoles;
+uniform vec4 lights[24],power[24];
+uniform int doorCount;
+uniform vec4 doors[24];
+uniform vec4 holes[24],limits[24];
+uniform vec3 sun;
+float border(vec2 tc,float x){
+ vec2 p=abs(fract(tc)-.5);
+ return smoothstep(.5-x-.04,.5-x+.04,max(p.x,p.y));
+}
+void main(){
+ vec3 diff=eye-P;
+ float dist=length(diff);
+ vec3 v=diff/max(.001,dist);
+ vec3 n=normalize(N);
+ if(dot(v,n)<0.)n=-n;
+ if(inside==0&&dist<53.){
+  for(int i=0;i<24;i++){
+   if(i>=numHoles)break;
+   vec2 r=holes[i].zw,l=P.xz-holes[i].xy;
+   vec4 t=limits[i];
+   if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
+  }
+ }
+ if(M==32||M==33){
+  for(int d=0;d<24;d++){
+   if(d>=doorCount)break;
+   vec3 off=P-doors[d].xyz;
+   if(off.y>-.1&&off.y<2.22&&dot(off.xz,off.xz)<doors[d].w*doors[d].w*.706)discard;
+  }
+ }
+ if(M==27){
+  vec2 q=abs(uv*2.-1.);
+  float a=E<1.5?1.-smoothstep(.0,.93,dot(q,q)):
+              (1.-smoothstep(.36,1.,q.x))*(1.-smoothstep(.51,1.,q.y));
+  frag=vec4(C,a*(E<1.5?.52:.76));return;
+ }
+ if(M==32||M==47){
+  float rim=1.-abs(dot(v,n));
+  frag=vec4(C+.086*abs(reflect(-v,n).y),.115+.42*rim*rim);return;
+ }
+ vec3 a=C;
+ float emit=E,shine=0.;
+ if(M==44){
+  a=texture(landmark,uv).rgb;emit=.14;
+ }else if(M==45||M==23){
+  if(M==45&&length(diff.xz)<inner)discard;
+  float t=hash(floor(uv)+seed+floor(C.xy*10.));
+  float lit=step(.842,t)*(1.-day);
+  float frame=border(uv,.067);
+  a=mix(C*(.6+.32*t),vec3(.95,.77,.53),lit);
+  a*=1.-.24*frame;emit=.084+.86*lit;
+ }else if(M==46){
+  a=texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb;
+  a*=1.24;
+ }else if(M==34){
+  vec3 leaf=texture(natureAtlas,uv).rgb;
+  if(leaf.b<.325)discard;
+  vec2 rg=leaf.rg/max(.24,leaf.b);
+  a*=vec3(rg,.074+.38*rg.g);
+  n=normalize(N+vec3(0.,.61,0.));
+ }else if(M>=35&&M<=38){
+  vec2 q=M==36||M==38?P.xz*.374:uv;
+  a*=natureSurface(q,M==38?3.:float(M-35));
+ }else if(M<16||M==31||M==49){
+  int layer=M==31?1:M==49?6:M;
+  vec3 b=texture(surfaces,vec3(uv,float(layer))).rgb;
+  a*=1.36*b;
+  if(M==7)a=C*(.754+.19*b.g-.265*border(uv*21.,.027));
+  if(M==5||M==6||M==49){
+   a=C*(.44+.63*b.g-.115*border(uv*5.,.019));
+   shine=.15;
+  }
+  if(M==1||M==0||M==11||M==31){
+   a*=1.-.35*wet;
+   shine=wet*mix(.17,.56,smoothstep(.57,.687,b.g+.12*hash(floor(P.xz*.87))));
+  }
+ }else if(M==17||M==18||M==28||M==48){
+  float y=abs(reflect(-v,n).y);
+  if(M==48){a=mix(C,vec3(.21+.55*y),.52);emit=.21;}
+  else if(M==18)a*=.62+.58*y;
+  else a=mix(a,vec3(.28,.39,.45)*(.56+.42*y),.56);
+ }else if(M==51){
+  a=mix(vec3(.064,.063,.043),C,step(.49,fract(uv.y*18.-uv.x*.48*E)));
+  emit=.218;
+ }else if(M==19){
+  if(texture(letters,uv).r<.4)discard;
+ }else if(M==20||M==22){
+  a*=M==20?texture(shop,uv).rgb:texture(poster,uv).rgb;emit=.34;
+ }else if(M==21){
+  a*=texture(windows,uv).rgb;
+  emit+=.106+.47*max(0.,a.r-a.b);
+ }else if(M==24){
+  vec2 p=P.xz*vec2(.31,1.34)+vec2(.34,-.67)*time;
+  float waves=texture(surfaces,vec3(p*.053,10.)).g;
+  a=airColor()*vec3(.54,.79,.87)*(.69+.72*waves);emit=.18;shine=.98;
+ }else if(M==25){
+  a+=vec3(.075,.104,.126)*(.98-dot(n,v)*.38);
+  emit*=1.-day*.84;
+ }else if(M==26){
+  vec2 p=uv*2.-1.;if(dot(p,p)>.84)discard;
+ }else if(M==29){
+  vec2 p=fract(uv*8.)-.5;a*=.72+.24*step(.077,dot(p,p));
+ }
+ vec3 light;
+ float key=max(0.,dot(n,sun));
+ if(inside==0){
+  light=mix(vec3(.254,.383,.548),vec3(.87,.96,1.019),day)*(.54+.28*n.y+.09*key);
+  light+=key*(weather==4?vec3(.81,.47,.23):vec3(.58,.51,.42)*day)*(1.-cloud*.7);
+  if(M==24)light=vec3(.89);
+ }else light=vec3(.68,.707,.736)*(.93+.141*n.y);
+ if(dist<45.)for(int i=0;i<4;i++){
+  if(i>=numLights)break;
+  vec3 d=lights[i].xyz-P;
+  float l=dot(d,d),fall=max(0.,1.-l*lights[i].w);
+  light+=power[i].rgb*fall*fall*.45/(1.+.167*l);
+ }
+ if(M==20||M==22)light=vec3(.62);
+ vec3 col=a*(light+emit);
+ float k=inside==0?(weather==1?.00029:weather==3?.00107:.00059):.002;
+ frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);
+}

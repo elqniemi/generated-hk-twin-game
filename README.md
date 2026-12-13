@@ -1,5 +1,77 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# generated-hk-twin-game
+# Harbour 香港
 
-Created in [T3 Code](https://t3.codes).
+A first-person, seed-driven Hong Kong city and MTR explorer. Walk a street, enter a building, change floors, ride a train, or fly over the harbour. The native C++17 client loads compact geographic data offline and builds nearby scenery while you move.
+
+![Twelve views captured from the game](data/places.jpg)
+
+## Start on Linux
+
+You need a desktop session, an OpenGL 3.3 driver, CMake 3.18+, a C++17 compiler, SDL2, GLFW, GLM and GLEW. On Debian or Ubuntu, install the development packages once. The second command builds the game and launches it.
+
+```sh
+./tools/install-linux.sh
+./play
+```
+
+All runtime assets are under `data/`. There is no map service, API key, Python environment, or external game engine required to play. The game expects the project root as its working directory. The launcher handles that automatically.
+
+## Explore
+
+| Controls | Action |
+| --- | --- |
+| Mouse and WASD | Look and walk |
+| Shift, Q | Sprint, super sprint |
+| Space, Ctrl or C | Jump, crouch or slide |
+| E | Enter a building, use a lift, board or leave a stopped train |
+| Page Up, Page Down | Change floor in a building |
+| X | Sit or rise in a carriage |
+| M | Search the railway map by name or station code |
+| P | Pick a starting view, including malls, homes, offices and trails |
+| T | Wait for a train, or switch ride speed between normal and 4× |
+| G | Guide to an exit or nearby station |
+| R | Leave a building or return to the nearest station street |
+| F | Launch the drone or return to your original position |
+| Space and Ctrl in flight | Ascend and descend |
+| B | Switch between the natural view and an old camcorder |
+| Mouse wheel or [ and ] | Adjust vertical field of view |
+| V, N | Change weather, toggle audio |
+| H, F3, F11 | Hide the interface, view performance, toggle fullscreen |
+| Esc | Open settings, change seed, view sway or rendering quality |
+
+The map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for street level. A building entrance is an interaction near its façade. Face the building and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
+
+## Reproduce a view
+
+```sh
+./play --seed 852 --place braemar --weather 1
+./play --place mikiki --floor 1
+./play --station MOK --line TWL --platform 2 --dwell 5
+./play --station MOK --line TWL --platform 2 --ride 42 --seated
+./play --place peak --no-hud --capture /tmp/peak.png
+./play --quality 0 --size 1280 720 --benchmark 120
+./play --help
+```
+
+A place selects an atmosphere and a camera position. For exact coordinates, use `--ground X Z YAW PITCH` or `--at X Y Z YAW PITCH`. The game uses metres east, up and south relative to the Hong Kong 1980 grid at 835000 E, 820000 N. Angles are in radians. A seed fixes the generated details for a given data snapshot. Use the same view, time, weather and quality for a visual comparison. Rendering can vary across drivers.
+
+## Tests
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --parallel 3
+ctest --test-dir build --output-on-failure
+```
+
+The CPU checks exercise station floor support, routes, trains, bogie and coupling geometry, interior generation, trails and façade layouts. On a headless Linux machine with Xvfb and Mesa, prefix the game command with `xvfb-run -a`. Software rendering can be substantially slower than a discrete GPU. Fast and Balanced render at reduced internal resolution. The HUD stays at window resolution.
+
+## Coverage and limits
+
+The pack covers 98 rapid-transit stations on ten MTR lines, with 26 directional service patterns. Rail paths follow OpenStreetMap relations, matched to station geometry and platform observations. Interstation elevation, rolling stock, service frequency and travel times are simulations. The game does not model live departures, provide journey advice, or operate every light-rail or bus service.
+
+Surveyed floor shapes and mapped shop observations take precedence where available. Entry points, shop allocation, unknown heights, interiors, furniture, pedestrian movement and traffic can be approximate. Entering buildings and switching their floors loads a local plan. Not every mapped part has an accessible approach. Photographic materials, real landmarks and procedural details coexist with simplified distant buildings. The model is for exploration and should not be used for navigation.
+
+See [data sources and rights](docs/sources.md), [building interiors](docs/interiors.md), [streets and shops](docs/facade.md) and [hiking terrain](docs/nature.md).
+
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Geographic data also supplied by the Lands Department, Government of the Hong Kong Special Administrative Region, MTR Corporation and Wheels Transit.

@@ -1,0 +1,427 @@
+#pragma once
+#include "interiors.hpp"
+#include "places.hpp"
+#include <cctype>
+const u32 paper=0xf5f4e9,muted=0xa7bbc5,ink=0x0b1621,amber=0xffce52,red=0xe34847,mint=0x79ebce;
+const map<string,string> lineNames={{"AEL","Airport Express"},{"TWL","Tsuen Wan"},{"KTL","Kwun Tong"},{"ISL","Island"},{"TML","Tuen Ma"},{"EAL","East Rail"},{"DRL","Disneyland Resort"},{"TKL","Tseung Kwan O"},{"TCL","Tung Chung"},{"SIL","South Island"}};
+string upper(string s){for(auto&c:s)if(c>='a'&&c<='z')c-=32;return s;}
+string integer(int n){return to_string(n);}
+string digits(int n){return (n<10?"0":"")+to_string(n);}
+string duration(float t){int s=max(0,int(ceil(t)));return digits(s/60)+":"+digits(s%60);}
+string label(const string&name){auto t=split(name,'|');return t.empty()?"":t.back();}
+struct Canvas{
+ Mesh m;float w=0,h=0;
+ vec2 mouse{};bool click=false;
+ void start(int width,int height,vec2 pointer,bool pressed){
+  m.clear();float scale=min(width/1060.f,height/683.f);
+  scale=min(1.6f,max(.3f,scale));w=width/scale;h=height/scale;mouse=pointer/scale;click=pressed;
+ }
+ void rect(float x,float y,float a,float b,u32 color,float alpha=1){
+  m.rect({x+a*.5f,y+b*.5f,0},X*a,-Y*b,{color,UI,alpha});
+ }
+ void round(float x,float y,float a,float b,float radius,u32 color,float alpha=1){
+  radius=min(radius,min(a,b)*.5f);
+  rect(x+radius,y,a-2*radius,b,color,alpha);
+  for(float u:{x+radius,x+a-radius}){
+   float side=u==x+radius?-1.f:1.f;
+   rect(min(u,u+side*radius),y+radius,radius,b-2*radius,color,alpha);
+   for(float v:{y+radius,y+b-radius}){
+    float sign=v==y+radius?-1.f:1.f;
+    m.rect({u+side*radius*.5f,v+sign*radius*.5f,0},X*side*radius,-Y*sign*radius,{color,UICIRCLE,alpha},{.5f,.5f},{1,1});
+   }
+  }
+ }
+ void dot(vec2 c,float radius,u32 color,float alpha=1){m.rect(vec3(c,0),X*radius*2.f,-Y*radius*2.f,{color,UICIRCLE,alpha});}
+ void line(vec2 a,vec2 b,float width,u32 color,float alpha=1){
+  vec2 d=b-a;if(length(d)<.1f)return;
+  auto n=normalize(vec2(-d.y,d.x))*width;
+  m.rect(vec3((a+b)*.5f,0),vec3(d,0),vec3(n,0),{color,UI,alpha});
+ }
+ void text(float x,float y,float size,string s,u32 c=paper,float maxw=1e5f,int align=-1,float opacity=1){
+  m.text({x,y,0},X,-Y,size,s,{c,UITEXT,opacity},maxw,align);
+ }
+ void center(float x,float y,float size,string s,u32 c=paper,float maxw=1e5f){text(x,y,size,s,c,maxw,0);}
+ void badge(float x,float y,string s,u32 col=paper){
+  float w=max(23.f,9.f*s.size()+10.f);
+  round(x,y-10,w,20,4,col,.94f);center(x+w*.5f,y,14,s,ink,w-5);
+ }
+ bool hover(float x,float y,float a,float b){return mouse.x>=x&&mouse.y>=y&&mouse.x<x+a&&mouse.y<y+b;}
+ bool hit(float x,float y,float a,float b){return click&&hover(x,y,a,b);}
+ bool button(float x,float y,float a,float b,string title,bool primary=false,bool chosen=false){
+  bool over=hover(x,y,a,b);
+  u32 c=primary?(over?0xffe399:amber):chosen?0x365568:over?0x324853:0x20323f;
+  round(x,y,a,b,6,c);center(x+a*.5f,y+b*.5f,17,title,primary?ink:chosen?amber:paper,a-14);
+  return over&&click;
+ }
+ void mark(vec2 p,float size,u32 col,float yaw){
+  vec2 d(sin(yaw),-cos(yaw)),r(-d.y,d.x);
+  for(float s:{-1.f,1.f})m.tri(vec3(p+d*size,0),vec3(p-d*size*.8f+r*s*size*.75f,0),vec3(p-d*size*.42f,0),{col,UI,1});
+ }
+ void icon(float x,float y,float rad){
+  dot({x,y},rad,0xe44945);
+  line({x,y-rad*.69f},{x,y+rad*.69f},rad*.18f,paper);
+  for(float a:{-1.f,1.f})for(float b:{-1.f,1.f}){
+   vec2 prev{x+a*rad*.64f,y+b*rad*.54f};
+   for(int i=1;i<=5;i++){
+    float q=i/5.f;vec2 next{x+rad*a*.64f*(1-q*q),y+b*rad*.54f*sq(1-q)};
+    line(prev,next,rad*.153f,paper);prev=next;
+   }
+  }
+ }
+};
+enum Panel{PLAY,MAP,MENU,PLACES};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT};
+struct Interface:Canvas{
+ Panel panel=PLAY;Action action=NONE;bool debug=false,hidden=false,editSeed=false;
+ float zoom=.025f,scroll=0;int selected=0,departure=0,spot=0;
+ const Railway*network=nullptr;
+ string filter="",query="",seedInput="852",toast="";float until=0;
+ vec2 pan{0,0};int hoverStation=-1;
+ float fps=0,now=0;int frameNo=0;
+ void notify(string t,float seconds=3){toast=t;until=now+seconds;}
+ void showMap(int station){
+  selected=station;filter=query="";panel=MAP;scroll=0;departure=0;
+  fit();
+ }
+ void fit(){zoom=min((w-450)/34250.f,(h-204)/31650.f);pan={-6400,-7280};}
+ vector<int> matches(){
+  vector<int> choices;
+  for(int j=0;j<int(db.stations.size());j++){
+   auto&s=db.stations[j];if(filter.size()&&s.lines.find(filter)==string::npos)continue;
+   if(query.size()&&upper(s.code+" "+s.en+" "+s.zh).find(upper(query))==string::npos)continue;
+   choices.push_back(j);
+  }
+  return choices;
+ }
+ vec2 mapCenter()const{return {(w+322)*.5f,(h-50)*.5f};}
+ vec2 mapAt(vec3 p)const{return mapCenter()+(flat(p)-pan)*zoom;}
+ void wheel(float amt){
+  if(panel!=MAP)return;
+  if(mouse.x<322){scroll=max(0.f,scroll-amt*2);return;}
+  auto a=mouse-mapCenter();
+  float before=zoom;zoom=clamp(zoom*pow(1.18f,amt),.011f,.63f);pan+=a*(1/before-1/zoom);
+ }
+ void choose(int i,bool focus){
+  selected=i;departure=0;
+  if(network&&!filter.empty()){
+   auto&deps=network->departures.at(i);
+   for(size_t n=0;n<deps.size();n++)if(network->services[deps[n].line].line==filter){departure=n;break;}
+  }
+  if(focus){pan=flat(db.stations[i].platform);zoom=max(zoom,.08f);}
+ }
+ void mapScreen(City&city,Walker&player){
+  auto&rail=city.rail;network=&rail;
+  const float side=322;
+  rect(0,0,w,h,0x091724);
+  auto top=mapAt({-35000,0,-28000});
+  float tw=63780*zoom,th=48030*zoom;
+  m.rect(vec3(top+vec2(tw,th)*.5f,0),X*tw,-Y*th,{0xffffff,67,1});
+  for(float dx=mod(mapCenter().x-pan.x*zoom,90.f);dx<w;dx+=90)rect(dx,0,1,h,0x7796a7,.058f);
+  for(float dy=mod(mapCenter().y-pan.y*zoom,90.f);dy<h;dy+=90)rect(0,dy,w,1,0x7796a7,.058f);
+  // Geographic rail geometry is retained on the map, including the branches.
+  for(auto&svc:rail.services){
+   if(svc.direction!="DT"||(!filter.empty()&&svc.line!=filter))continue;
+   vec2 a=mapAt(svc.path.front().p);
+   for(auto&t:svc.path){
+    vec2 b=mapAt(t.p);if(length(b-a)<2.7f)continue;
+    if(max(a.x,b.x)>side-5&&min(a.x,b.x)<w+5&&min(a.y,b.y)<h+5&&max(a.y,b.y)>-5){
+     line(a,b,3.8f,lineColor(svc.line));dot(b,1.9f,lineColor(svc.line));
+    }a=b;
+   }
+  }
+  int hoverId=-1;float best=12;int current=player.mode>=0?player.mode:db.nearest(player.p);
+  auto choices=matches();
+  for(int j=0;j<int(db.stations.size());j++){
+   auto&s=db.stations[j];vec2 p=mapAt(s.platform);
+   if(p.x<side||p.x>w+10||p.y<-8||p.y>h-91)continue;
+   bool ok=filter.empty()||s.lines.find(filter)!=string::npos;
+   if(!ok)continue;
+   float rad=s.lines.size()>3?5.f:3.85f;
+   dot(p,rad+1.25f,ink);dot(p,rad,paper);if(rad>4)dot(p,rad*.48f,ink);
+   float d=distance(p,mouse);if(d<best){best=d;hoverId=j;}
+  }
+  if(hoverId>=0&&click&&mouse.x>side&&mouse.y<h-97)choose(hoverId,false);
+  hoverStation=hoverId;
+  vector<vec4> labels={{side,0,side+255,61},{w-70,12,w,202}};
+  // Reserve the station symbols first, then fit each label on a free side.
+  // The selected station and the one under the pointer take priority.
+  vector<vec2> reserved;
+  for(int j=0;j<int(db.stations.size());j++){
+   auto&s=db.stations[j];
+   if(filter.empty()||s.lines.find(filter)!=string::npos)reserved.push_back(mapAt(s.platform));
+  }
+  auto name=[&](int i,bool important){
+   if(i<0)return;auto&s=db.stations[i];auto p=mapAt(s.platform);
+   if(p.x<side||p.x>w+1||p.y<14||p.y>h-100)return;
+   if(!filter.empty()&&s.lines.find(filter)==string::npos)return;
+   float fs=important?17.f:14.f;float widthPx=width(s.en)*fs;
+   vec2 base;
+   bool placed=false;
+   for(vec2 v:{vec2(11,0),vec2(-widthPx-11,0),vec2(9,-15),vec2(9,15),
+               vec2(-widthPx-9,15),vec2(-widthPx-9,-15),vec2(-widthPx*.5f,-20),vec2(-widthPx*.5f,20)}){
+    float x=p.x+v.x,y=p.y+v.y;
+    if(x<side+6||x+widthPx>w-7||y<14||y>h-111)continue;
+    bool ok=true;
+    for(auto l:labels)if(x<l.z+5&&x+widthPx>l.x-5&&y>l.y-10&&y<l.w+10)ok=false;
+    if(!important)for(auto q:reserved)if(q.x>x-8&&q.x<x+widthPx+8&&abs(q.y-y)<13)ok=false;
+    if(ok){base={x,y};placed=true;break;}
+   }
+   if(!placed&&!important)return;
+   if(!placed)base={clamp(p.x+12,side+8,w-12-widthPx),clamp(p.y-17,14.f,h-111)};
+   float x=base.x,y=base.y;
+   labels.push_back({x,y-9,x+widthPx,y+9});
+   if(important){dot(p,9,amber);dot(p,5,ink);}
+   round(x-3,y-(important?12:9),widthPx+7,important?24:18,4,0x0b1c28,important?.98f:.79f);
+   text(x,y,fs,s.en,important?amber:paper);
+  };
+  if(hoverId!=selected)name(hoverId,true);
+  name(selected,true);
+  for(int pass=0;pass<2;pass++)for(int j:choices)if(j!=selected&&j!=hoverId&&((db.stations[j].lines.size()>3)==(pass==0)))name(j,false);
+  auto me=mapAt(player.p);dot(me,9,ink);mark(me,7,mint,player.yaw);
+  round(side+18,18,231,38,7,ink,.96f);text(side+32,37,15,"HONG KONG   /   港鐵網絡",paper,209);
+  if(button(w-64,18,45,38,"×"))action=RESUME;
+  if(button(w-64,69,45,38,"+"))zoom=min(.63f,zoom*1.38f);
+  if(button(w-64,112,45,38,"−"))zoom=max(.011f,zoom/1.38f);
+  if(button(w-64,155,45,38,"Fit"))fit();
+  // Search and line filters
+  rect(0,0,side,h,0x101d28);
+  icon(34,37,17);text(63,31,23,"Rail network");text(63,53,13,"98 STATIONS    /    10 LINES",muted);
+  if(button(216,19,88,40,"Places"))action=OPENPLACES;
+  round(17,79,side-34,39,7,0x223541);
+  dot({35,97},7,muted);dot({35,97},5,0x223541);line({39,101},{44,106},2,muted);
+  text(56,99,16,query.empty()?"Type a station name or code":query,query.empty()?muted:paper,224);
+  if(!query.empty()){center(284,99,18,"×");if(hit(263,80,40,38)){query="";scroll=0;}}
+  int slot=0;
+  for(auto&[code,n]:lineNames){
+   float x=17+(slot%5)*58.f,y=128+(slot/5)*31.f;
+   bool chosen=filter==code;
+   round(x,y,53,26,4,chosen?lineColor(code):0x213340);
+   if(!chosen)rect(x+5,y+6,3,14,lineColor(code));
+   center(x+28,y+13,13.5f,code,chosen?ink:paper);
+   if(hit(x,y,53,26)){
+    filter=chosen?"":code;scroll=0;query="";fit();
+    if(!filter.empty()){
+     auto options=matches();
+     if(!options.empty()&&std::find(options.begin(),options.end(),selected)==options.end())choose(options.front(),false);
+     auto&list=rail.departures[selected];
+     for(size_t n=0;n<list.size();n++)if(rail.services[list[n].line].line==filter){departure=n;break;}
+    }
+   }
+   slot++;
+  }
+  text(18,208,14,filter.empty()?"ALL STATIONS":upper(lineNames.at(filter))+" LINE",muted);
+  text(side-17,208,14,to_string(choices.size()),muted,80,1);
+  int visible=max(1,int((h-270)/44));scroll=clamp(scroll,0.f,float(max(0,int(choices.size())-visible)));
+  if(choices.empty())text(18,257,17,"No matching station",muted);
+  for(int j=0;j<visible&&j+int(scroll)<int(choices.size());j++){
+   int i=choices[j+int(scroll)];auto&s=db.stations[i];float y=225+j*44.f;
+   bool over=hover(9,y,side-18,43);
+   if(i==selected||over)round(9,y,side-18,43,5,i==selected?0x304755:0x1f3240);
+   auto colors=split(s.lines,',');
+   for(int k=0;k<int(colors.size());k++)rect(17+k*4,y+11,3,21,lineColor(colors[k]));
+   text(40,y+21,17,s.en,i==selected?amber:paper,151);
+   text(198,y+21,15,s.zh,muted,68);
+   text(side-22,y+21,13,i==current?"YOU":s.code,i==current?mint:muted,38,1);
+   if(click&&over)choose(i,true);
+  }
+  rect(15,h-43,side-30,1,0x354854);
+  text(18,h-23,13,"SCROLL LIST    /    DRAG MAP    /    ESC",muted);
+  auto&st=db.stations[selected];auto&deps=rail.departures[selected];
+  if(deps.empty()){text(side+24,h-50,18,"No platform service");return;}
+  if(departure>=int(deps.size()))departure=0;
+  auto ref=deps[departure];auto&svc=rail.services[ref.line];auto&stop=svc.stops[ref.index];
+  rect(side,h-96,w-side,96,0x0d1a26,.98f);
+  rect(side,h-96,w-side,3,lineColor(svc.line));
+  text(side+21,h-66,23,st.en+"   "+st.zh,paper,w-side-389);
+  string number=stop.number.empty()?"Platform":("Platform "+stop.number);
+  string detail=svc.line+"  /  "+number+"  ·  "+(ref.index+1==int(svc.stops.size())?"Terminus":svc.terminal());
+  text(side+21,h-33,16,detail,muted,w-side-387);
+  if(button(w-362,h-67,42,41,"‹"))departure=(departure+int(deps.size())-1)%deps.size();
+  if(button(w-315,h-67,42,41,"›"))departure=(departure+1)%deps.size();
+  if(button(w-260,h-67,103,41,"Street"))action=STREET;
+  if(button(w-148,h-67,129,41,"Go to platform",true))action=TRAVEL;
+ }
+ void placeScreen(){
+  rect(0,0,w,h,0x0b1621);
+  float usable=min(w-76.f,(h-145.f)*1.84f);
+  float x=(w-usable)*.5f,y=(h-usable/1.84f-115.f)*.5f+6;
+  text(x,y+21,33,"Explore Hong Kong",paper);
+  text(x+270,y+21,21,"香港",amber);
+  if(button(x+usable-209,y,152,42,"Rail network"))action=OPENMAP;
+  if(button(x+usable-46,y,46,42,"×"))action=RESUME;
+  float cell=(usable-42.f)/4.f;
+  float height=(usable/1.84f-26.f)/3.f;
+  for(int j=0;j<int(places.size());j++){
+   auto&p=places[j];
+   float left=x+(j%4)*(cell+14),top=y+62+(j/4)*(height+13);
+   bool over=hover(left,top,cell,height);
+   if(over&&click){spot=j;action=VISIT;}
+   u32 tint=over?0x34505e:j==spot?0x2a4354:0x172b3a;
+   if(j==spot||over)round(left-2,top-2,cell+4,height+4,6,over?paper:amber);
+   round(left,top,cell,height,5,tint);
+   vec2 uv=vec2(j%4,j/4)/vec2(4,3);
+   float picture=height-50;
+   m.rect({left+cell*.5f,top+picture*.5f,0},X*cell,-Y*picture,{0xffffff,68,1},uv+.0012f,uv+vec2(.25f,1.f/3)-.0012f);
+   float tag=width(p.kind)*13+20;
+   round(left+9,top+9,tag,22,4,ink,.88f);center(left+9+tag*.5f,top+20,13,p.kind,paper);
+   text(left+11,top+height-32,18,p.name,paper,cell-22);
+   text(left+11,top+height-14,13,p.zh,muted,cell-112);
+   text(left+cell-10,top+height-14,13,skies[p.weather],j==spot?amber:muted,87,1);
+  }
+  text(x,y+usable/1.84f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
+  text(x+usable,y+usable/1.84f+89,15,"Seed  "+to_string(seed),amber,185,1);
+ }
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone){
+  rect(0,0,w,h,0x06121c,.76f);
+  float x=w*.5f-391,y=h*.5f-294;
+  round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
+  icon(x+51,y+45,23);text(x+91,y+35,30,"Harbour   香港");text(x+92,y+64,14,"HONG KONG    /    WORLD SETTINGS",muted);
+  if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
+  text(x+28,y+119,16,"EXPLORATION",amber);
+  static vector<pair<string,string>> keys={{"W A S D","Walk"},{"Mouse","Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / P","Rail network / Places"},{"G","Guide to exit or station"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit in train / Change floor"},{"R","Return to street"}};
+  int row=0;
+  for(auto&[key,action]:keys){
+   float v=y+149+row++*25;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
+  }
+  float a=x+419;rect(x+393,y+112,1,403,0x364853);
+  text(a,y+119,16,"WORLD SEED",amber);
+  round(a,y+138,201,40,6,editSeed?0x3b5664:0x243541);
+  text(a+14,y+158,19,seedInput+(editSeed?"_":""));
+  if(hit(a,y+138,201,40)){editSeed=true;seedInput="";}
+  if(button(a+210,y+138,116,40,"Regenerate"))action=APPLY;
+  text(a,y+205,16,"SKY & WEATHER",amber);
+  for(int i=0;i<5;i++)if(button(a+(i%3)*112.f,y+219+(i/3)*37.f,105,34,skies[i],false,weather==i)){option=i;action=WEATHER;}
+  text(a,y+311,16,"RENDER QUALITY",amber);
+  const string levels[]={"Fast","Balanced","High"};
+  for(int i=0;i<3;i++)if(button(a+i*112.f,y+325,105,33,levels[i],false,quality==i)){option=i;action=QUALITY;}
+  text(a,y+380,16,"VIEWPOINT",amber);
+  if(button(a,y+395,104,33,"Eyes",false,viewMode==0&&!drone)){option=0;action=LENS;}
+  if(button(a+111,y+395,105,33,"Camcorder",false,viewMode==1)){option=1;action=LENS;}
+  if(button(a+222,y+395,105,33,"Drone",false,drone))action=DRONE;
+  if(button(a,y+438,36,32,"−")){option=-4;action=FIELD;}
+  center(a+83,y+454,16,"FOV "+integer(int(fov))+"°");
+  if(button(a+129,y+438,36,32,"+")){option=4;action=FIELD;}
+  if(button(a+177,y+438,150,32,"Sway   "+integer(int(bob*100))+"%"))action=BOB;
+  if(button(a,y+481,97,32,mutedAudio?"Sound off":"Sound on"))soundToggle=true;
+  if(button(a+106,y+481,95,32,"Network"))action=OPENMAP;
+  if(button(a+210,y+481,116,32,"Places"))action=OPENPLACES;
+  text(x+29,y+541,13,"© OpenStreetMap contributors  /  Lands Department, HKSAR  /  MTR Corporation  /  Wheels",muted,722);
+  text(x+29,y+562,13,"Generated scenery and service timings. For exploration only.",muted);
+ }
+ int option=0;bool soundToggle=false;
+ void radar(City&city,const Walker&player,Camera&cam,const Path&guide,const Interiors&rooms){
+  vec2 c(101,h-105);
+  float zoom=rooms.active()?4.61f:player.mode>=0?2.45f:.91f;
+  auto project=[&](vec3 p){return c+flat(p-player.p)*zoom;};
+  auto stroke=[&](vec3 u,vec3 v,float size,u32 color,float a=1.f){
+   auto p=project(u),q=project(v);vec2 d=q-p;
+   if(length(d)<.15f)return;
+   vec2 axis=normalize(d),off=c-p;
+   float t=glm::dot(off,axis),dis2=glm::dot(off,off)-t*t;
+   if(dis2>=sq(70.f))return;
+   float l=sqrt(sq(70.f)-dis2);float s=max(0.f,t-l),e=min(length(d),t+l);
+   if(e>s)line(p+axis*s,p+axis*e,size,color,a);
+  };
+  dot(c,78,ink,.73f);dot(c,74,0xacc4ca,.52f);dot(c,73,0x11232f,.96f);
+  if(rooms.active()){
+   const auto&plan=rooms.plan;
+   for(size_t j=0;j<plan.shell.size();j++)stroke(plan.shell[j],plan.shell[(j+1)%plan.shell.size()],2.1f,0xacc4ca);
+   for(auto&wall:plan.partitions)stroke(wall.a,wall.b,1.37f,0x688b9b);
+   auto pin=[&](const indoor::Gate&g,const char*s,u32 color){
+    auto pt=project(g.p);
+    if(g.valid&&distance(pt,c)<65){dot(pt,7,color);center(pt.x,pt.y,12,s,ink);}
+   };
+   pin(plan.exit,"E",mint);pin(plan.lift,"L",amber);
+  }else if(auto m=city.station(player.mode)){
+   for(auto f:m->walls)if(abs(f->p.front().y-player.p.y)<1.1f)stroke(f->p[0],f->p[1],1.7f,f->sub==1?amber:0x65818f);
+   for(auto f:m->ramps)if(player.p.y>=f->p[0].y-.5f&&player.p.y<=f->p[1].y+.5f)stroke(f->p[0],f->p[1],3.f,0x7ea3af);
+  }else{
+   for(auto&[k,t]:city.tiles)if(t->lod==2&&dist(::center(k),player.p)<218){
+    for(auto&f:t->roads)if(f.k==2&&f.sub<=7&&dist(f.p[0],player.p)<227)
+     for(size_t j=1;j<f.p.size();j++)stroke(f.p[j-1],f.p[j],clamp(f.a*.64f,1.3f,7.f),0x526975);
+   }
+   for(auto&m:city.stations)for(auto f:m->entries){
+    auto p=project(f->p[0]);if(distance(p,c)<65)icon(p.x,p.y,5.9f);
+   }
+  }
+  for(size_t i=1;i<guide.points.size();i++)if(abs(guide.points[i].y-player.p.y)<1)stroke(guide.points[i-1],guide.points[i],2.6f,mint);
+  mark(c,10,amber,player.yaw);
+  dot(c-vec2(0,72),8,ink);center(c.x,c.y-72,12,"N",paper);
+ }
+ void hud(City&city,Walker&player,Renderer&r,const Path&guide,string prompt,string under,const Interiors&rooms){
+  if(panel==MAP){mapScreen(city,player);return;}
+  if(panel==PLACES){placeScreen();return;}
+  if(r.lens==1){
+   float t=r.time;
+   if(mod(t,1.3f)<.86f)dot({w-104,45},7,0xf53734);
+   text(w-90,45,22,"REC",0xfffaf0);
+   text(w-142,72,17,digits(int(t/3600))+":"+duration(t-int(t/3600)*3600),0xfffaf0);
+   text(32,h-31,16,"SP   25",paper);
+  }
+  if(hidden)return;
+  auto&rail=city.rail;
+  int i=player.mode>=0?player.mode:db.nearest(player.p);auto&s=db.stations[i];
+  string name=s.en+"   "+s.zh;
+  string sub=under;
+  if(rail.riding>=0){
+   auto&svc=rail.services[rail.riding];auto&tr=rail.onboard;
+   int j=tr.next;auto&to=db.stations[svc.stops[j].station];name=to.en+"   "+to.zh;
+   sub=svc.line+"    /    "+(tr.stop<0?"Next stop":"At station")+"   "+duration(tr.remaining)+(rail.express?"    ×4":"");
+   float left=54,span=w-108;
+   round(26,h-98,w-52,78,8,ink,.91f);
+   rect(left,h-65,span,4,lineColor(svc.line));
+   for(int a=0;a<int(svc.stops.size());a++){
+    float x=left+span*float(a)/(svc.stops.size()-1);
+    dot({x,h-63},a==j?7:4,a==j?amber:paper);
+    if(abs(a-j)<4)center(x,h-42,14,db.stations[svc.stops[a].station].en,a==j?amber:paper,span/(svc.stops.size()-1)-4);
+   }
+   center(w*.5f,h-82,14,lineNames.at(svc.line)+"   /   "+svc.terminal(),paper);
+  }else{
+   if(rooms.active()){name=rooms.title();sub=rooms.subtitle();}
+   radar(city,player,r.cam,guide,rooms);
+  }
+  float header=clamp(max(width(name)*22.f,width(sub)*14.f)+82.f,214.f,390.f);
+  round(23,23,header,67,8,ink,.84f);rect(23,33,3,47,amber);
+  if(player.mode>=0||rail.riding>=0)icon(53,56,16);
+  else{
+   dot({51,54},11,amber);dot({51,54},5,ink);
+   m.tri({41,58,0},{61,58,0},{51,71,0},{amber,UI,1});dot({51,54},4,ink);
+  }
+  text(81,45,22,name,paper,header-95);text(81,70,14,sub,muted,header-94);
+  if(!player.flying){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
+  if(rail.riding<0){
+   round(w-299,h-58,274,34,6,ink,.82f);badge(w-289,h-41,"P");text(w-258,h-41,15,"Places");badge(w-201,h-41,"M");text(w-170,h-41,15,"Network");badge(w-99,h-41,"Esc");text(w-57,h-41,14,"Menu",paper,31);
+  }
+  if(!prompt.empty()){
+   float widthPx=min(w*.64f,width(prompt)*17.f+38);
+   float y=rail.riding>=0?h-124:h-62;
+   round((w-widthPx)*.5f,y-19,widthPx,38,7,ink,.95f);
+   center(w*.5f,y,17,prompt,amber,widthPx-16);
+  }
+  if(!guide.points.empty()){
+   auto p=guide.points.back();float range=distance(p,player.p);
+   string title=guide.goal+"    "+to_string(int(range))+" m";
+   float w0=width(title)*15+36;round(w-w0-24,24,w0,36,6,ink,.86f);center(w-w0*.5f-24,42,15,title,mint);
+   vec3 last=player.p;float d=0;
+   for(size_t j=0;j<guide.points.size();j++){
+    auto q=guide.points[j];float l=distance(last,q);
+    if(d>50)break;
+    int count=max(1,int(l/1.6f));
+    for(int k=1;k<=count;k++){
+     vec3 pos=mix(last,q,float(k)/count)+Y*.15f;
+     vec4 clip=r.cam.vp*vec4(pos-r.cam.eye,1);if(clip.w<.5f)continue;
+     vec2 pix=(vec2(clip.x,-clip.y)/clip.w+1.f)*.5f*vec2(w,h);
+     float radius=clamp(23.f/clip.w,1.5f,6.f);
+     dot(pix,radius+1.6f,ink,.58f);dot(pix,radius,mint,.95f);
+    }last=q;d+=l;
+   }
+  }
+  if(until>now){float a=min(width(toast)*16.f+42,w*.72f);round(w*.5f-a*.5f,32,a,37,8,ink,.92f);center(w*.5f,50,16,toast,paper,a-22);}
+  if(debug){
+   round(23,100,318,86,6,ink,.87f);
+   text(35,119,15,integer(int(fps+.5f))+" FPS    "+integer(r.w)+" × "+integer(r.h)+"   "+integer(r.triangles/1000)+"k triangles",mint);
+   text(35,143,14,"HK1980   "+integer(int(835000+player.p.x))+" E    "+integer(int(820000-player.p.z))+" N    "+integer(int(player.p.y))+" m");
+   text(35,168,14,"Seed "+to_string(seed)+"    "+skies[r.weather]+"    "+integer(int(length(player.v)*3.6f))+" km/h",muted);
+  }
+ }
+};

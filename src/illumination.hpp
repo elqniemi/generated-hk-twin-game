@@ -1,0 +1,96 @@
+#pragma once
+// Depth caches in a world-space frame avoid redrawing the entire city for
+// every step. One covers the sun, the other supplies local sky visibility.
+struct Sunlight{
+ Shader depth;
+ GLuint fbo{},maps[2]{};
+ int side=0;
+ int lastWeather=-1;
+ u32 lastSeed=0;
+ vec3 anchor{1e6},beam{};
+ mat4 solar{},sky{};
+ bool dirty=true;
+ void init(){
+  depth.init("solar.vert","solar.frag");
+  depth.use();depth.set("crown",9);
+  glGenFramebuffers(1,&fbo);
+  glGenTextures(2,maps);
+  allocate(4);
+ }
+ void allocate(int n){
+  if(n==side)return;
+  side=n;
+  for(int i=0;i<2;i++){
+   glActiveTexture(i?GL_TEXTURE15:GL_TEXTURE13);
+   glBindTexture(GL_TEXTURE_2D,maps[i]);
+   int size=i?side/2:side;
+   glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,size,size,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  }
+  dirty=true;
+ }
+ template<class Collect>
+ void prepare(Shader&world,GLuint target,int w,int h,vec3 eye,bool outside,int weather,int quality,bool streaming,Collect collect){
+  bool enabled=outside&&quality>=1;
+  vec3 sun=weather==4?vec3(-.95,.243,.224):vec3(.474,.746,.511);
+  beam=normalize(sun);
+  world.set("sun",beam);
+  world.set("shaded",int(enabled));
+  if(!enabled)return;
+  allocate(quality==2?3072:1536);
+  if(lastSeed!=seed||lastWeather!=weather||distance(anchor,eye)>17.5f||dirty){
+   anchor=round(eye*.25f)*4.f;
+   lastSeed=seed;lastWeather=weather;
+   float radius=quality>=2?109.f:81.f;
+   auto proj=ortho(-radius,radius,-radius,radius,-705.f,705.f);
+   solar=proj*lookAt(vec3(0),-beam,Y);
+   sky=proj*lookAt(vec3(0),-Y,Z);
+   depth.use();depth.set("anchor",anchor);
+   glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+   GLenum none=GL_NONE;glDrawBuffers(1,&none);glReadBuffer(GL_NONE);
+   glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+   glEnable(GL_DEPTH_TEST);
+   glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1.42f,2.f);
+   int inst=depth.loc("instanced");
+   // Collect outside the view frustum too. A tower behind the lens can
+   // shadow the street ahead. Ignore clusters outside each light volume.
+   vector<const GPU*> casters[2];
+   collect([&](vec3 lo,vec3 hi,const GPU&g){
+    if(hi.y<anchor.y-130||lo.x>hi.x||(!g.cubes&&!g.indices))return;
+    if(len2(clamp(anchor,lo,hi)-anchor)>610.f*610.f)return;
+    for(int i=0;i<2;i++){
+     if(!i&&weather==2)continue;
+     auto&matrix=i?sky:solar;
+     vec3 midpoint=(hi+lo)*.5f-anchor;
+     vec3 span=(hi-lo)*.5f;
+     vec3 u=vec3(matrix*vec4(midpoint,1));
+     vec3 halfSize=abs(vec3(matrix[0]))*span.x+abs(vec3(matrix[1]))*span.y+abs(vec3(matrix[2]))*span.z;
+     if(abs(u.x)-halfSize.x>1||abs(u.y)-halfSize.y>1)continue;
+     casters[i].push_back(&g);
+    }
+   });
+   for(int i=0;i<2;i++){
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,maps[i],0);
+    if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
+     throw std::runtime_error("Light buffer unavailable");
+    int n=i?side/2:side;glViewport(0,0,n,n);glClear(GL_DEPTH_BUFFER_BIT);
+    depth.set("lightVP",i?sky:solar);
+    for(auto g:casters[i])g->draw(inst);
+   }
+   glDisable(GL_POLYGON_OFFSET_FILL);
+   glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glViewport(0,0,w,h);
+   glBindFramebuffer(GL_FRAMEBUFFER,target);world.use();
+   // If the lens moved before the area finished streaming, refresh once on
+   // settling, never perpetually while walking.
+   dirty=false;pending=streaming;
+  }else if(!streaming&&pending){dirty=true;pending=false;}
+  world.set("solarVP",solar);world.set("zenithVP",sky);
+  world.set("lightCenter",anchor);world.set("pcfStep",1.f/side);
+ }
+ bool pending=false;
+};

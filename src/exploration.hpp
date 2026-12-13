@@ -85,7 +85,8 @@ struct Explore{
    return true;
   }
   city.update(db.floorPoint(v.p),true);
-  auto start=Directory::arrival(city,f,v);
+  auto*match=dir.selected();
+  auto start=Directory::arrival(city,f,v,match);
   if(start.good)player.place(start.street,yawOf(-start.normal));
   else{
    visitStreet(db.nearest(v.p));
@@ -98,6 +99,11 @@ struct Explore{
   }
   if(!rooms.enter(city,player,{&f,v.tile,start.door,start.normal})){
    ui.notify("No free landing on this floor");return false;
+  }
+  if(match&&match->kind!=Directory::Alternative){
+   bool found=Directory::atShop(rooms,player,*match);
+   ui.notify(found?indoor::english(match->name)+"   ·   "+indoor::floorName(rooms.plan.level):
+                  "At the floor entrance   ·   Shop door unavailable");
   }
   return true;
  }

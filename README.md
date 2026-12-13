@@ -8,6 +8,8 @@ A first-person, seed-driven Hong Kong city and MTR explorer. Walk a street, ente
 
 ## Start on Linux
 
+For the portable Linux archive, extract the whole folder and start **Play** inside it. The [Linux package guide](docs/linux.md) covers runtime dependencies and building a portable archive from source.
+
 You need a desktop session, an OpenGL 3.3 driver, CMake 3.18+, a C++17 compiler, SDL2, GLFW, GLM and GLEW. On Debian or Ubuntu, install the development packages once. The second command builds the game and launches it.
 
 ```sh
@@ -73,6 +75,7 @@ At [Macchina](docs/macchina.md), walk in directly from Gloucester Road. For othe
 ./play --station MOK --street --to OCP
 ./play --place macchina --enter
 ./play --find "181-185 Gloucester Road" --directory
+./play --find "Pacific Coffee"
 ./play --place wheel --weather 2
 ./play --wheel 208 --weather 2 --yaw 2.588 --pitch .064 --fov 68
 ./play --place mikiki --floor 1

@@ -7,6 +7,7 @@ struct Temporal {
  Shader resolve,present;
  GLuint colour[3]={},fbo[3]={};
  int w=0,h=0,write=1,phase=0,still=0,total=1;
+ float shutter=0;
  int lastWeather=-1,lastQuality=-1;
  u32 lastSeed=0;
  bool enabled=true,active=false,valid=false;
@@ -20,6 +21,7 @@ struct Temporal {
    resolve.init("full.vert","temporal.frag");resolve.use();
    resolve.set("nowColour",6);resolve.set("previous",1);resolve.set("depthTex",7);
    present.init("full.vert","present.frag");present.use();present.set("imageColour",6);
+   present.set("depthTex",7);
    glGenTextures(3,colour);glGenFramebuffers(3,fbo);
   }
   w=width;h=height;
@@ -80,6 +82,11 @@ struct Temporal {
    glBindFramebuffer(GL_FRAMEBUFFER,0);
    glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,colour[write]);
    present.use();present.set("quality",r.quality);
+   present.set("shutter",valid&&!still?shutter:0.f);
+   if(valid&&!still&&shutter>0){
+    present.set("invVP",c.inv);present.set("nearPlane",c.nearPlane);
+    present.set("previousVP",previousVP);present.set("deltaEye",c.eye-previousEye);
+   }
    r.fullscreen();
   }
   previousEye=c.eye;previousDirection=c.dir;previousVP=c.vp;

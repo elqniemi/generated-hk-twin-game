@@ -33,12 +33,42 @@ int main(){
  expect(lookup("告士打道181-185號").id==macchina::block,"Chinese address");
  d.erase();expect(d.query=="告士打道181-185","UTF-8 backspace");
  expect(lookup("325-335 Jaffe Road").id==macchina::block,"alternate address");
+ expect(d.selected()&&d.selected()->kind==Directory::Alternative,"show alternate address");
  expect(lookup("181-185 Gloucester Road").id==macchina::block,"English address");
  expect(lookup("1103127069").id==macchina::block,"BuildingID");
  expect(lookup("MIKIKI").rooms>0,"indoor priority");
  expect(lookup("Sincere House").id==1108234277,"Sincere House");
  expect(lookup("先施大廈").id==1108234277,"Sincere House Chinese");
  lookup("Starbucks");expect(d.results.size()>8,"shop inventory");
+ expect(d.selected()&&d.selected()->kind==Directory::Room,"prioritize mapped shops");
+ int found=0,upper=0,mapped=0,tenants=0,facade=0;
+ for(auto&item:d.results){
+  auto*label=d.label(item);
+  if(!label)continue;
+  expect(Directory::normal(label->name).find("STARBUCKS")!=string::npos,"selected label");
+  auto&v=d.rows[item.idx];
+  auto objects=db.blocks.load(v.tile);
+  auto&f=objects[v.part];
+  Walker player;
+  player.place(v.p,0);
+  rooms.reset();
+  expect(rooms.enter(city,player,{&f,v.tile,f.p[0],{0,0,1}}),"no building entrance");
+  if(!Directory::atShop(rooms,player,*label))continue;
+  expect(rooms.plan.level==label->floor&&rooms.plan.free(player.p),"unsafe shop arrival");
+  bool seen=false;
+  for(auto&unit:rooms.plan.units)if(unit.name==label->name&&dist(player.p,unit.door)<2.13f){
+   if(label->kind==Directory::Room)expect(unit.mapped&&unit.id==label->ref,"wrong actual room");
+   seen=true;
+  }
+  expect(seen,"missed door");
+  found++;mapped+=label->kind==Directory::Room;upper+=label->floor!=0;
+  tenants+=label->kind==Directory::Tenant;facade+=label->kind==Directory::Frontage;
+ }
+ std::cout<<found<<" direct coffee shop arrivals, "<<mapped<<" room, "<<tenants<<" tenant, "
+          <<facade<<" frontage, "<<upper<<" above/below street\n";
+ expect(found>=10&&upper&&mapped&&tenants,"too few shop arrivals");
+ rooms.reset();
+ lookup("星巴克");expect(d.selected()&&d.selected()->kind==Directory::Room,"Chinese shop search");
  d.move(80);expect(d.top>0&&d.selection<d.top+d.page,"scroll");
  d.move(-100);expect(!d.top&&!d.selection,"return");
  d.query="#99999999999999";d.search();expect(!d.current(),"invalid number");

@@ -75,3 +75,12 @@ r.environment(false,lights);
 ```
 
 Material 45 receives horizontal bay counts in U and storeys in V. Material 44 uses negative vertex `E` to identify a floodlit non-office surface. The High and Fast shaders suppress occupied windows there and give the Clock Tower, piers and museum shells a warm wash at night.
+
+
+## Lighting after dark
+
+The High and Balanced shaders group office lights on circuits across adjacent bays. Flats get shorter groups and a warmer bias. At smaller projected sizes the shader blends individual panes into the mean light from a floor, then an entire tower. The seed fixes which suites are lit. Floor count and surveyed height identify plausible pitches for 83 of 142 model parts. The other parts use estimated spacing or floodlighting. Colours, power, sills, parapets, use patterns and operating hours are visual estimates.
+
+Run `python tools/lighting.py` after the street and building compilers. It writes the model registrations in `data/storeys.txt` and three overlapping illumination maps in `data/lamps.jpg` using 144,995 [Highways Department lamp locations](https://data.gov.hk/en-data/dataset/hk-hyd-plis-lamppostdata). These estimates are separate from the nearby 3D poles and lights. At 32, 6 and 2 metres per texel the maps cover the territory, urban core and harbour respectively. The renderer waits until the first exterior dusk or night view to allocate their full texture. It also picks out distant points of light from the street tiles. The dots use estimated pole heights above ground and fade out as the actual fixtures come into view. Lamp sites at apparent water level are suppressed to avoid isolated lights over the water. Their positions on elevated routes may be approximate. The [lighting test](../tests/night.cpp) checks the source counts and registration against the street pack.
+
+For a repeatable comparison use `./play --at -194 56 3685 -2.158 .085 --drone --no-hud --weather 2 --fov 57 --quality 2` and change the weather with V.

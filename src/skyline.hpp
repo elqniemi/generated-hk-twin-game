@@ -14,6 +14,9 @@ struct Landmark {
  int layer=-1,lod=-1,skin=-1;
  bool close=false;
  u32 building=0;
+ // RGB is unused on photographic material 44. Carry constant per-model
+ // window registration there instead of allocating more vertex streams.
+ float storey=3.85f,grade=0.f,cornice=0.f;
  string name;
  vec3 lo{},hi{};
  vector<Feature> supports;
@@ -88,6 +91,8 @@ struct Landmark {
    case 63:case 64:case 109:case 136:case 137:wash=-.17f;break;
   }
   vector<u32> last(nv,~0u);
+  vec3 registerRGB=vec3(float(layer+1),round((storey-2.6f)*100.f),clamp(round(grade*2.f),0.f,255.f))/255.f;
+  Paint skin(registerRGB,44,wash<0?wash:max(.02f,cornice));
   for(u32 i=0;i<count;i++){
    array<u16,3> pt;read.bytes(pt.data(),6);
    if(pt[0]>=nv||pt[1]>=nv||pt[2]>=nv)throw std::runtime_error("Invalid triangle "+name);
@@ -105,7 +110,7 @@ struct Landmark {
    for(auto j:pt){
     auto&slot=last[j];
     if(slot==~0u||geo.v[slot].normal!=normal){
-     slot=u32(geo.v.size());geo.vertex(pos[j],n,tex[j],{0xffffff,44,wash});
+     slot=u32(geo.v.size());geo.vertex(pos[j],n,tex[j],skin);
     }
     geo.idx.push_back(slot);
    }
@@ -183,6 +188,7 @@ struct Skyline {
    if(o.layer>=0)throw std::runtime_error("Repeated model "+t[0]);
    o.building=id;o.layer=stoi(t[1]);o.name=t[2];
    o.lo={stof(t[5]),stof(t[6]),stof(t[7])};o.hi={stof(t[8]),stof(t[9]),stof(t[10])};
+   o.grade=o.lo.y;o.cornice=o.hi.y;
    if(o.layer==3)o.hi.y=landmark_detail::plazaMast.y;
    if(o.layer==28){o.lo=min(o.lo,vec3(485,-.88f,2740));o.hi=max(o.hi,vec3(670,61,2897));}
    for(auto p:landmark_detail::Harbour::edge(o.layer)){
@@ -195,6 +201,16 @@ struct Skyline {
    for(auto&f:o.supports)for(auto p:f.p){
     o.lo=min(o.lo,at(p,f.a));o.hi=max(o.hi,p);
    }
+  }
+  std::ifstream profile("data/storeys.txt");
+  u32 id;float base,top;int count,use;
+  while(profile>>id>>base>>top>>count>>use){
+   auto it=landmarks.find(id);if(it==landmarks.end()||!count)continue;
+   auto&o=it->second;
+   float pitch=(top-base)/count;
+   if(pitch>2.62f&&pitch<5.12f){
+    o.grade=base;o.cornice=top;o.storey=pitch;
+   }else if(!use)o.storey=3.25f;
   }
   // Reconstructions share the same bounds, shadow pass and block exclusion.
   for(auto&f:models.load({-1,2})){

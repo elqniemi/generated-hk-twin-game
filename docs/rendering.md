@@ -18,6 +18,14 @@ Balanced and High jitter the projection inside a pixel. A second shader compares
 
 Use `--no-taa` to disable temporal integration. For a single native still, Balanced evaluates two samples and High four, with the simulation held at exactly the requested time. Choose `--samples 1` for one ordinary spatial sample or increase to 16. The same renderer, build, world pack, seed, time, viewpoint, controls and settings should reproduce the same picture. A live temporal sequence depends on the previous frames. Different drivers may round differently.
 
+## Shutter and GPU features
+
+Use `--shutter 100` for camera motion blur on a fast walk or a tracking shot. The value is an angle in degrees per frame. For example, 180° at 24 fps exposes for 1/48 second. The default is zero. In the native Balanced and High temporal pass, camera reprojection determines the direction of travel at each pixel. Up to eleven samples approximate the exposure, rejecting depth changes and limiting the footprint to 16 pixels. The effect skips the HUD, static captures, the camcorder, train rides and the Observation Wheel. It models camera motion only. A passing vehicle does not have its own velocity buffer.
+
+Harbour runs on OpenGL 3.3 and WebGL 2. The game and the showcase use the engine's own temporal reconstruction. They require no NVIDIA libraries and use no generated intermediate frames.
+
+I checked [NVIDIA's DLSS 5 developer notes](https://developer.nvidia.com/blog/whats-new-for-game-developers-dlss-5-with-3d-guided-neural-rendering-nvidia-ace-updates-and-new-rtx-kit-capabilities) and the [Streamline integration guide](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuide.md). DLSS 5 enhances one rendered frame at a time using colour and engine motion vectors on supported RTX hardware. [Multi Frame Generation](https://developer.nvidia.com/rtx/dlss) is a separate feature. The documented native integration paths use Windows graphics APIs or Vulkan. There is no documented drop-in path for the game's GL contexts. A future implementation needs a compatible native rendering backend, motion vectors for moving geometry, an isolated pre-HUD colour buffer and testing on supported hardware.
+
 ## Make a still
 
 Press H to hide the interface and **F12** to write a PNG under `shots/` in the native game. To reproduce a precise image from the repository root, try the following commands.

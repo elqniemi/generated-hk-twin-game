@@ -76,7 +76,7 @@ Get-Content timing.txt
 
 ## Source archives and credits
 
-The fetch commands and pinned hashes are in `tools/build-windows.sh`.
+The fetch commands and pinned hashes are in `tools/native-deps.sh`.
 The game uses GLFW for the window and input, GLEW for OpenGL functions,
 GLM for mathematics and SDL2 for audio. The build uses static libraries
 and GLM headers. [GLFW's hybrid GPU option](https://www.glfw.org/docs/3.4/compile_guide.html#GLFW_USE_HYBRID_HPG)

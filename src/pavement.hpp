@@ -85,7 +85,7 @@ struct Map{
   }
   return false;
  }
- void load(Key k){
+ void load(Key k,bool marksOnly=false){
   origin=corner(k);
   string buf=survey().decode(k);Reader data(buf);
   while(data.more()){
@@ -93,6 +93,11 @@ struct Map{
    if(layer<1||layer>=int(counts.size()))throw std::runtime_error("Bad street layer");
    counts[layer]++;
    if(layer<32){
+    if(marksOnly){
+     size_t skip=size_t(data.get<u16>())*4+(layer==PaintLine?2:0);
+     if(skip>size_t(data.end-data.cur))throw std::runtime_error("Truncated street vectors");
+     data.cur+=skip;continue;
+    }
     auto&f=paths.emplace_back();
     f.layer=layer;f.type=type;
     int count=data.get<u16>();

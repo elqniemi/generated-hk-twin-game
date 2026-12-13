@@ -78,6 +78,7 @@ struct Renderer{
  bool streetRain=false,covered=false;
  bool fast=false,hdr=false,skyPending=false;
  int flushedTriangles=0;
+ bool streetField=false;
  Sunlight sunlight;
  District district;
  Temporal temporal;
@@ -131,7 +132,21 @@ struct Renderer{
  void configureMaterial(){
   world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
   world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("district",10);world.set("basin",6);world.set("landmark",11);world.set("dome",12);
-  world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
+  world.set("lampField",7);world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
+ }
+ // The depth buffer uses a 2D target on unit 7 only during compositing.
+ // The world shader can use that same unit for an independent array.
+ void loadLampField(){
+  int width,height,n;
+  auto pixels=stbi_load("data/lamps.jpg",&width,&height,&n,1);
+  if(!pixels||width!=2048||height!=6144){stbi_image_free(pixels);throw std::runtime_error("Invalid data/lamps.jpg");}
+  glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[7]);
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_R8,width,height/3,3,0,GL_RED,GL_UNSIGNED_BYTE,pixels);
+  stbi_image_free(pixels);glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  streetField=true;
  }
  void init(){
   auto renderer=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
@@ -145,6 +160,10 @@ struct Renderer{
   loadTexture(3,"shops.jpg");loadTexture(4,"windows.jpg");loadTexture(5,"posters.jpg");loadTexture(14,"land.jpg");loadTexture(9,"nature.jpg");
   if(std::ifstream("data/places.jpg"))loadTexture(10,"places.jpg");
   else loadTexture(10,"relief.jpg");
+  // Even unused WebGL samplers need complete textures.
+  glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[7]);
+  u8 black=0;glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_R8,1,1,1,0,GL_RED,GL_UNSIGNED_BYTE,&black);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
   district.init();sunlight.init();world.init("world.vert","world.frag");sky.init("full.vert","sky.frag");
   post.init("full.vert","post.frag");ui.init("ui.vert","ui.frag");
   configureMaterial();
@@ -194,6 +213,7 @@ struct Renderer{
    skyIndex=weather;loadTexture(12,"sky"+to_string(weather)+".jpg");
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
+  if(!streetField&&!fast&&presets[weather].day<.6f&&cam.interior<.99f)loadLampField();
   cam.halfViewport=vec2(w,h)*.5f;
   cam.update(float(sw)/sh);cam.focal=.5f*h/tan(radians(cam.fov*.5f));
   temporal.begin(*this);

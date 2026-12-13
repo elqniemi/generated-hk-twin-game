@@ -3,7 +3,16 @@ in vec2 uv;
 in float E;
 flat in int M;
 out vec4 frag;
-uniform sampler2DArray surfaces,details;
+uniform sampler2DArray surfaces,details,lampField;
+float streetGlow(vec2 p){
+ vec2 a=p/65536.+.5,b=(p-vec2(960.))/12288.+.5,c=(p-vec2(256.,2992.))/4096.+.5;
+ float fb=1.-smoothstep(.41,.498,max(abs(b.x-.5),abs(b.y-.5)));
+ float fc=1.-smoothstep(.39,.498,max(abs(c.x-.5),abs(c.y-.5)));
+ float x=texture(lampField,vec3(a,0.)).r;
+ float y=texture(lampField,vec3(b,1.)).r;
+ float z=texture(lampField,vec3(c,2.)).r;
+ return mix(mix(x,y,fb),z,fc);
+}
 uniform sampler2D letters,shop,windows,poster,landmark,landscape;
 uniform float inner;
 uniform int inside,numLights,numHoles;
@@ -83,6 +92,15 @@ void main(){
  float dist=length(delta);
  vec3 v=delta/max(.001,dist);
  vec3 n=normalize(N);if(dot(v,n)<0.)n=-n;
+ if(M==88){
+  vec2 q=uv*2.-1.;
+  float d2=dot(q,q);
+  float spot=exp(-54.*d2);
+  float veil=.329*exp(-7.3*d2);
+  float ray=.057*exp(-abs(q.y)*38.-abs(q.x)*2.6);
+  frag=vec4(C*(1.4+.84*spot),clamp(E*(spot+veil+ray),0.,1.));
+  return;
+ }
  if(M==73){
   float reflectance=.034+.22*pow(max(0.,1.-abs(dot(v,n))),4.);
   vec3 sheen=mix(C,vec3(.85,.89,.95),reflectance);
@@ -143,7 +161,7 @@ void main(){
   float opacity=(M==47?.09:.124)+.37*fres+.11*lamps+smudge;
   frag=vec4(light,opacity);return;
  }
- vec3 albedo=C;
+ vec3 albedo=C,windowsAtNight=vec3(0.);
  float rough=.82,shine=0.,emit=E,ao=1.;
  vec2 st=uv;
  bool exterior=inside==0;
@@ -191,20 +209,41 @@ void main(){
   }
  }else if(M==44){
   vec3 photo=texture(landmark,uv).rgb;
-  float glass=(1.-abs(n.y))*smoothstep(.2,.52,photo.b);
+  float wall=1.-smoothstep(.085,.45,abs(n.y));
+  float glass=wall*smoothstep(.14,.54,photo.b);
   vec3 reflected=reflect(-v,n);
   float fres=pow(max(0.,1.-abs(dot(n,v))),3.);
   vec3 haze=mix(vec3(.09,.16,.28),vec3(.39,.642,.86),day);
   albedo=mix(photo,haze*(.68+.37*reflected.y),glass*fres*.53);
-  float column=dot(P.xz,normalize(n.zx*vec2(1.,-1.)+vec2(.0001)));
-  vec2 pane=vec2(column/2.5,P.y/3.76);
-  float lit=smoothstep(.91,.967,hash(floor(pane)+seed))*(1.-day);
-  lit*=step(0.,E)*(1.-abs(n.y));
-  emit=.11+.85*lit;
-  albedo+=vec3(.95,.74,.5)*lit*.66*(1.-seam(pane,.091))*(1.-abs(n.y));
   if(E<0.){
    emit=.08-E*(1.-day);
    albedo*=mix(vec3(1.,.84,.64),vec3(1.),day);
+  }else{
+   // RGB of this material stores the survey ID, pitch, and base height.
+   float building=floor(C.r*255.+.5);
+   float key=building*7.713;
+   float column=dot(P.xz,normalize(n.zx*vec2(1.,-1.)+vec2(.0001)));
+   float pitch=2.6+floor(C.g*255.+.5)*.01;
+   float grade=C.b*127.5;
+   float h=P.y-grade;
+   float style=hash(vec2(key,.081));
+   float office=smoothstep(3.13,3.8,pitch);
+   vec2 pane=vec2(column/mix(2.84,1.61,office)+key,h/pitch);
+   float interior=smoothstep(1.,4.7,h)*(1.-smoothstep(E-1.6,E+.19,P.y));
+   float timeOfDay=pow(1.-day,2.);
+   float detail=dot(photo,vec3(.31,.57,.12));
+   float exposure=.495+.536*style;
+   // Variance in the photographic survey breaks up repeated lights, in
+   // particular where a heavy pier or a stair tower interrupts glazing.
+   float structure=mix(.38,1.18,smoothstep(.124,.65,detail));
+   vec3 suites=occupiedFloors(pane,key,office)*exposure*structure*interior;
+   float glow=exp(-max(0.,h)*.12);
+   vec3 baseWash=vec3(1.,.588,.283)*glow*.145*(.24+detail);
+   vec3 accent=mix(vec3(.44,.8,1.),vec3(1.,.488,.197),step(.46,style));
+   float parapet=exp(-abs(P.y-E+.62)*1.89)*smoothstep(41.,95.,E-grade)*step(.26,style);
+   windowsAtNight=(suites+accent*parapet*1.04+baseWash)*wall*timeOfDay;
+   emit=.038+.073*day;
+   albedo*=mix(vec3(.581,.625,.731),vec3(1.),day);
   }
   rough=.33;
  }else if(M==45){
@@ -215,7 +254,7 @@ void main(){
   float k=hash(floor(pane)+seed);
   float isGlass=step(C.r,C.b);
   float slice=hash(vec2(floor(pane.x*.5),variant));
-  float lit=step(.73+variant*.2,k)*(1.-day);
+  windowsAtNight=occupiedFloors(pane,variant*545.,isGlass)*(.46+.35*variant)*(1.-day)*(1.-day);
   float stripes=seam(vec2(pane.x*.3333,pane.y),.042);
   float frame=seam(pane,mix(.175,.037,isGlass));
   float rim=max(stripes*.83,frame*.7);
@@ -224,14 +263,15 @@ void main(){
   g*=.73+.24*k;
   vec3 concrete=C*zone;
   albedo=mix(mix(C*.3,g,.89),concrete,rim*(1.-.49*isGlass));
-  albedo+=vec3(.86,.64,.41)*lit*.72*(1.-rim);
+  windowsAtNight*=.87+.13*(1.-rim);
   float service=hash(floor(C.xy*255.)+seed);
   float street=1.-smoothstep(4.,94.+service*58.,P.y);
   float grain=hash(floor(P.xz*.052)+floor(P.y*.104)*.675+seed);
   albedo*=vec3(.94,.955,.988)*(.895+.135*service+.17*grain)*(1.-.42*street);
-  emit=.074+lit*1.03*(1.-rim);
+  emit=.037+.037*day;
+  albedo*=mix(vec3(.59,.679,.785),vec3(1.),day);
   if(abs(n.y)>.9){
-   albedo=roofOrtho(P.xz,C*.82,landscape);
+   windowsAtNight=vec3(0.);albedo=roofOrtho(P.xz,C*.82,landscape);
    emit=.017;
   }
  }else if(M==63){
@@ -495,6 +535,16 @@ void main(){
    vec3 indirect=mix(fromBelow*.41,fromAbove,viewSky);
    reflection+=indirect*mix(f0,vec3(.53),grazing)*(1.-rough)*(.66+.26*shine);
   }
+  // Distant pools follow the same lamp coordinates as the close mesh.
+  // Local lights handle the walker's immediate surroundings.
+  if(day<.6&&M!=24&&dist>19.&&(road||sidewalk||M==46||M==10||P.y<25.)){
+   float pool=streetGlow(P.xz);
+   float weight=smoothstep(19.,59.,dist)*pow(1.-day,2.4);
+   float energy=pool*pool*1.61+pool*.24;
+   vec3 cityLight=vec3(1.,.607,.297)*weight*energy;
+   irradiance+=cityLight*(.49+.51*max(0.,n.y));
+   reflection+=cityLight*.036;
+  }
   if(M==24){irradiance=vec3(.68);reflection*=.14;}
   if(M==46)irradiance*=.831;
   if(M==34)irradiance=mix(irradiance,fromAbove*.83,day*.36);
@@ -526,10 +576,10 @@ void main(){
   reflection*=.12;
  }
  float emission=max(.0,emit)*(exterior?1.-day*.55:1.);
- vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection;
+ vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection+windowsAtNight;
  vec3 col=sqrt(max(radiance,vec3(.0)));
  if(shine>.0)col+=shine*vec3(.021,.031,.048);
- float density=weather==0?.000556:weather==1?.000194:weather==2?.000594:weather==3?.000948:.000335;
+ float density=weather==0?.000556:weather==1?.000194:weather==2?.000394:weather==3?.000948:.000335;
  // Most moisture sits in the lower part of the troposphere. Fade the
  // extinction with altitude and pick up the directional colour of the sun.
  float height=clamp((P.y+eye.y)*.5-55.,0.,930.);

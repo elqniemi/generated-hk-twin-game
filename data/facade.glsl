@@ -141,3 +141,38 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  albedo=mix(tint*.365,base,pane);
  emit=.077+lit*(.73+.54*lamp)*(1.-.94*day)*pane*(1.-sill);
 }
+
+// Radiance from rooms several hundred metres away. Office suites share a
+// ceiling circuit, flats share a colour temperature. Fade individual bays
+// first, floor bands next and finally the silhouette into a mean luminance.
+vec3 occupiedFloors(vec2 grid,float key,float commercial){
+ vec2 cell=floor(grid),q=fract(grid);
+ vec2 span=max(fwidth(grid),vec2(.0001));
+ vec2 resolution=1.-smoothstep(vec2(.26,.26),vec2(1.45,1.18),span);
+ vec2 fw=min(span*.57,vec2(.49));
+ float structure=hash(vec2(key,17.625));
+ float storey=hash(vec2(key+seed,cell.y));
+ float run=1.+floor((1.71+commercial*4.4)*structure+storey*1.72);
+ vec2 circuit=vec2(floor((cell.x+storey*7.7)/run)+key,cell.y+seed);
+ float suite=hash(circuit);
+ float desk=hash(cell+vec2(key,seed));
+ float service=1.-step(.96,hash(vec2(cell.y+.64,key+2.815)));
+ float occupied=smoothstep(.57,.74,mix(suite,storey,commercial*.35)+.094*(structure-.5));
+ float shade=hash(vec2(cell.x,key+.49));
+ float tau=clamp(hash(circuit+19.36)*.59+.49*commercial+.128*(storey-.5),0.,1.);
+ vec3 tungsten=vec3(1.,.51,.19),fluorescent=vec3(.62,.854,1.);
+ vec3 tint=mix(tungsten,vec3(1.,.868,.619),smoothstep(.115,.47,tau));
+ tint=mix(tint,fluorescent,smoothstep(.57,.858,tau));
+ // Opaque spandrels, drawn blinds and the brighter suspended light panels.
+ vec2 width=vec2(.56+.355*commercial,.472+.181*commercial);
+ vec2 margin=abs(q-vec2(.5,.53))-width*.5;
+ vec2 opening=mix(width,1.-smoothstep(-fw,fw,margin),resolution);
+ float blind=1.-smoothstep(.52,.9,shade*.57+desk*.43);
+ float source=(.53+.47*blind)*(.23+.75*desk+.18*storey);
+ float lamp=(1.-smoothstep(.026,.08+fw.y,abs(q.y-.724)))*resolution.y;
+ float peak=source*(.52+.71*lamp+.12*commercial);
+ float dim=.116+.069*structure+.081*commercial;
+ float band=mix(.28*smoothstep(.08,.9,storey)+.085,occupied*peak,resolution.x);
+ float power=mix(dim*.62,service*band,resolution.y);
+ return mix(mix(vec3(1.,.61,.326),vec3(.582,.877,1.),commercial*structure),tint,min(resolution.x,resolution.y))*opening.x*opening.y*power;
+}

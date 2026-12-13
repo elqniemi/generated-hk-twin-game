@@ -23,7 +23,21 @@ struct Directory {
    return at!=string::npos?title.substr(0,at):indoor::useName(use)+"   ·   "+to_string(id);
   }
  };
- struct Result{int idx,rank;float distance;};
+ enum Source {Room,Tenant,Frontage,Alternative};
+ struct Label{
+  string name;
+  Source kind;
+  int floor;
+  u32 ref;
+  vec3 p;
+  string title()const{
+   auto s=indoor::english(name);
+   if(kind==Alternative)return s;
+   return (kind==Frontage?string("Street"):indoor::floorName(floor))+"   ·   "+s;
+  }
+ };
+ struct Result{int idx,rank;float distance;int match=-1;};
+ std::unordered_map<int,vector<Label>> labels;
  vector<Row> rows;
  vector<Result> results;
  int selection=0,top=0;
@@ -44,6 +58,10 @@ struct Directory {
   if(!s.empty()){if(!words.empty())words+='\n';words+=s;}
  }
  const Row* current()const{return results.empty()?nullptr:&rows.at(results.at(selection).idx);}
+ const Label* label(const Result&r)const{
+  return r.match<0?nullptr:&labels.at(r.idx).at(r.match);
+ }
+ const Label* selected()const{return results.empty()?nullptr:label(results.at(selection));}
  // Split out the cold path so ordinary play never pays for a global scan.
  void load(const Pack&indoorData){
   if(!rows.empty())return;
@@ -59,6 +77,11 @@ struct Directory {
    for(size_t i=0;i<blocks.size();i++){
     auto&f=blocks[i];if(f.k!=1||f.p.size()<3)continue;
     auto&v=rows.emplace_back();v.id=f.id;v.tile=tile;v.part=u32(i);
+    auto add=[&](const string&name,Source kind,int level,u32 ref,vec3 p){
+     if(name.empty())return;
+     append(v.words,name);
+     labels[int(rows.size()-1)].push_back({name,kind,level,ref,p});
+    };
     v.title=f.name;v.shops=f.shops.size();v.use=method.infer(f);
     for(auto p:f.p)v.p+=horiz(p-f.p.front());
     v.p=horiz(f.p.front())+v.p/float(f.p.size());
@@ -71,7 +94,8 @@ struct Directory {
      for(++j;j<meta.size()&&meta[j].k!=indoor::Building;j++){
       auto&u=meta[j];
       if(u.k==indoor::Room)++v.rooms;
-      if(u.k==indoor::Room||u.k==indoor::Tenant)append(v.words,u.name);
+      if((u.k==indoor::Room||u.k==indoor::Tenant)&&!u.p.empty())
+       add(u.name,u.k==indoor::Room?Room:Tenant,int(u.flags)-512,u.id,indoor::mean(u.p));
      }
      break;
     }
@@ -80,9 +104,11 @@ struct Directory {
      auto&a=names[j];if(a.id!=f.id)continue;
      if(a.sub==0&&v.address.empty())v.address=a.name;
      if(a.sub==1&&v.title.empty())v.title=a.name;
-     append(v.words,a.name);
+     if(a.sub==0&&a.name!=v.address)add(a.name,Alternative,0,0,v.p);
+     else append(v.words,a.name);
     }
-    for(auto&t:f.shops)append(v.words,t.name);
+    for(auto&t:f.shops)if(t.edge<f.p.size())
+     add(t.name,Frontage,0,t.edge,mix(f.p[t.edge],f.p[(t.edge+1)%f.p.size()],t.t));
     if(v.title.empty()&&f.shops.size()==1)v.title=f.shops[0].name;
     if(v.address.empty()&&f.id==macchina::block)v.address="告士打道181-185號|181-185 Gloucester Road";
     if(!v.title.empty()){
@@ -115,16 +141,34 @@ struct Directory {
    if(number&&number<=rows.size())results.push_back({int(number-1),0,dist(origin,rows[number-1].p)});
    return;
   }
+  // An exact second-language or tenant label outranks a partial hit
+  // earlier in the row. Expand only rows with a match in the compact text.
+  auto strength=[&](const string&s){
+   int best=99;
+   for(size_t p=s.find(q);p!=string::npos;p=s.find(q,p+1)){
+    bool front=!p||s[p-1]=='\n';
+    if(front&&(p+q.size()==s.size()||s[p+q.size()]=='\n'))return 0;
+    best=min(best,front?1:2);
+   }
+   return best;
+  };
   for(size_t i=0;i<rows.size();i++){
-   auto&v=rows[i];int rank=0;
+   auto&v=rows[i];int rank=0,match=-1;
    if(digits&&v.id==number)rank=-1;
    else if(!q.empty()){
-    size_t pos=v.words.find(q);if(pos==string::npos)continue;
-    bool front=pos==0||v.words[pos-1]=='\n';
-    bool full=front&&(pos+q.size()==v.words.size()||v.words[pos+q.size()]=='\n');
-    rank=(full?0:front?4:8)+(v.rooms?0:1);
+    int how=strength(v.words);if(how==99)continue;
+    auto it=labels.find(int(i));
+    if(it!=labels.end()&&(strength(normal(v.title))>how||v.shops==1)&&strength(normal(v.address))>how){
+     auto&items=it->second;
+     for(int j=0;j<int(items.size());j++){
+      auto&label=items[j];
+      if(match>=0&&items[match].kind<=label.kind)continue;
+      if(strength(normal(label.name))==how)match=j;
+     }
+    }
+    rank=how*8+(match>=0?it->second[match].kind+2:v.rooms?0:1);
    }
-   results.push_back({int(i),rank,dist(v.p,origin)});
+   results.push_back({int(i),rank,dist(v.p,origin),match});
   }
   std::sort(results.begin(),results.end(),[](auto&a,auto&b){
    if(a.rank!=b.rank)return a.rank<b.rank;
@@ -143,7 +187,7 @@ struct Directory {
   query.erase(i);search();
  }
  struct Landing{vec3 street,door,normal;bool good=false,nearby=false;};
- static Landing arrival(const City&city,const Feature&f,const Row&v){
+ static Landing arrival(const City&city,const Feature&f,const Row&v,const Label*shop=nullptr){
   // The actual exposed edge and facing direction matter. An upper tower
   // can lie entirely inside a much wider podium. In that case the outside
   // return point belongs to the public ground close to the complex.
@@ -156,7 +200,8 @@ struct Directory {
   vector<Edge> edges;edges.reserve(f.p.size());
   for(size_t j=0;j<f.p.size();j++){
    vec3 a=f.p[j],b=f.p[(j+1)%f.p.size()];float len=dist(a,b);if(len<.2f)continue;
-   edges.push_back({a,b,out(unit(horiz(a-b))),(a.y>0?0.f:3.f)-min(len*.09f,1.9f)});
+   bool target=shop&&shop->kind==Frontage&&shop->ref==j;
+   edges.push_back({a,b,out(unit(horiz(a-b))),target?-6.f:(a.y>0?0.f:3.f)-min(len*.09f,1.9f)});
   }
   std::stable_sort(edges.begin(),edges.end(),[](auto&a,auto&b){return a.priority<b.priority;});
   for(auto&e:edges){
@@ -170,6 +215,10 @@ struct Directory {
     if(score>=cost)return;
     cost=score;result={street,at(q,street.y),e.n,true,true};
    };
+   if(e.priority==-6.f){
+    tryEdge(horiz(shop->p),2.72f,0);tryEdge(horiz(shop->p),1.67f,.23f);
+    if(result.good)return result;
+   }
    tryEdge(q,2.1f,0);tryEdge(q,1.12f,.29f);
    if(dist(e.a,e.b)>4.4f)for(float t:{.24f,.76f})tryEdge(horiz(mix(e.a,e.b,t)),1.92f,.34f);
   }
@@ -183,5 +232,31 @@ struct Directory {
    }
   }
   return {v.p,at(threshold,f.a),e.n,false,false};
+ }
+ // Only use a door the plan actually assigned to this observation.
+ // In particular a generic empty bay beside a shop is not that shop.
+ static bool atShop(Interiors&rooms,Walker&player,const Label&shop){
+  if(!rooms.active()||shop.kind==Alternative)return false;
+  if(shop.floor!=rooms.plan.level){
+   if(shop.floor<rooms.survey.low||shop.floor>rooms.survey.high||
+      !rooms.loadFloor(player,shop.floor,true))return false;
+  }
+  auto&plan=rooms.plan;
+  const indoor::Unit*pick=nullptr;
+  for(auto&u:plan.units){
+   if(u.name!=shop.name||(shop.kind==Room&&(!u.mapped||u.id!=shop.ref)))continue;
+   if(!pick||dist(u.door,shop.p)<dist(pick->door,shop.p))pick=&u;
+  }
+  if(!pick)return false;
+  indoor::Plan::Grid grid(plan);
+  int reachable=grid.component(plan.exit.spawn());
+  if(!reachable)return false;
+  for(float back:{1.86f,1.33f,.92f,.58f,.39f,-.41f,-.75f})for(float dx:{0.f,.37f,-.37f}){
+   auto q=pick->local(dx,-back);
+   if(!plan.free(q)||grid.component(q)!=reachable||!plan.segment(q,pick->local(0,.27f),.08f))continue;
+   player.place(q,yawOf(pick->local(0,1.75f)-q));player.pitch=-.085f;
+   return true;
+  }
+  return false;
  }
 };

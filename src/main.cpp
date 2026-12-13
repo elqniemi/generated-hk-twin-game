@@ -10,9 +10,9 @@ struct Options {
  bool benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string film,audio;int filmRate=30,filmStride=1;bool trace=false;
  string capture,station,line,platform,branch,layer,place,destination,room,find;
- int floor=0;
+ int floor=0;bool floorSpecified=false;
  std::optional<float> ride,dwell,time,yaw,pitch,scale,wheelTime;
- float fov=66,bob=1;int lens=0;
+ float fov=66,bob=1,shutter=0;int lens=0;
  std::optional<vec3> position;
  void parse(int argc,char** argv){
 #ifdef __EMSCRIPTEN__
@@ -37,6 +37,7 @@ struct Options {
    else if(opt=="--benchmark"||opt=="--benchmark-walk"){
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
    }
+   else if(opt=="--shutter")shutter=clamp(number(),0.f,360.f)/360.f;
    else if(opt=="--quality")quality=clamp(stoi(value()),0,2);
    else if(opt=="--samples")samples=clamp(stoi(value()),1,16);
    else if(opt=="--no-taa")temporal=false;
@@ -49,7 +50,7 @@ struct Options {
    else if(opt=="--wheel")wheelTime=number();
    else if(opt=="--places")choosePlaces=true;
    else if(opt=="--enter")enter=true;
-   else if(opt=="--floor"){enter=true;floor=clamp(stoi(value()),-20,160);}
+   else if(opt=="--floor"){enter=floorSpecified=true;floor=clamp(stoi(value()),-20,160);}
    else if(opt=="--seed")seed=u32(stoul(value()));
    else if(opt=="--station")station=upper(value());
    else if(opt=="--line")line=upper(value());
@@ -82,6 +83,7 @@ struct Options {
  bool batch()const{return frames>0||!capture.empty()||!film.empty();}
 };
 const char* usage=R"(Harbour   香港
+  --shutter DEGREES  Camera motion blur, 0 to 360, default off
   --directory        Browse buildings, shops and street addresses
   --find NAME        Go to a matching interior, or use --street for outside
   --places           Open the illustrated destination browser
@@ -169,7 +171,7 @@ struct Harbour: Explore {
   if(!options.find.empty()){
    ui.directory.open(rooms.data,player.p,options.find);
    if(!options.chooseDirectory&&!visitBuilding(options.street))throw std::runtime_error("No building matched "+options.find);
-   if(rooms.active()&&options.floor)floorStep(options.floor-rooms.plan.level);
+   if(rooms.active()&&options.floorSpecified)floorStep(options.floor-rooms.plan.level);
   }
   if(options.time){r.time=*options.time;if(options.station.empty()&&!riding())rail.clock=r.time;}
   if(options.wheelTime){
@@ -475,6 +477,7 @@ struct Harbour: Explore {
    int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens==0?
      (options.samples?options.samples:r.quality==2?4:2):1;
    r.temporal.total=samples;
+   r.temporal.shutter=riding()||gondola.aboard()?0.f:options.shutter;
    for(int pass=0;pass<samples;pass++){
     r.temporal.still=still?pass+1:0;
     r.begin();if(rooms.active())rooms.draw(r);else city.draw(r);r.finish();

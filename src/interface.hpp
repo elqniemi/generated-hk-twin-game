@@ -390,7 +390,8 @@ struct Interface:Canvas{
    if(on)rect(x,a+9,3,row-23,amber);
    text(x+15,a+row*.31f,18,v.name(),on?amber:paper,list-106);
    text(x+list-14,a+row*.31f,14,neighbourhood.distanceText(item.distance),muted,74,1);
-   text(x+15,a+row*.68f,14,v.secondary(),muted,list-29);
+   auto*match=d.label(item);
+   text(x+15,a+row*.68f,14,match?match->title():v.secondary(),match?mint:muted,list-29);
    if(over&&click)d.selection=i;
   }
   if(button(x,y+hh-43,43,37,"‹"))d.move(-d.page);
@@ -412,7 +413,13 @@ struct Interface:Canvas{
   string plan=v.cafe?"Photo reconstruction":v.rooms?integer(v.rooms)+" mapped rooms":"Generated rooms";
   text(left+cw-20,base+61,15,plan,v.cafe||v.rooms?mint:muted,cw*.44f,1);
   const auto&station=db.stations.at(db.nearest(v.p));
-  icon(left+31,base+96,10);text(left+51,base+96,16,station.en+"   "+station.zh+"    ·    "+neighbourhood.distanceText(dist(v.p,station.street)),muted,cw-83);
+  auto*match=d.selected();
+  if(match&&match->kind!=Directory::Alternative){
+   auto location=match->kind==Directory::Frontage?"Shopfront":match->kind==Directory::Room?"Mapped room":"Tenant";
+   text(left+20,base+96,16,string(location)+"   /   "+match->title(),mint,cw-44);
+  }else{
+   icon(left+31,base+96,10);text(left+51,base+96,16,station.en+"   "+station.zh+"    ·    "+neighbourhood.distanceText(dist(v.p,station.street)),muted,cw-83);
+  }
   float bw=(cw-52)*.5f;
   if(button(left+20,base+125,bw,44,"Street   ·   Shift + Enter"))action=FINDSTREET;
   if(button(left+32+bw,base+125,bw,44,"Go inside   ·   Enter",true))action=FINDENTRY;

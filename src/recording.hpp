@@ -20,7 +20,7 @@ struct Recording {
   bool dolly=false;
   vec3 position{};
  };
- int rate=30,skip=1;
+ int rate=30,skip=1,mapTravel=-1;
  bool logging=false;
  vector<Input> track;
  std::ofstream pcm;
@@ -70,7 +70,25 @@ struct Recording {
   g.player.pitch=clamp(g.player.pitch+c.pitch,-1.546f,1.546f);
   for(unsigned char key:c.events){
    if(key=='M')g.press(g.ui.panel==MAP?GLFW_KEY_ESCAPE:GLFW_KEY_M,GLFW_PRESS,0);
+   else if(key=='Z'&&g.ui.panel==MAP)mapTravel=g.frame;
    else if(string("EXGFTBNVH").find(key)!=string::npos)g.press(int(key),GLFW_PRESS,0);
+  }
+  if(g.ui.panel!=MAP)mapTravel=-1;
+  if(mapTravel>=0){
+   auto&ui=g.ui;
+   int origin=Journey::source(g.rail,g.player.mode,g.player.p);
+   auto trip=Journey::plan(g.rail,origin,ui.selected,g.player.p,g.player.mode<0);
+   ui.fit();
+   float start=ui.zoom*.86f;
+   vec2 centre=ui.pan+vec2(0,51)/start;
+   ui.fitTrip(g.rail,trip);
+   // Fit the real route with a smooth logarithmic zoom. The world under
+   // the destination stays in view throughout the move.
+   float t=smoothstep(.50f,2.77f,float(g.frame-mapTravel)/rate);
+   float zoom=exp(mix(log(start),log(ui.zoom),t));
+   ui.pan=mix(ui.pan,centre,(1.f-t)*start/zoom);
+   ui.zoom=zoom;
+   if(t>=1.f)mapTravel=-1;
   }
   return c.move;
  }

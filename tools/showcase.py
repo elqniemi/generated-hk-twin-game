@@ -74,6 +74,13 @@ class Scene:
 
     def options(self):
         args=shlex.split(self.args)
+        # Camera exposure follows the edit. The cabin, character hand-offs
+        # and tape footage keep the game's standard shutter.
+        angles={'skyline':128,'harbour':109,'coda':95,'lugard':112,'homes':122,
+                'run':121,'nightfall':119,'kerb':103,'retail':100,'courtyard':109,
+                'entrance':97,'sham':92,'trail':95,'threshold':90,
+                'machine':92,'detail':88,'coffee':87,'lounge':86,'speaker':91}
+        if self.name in angles:args+=['--shutter',str(angles[self.name])]
         if self.path:
             args+=['--at',*map(str,self.path[0][1:6]),'--drone']
         return args
@@ -114,7 +121,7 @@ def edit():
               [(0,0,0,65),(1.8,-.012,.046,64),(3,.01,.095,61),(7,.296,.02,65)],[(0,7,.862,0,'')]),
         Scene('crossing',6,'--station NAC --line TCL --platform 4 --dwell 8',
               [(0,-.5,.11,61),(2.2,-.06,.02,61),(6,1.09,-.028,60)],[(0,2,.61,0,'')]),
-        Scene('network',4,'--station MOK --line TWL --platform 2 --map --to YMT --dwell 6.25',events=[(3.21,'M')],hud=True),
+        Scene('network',4,'--station MOK --line TWL --platform 2 --map --to YMT --dwell 6.25',events=[(0.,'Z'),(3.21,'M')],hud=True),
         Scene('aboard',32,'--station MOK --line TWL --platform 2 --dwell 7',
               [(0,.028,-.02,65),(2,1.055,-.03,65),(3.095,1.425,-.05,67),(4.026,1.15,-.086,66),
                (5.36,-.448,.01,64),(8.27,-.452,.046,63),(10.7,-1.23,.035,62),

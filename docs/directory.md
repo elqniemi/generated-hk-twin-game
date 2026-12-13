@@ -8,11 +8,15 @@ The north-up plan displays the selected part in yellow, its centre or the café 
 ./play --directory
 ./play --find "181-185 Gloucester Road" --directory
 ./play --find "Macchina"
+./play --find "Starbucks" --directory
+./play --find "Pacific Coffee"
 ./play --find "先施大廈" --floor 1 --room living
 ./play --find "Mikiki" --street
 ```
 
-A building can have several parts. Every part in this version has an individual list entry. Use its **#** number for an exact match within the same data release. BuildingID is preferable when referring to the source product. The search tolerates differences in spacing, Latin case and punctuation. It also checks shop records and names observed inside buildings. The result is a building, so a shop search takes you into its building, with a special location for Shop 4 at Centre Point. A tenant name is not proof of current occupancy.
+A building can have several parts. Every part in this version has an individual list entry. Use its **#** number for an exact match within the same data release. BuildingID is preferable when referring to the source product. The search tolerates differences in spacing, Latin case and punctuation. It also checks shop records and names observed inside buildings. Each result identifies one building part. A matching shop or alternate street address is shown on the second line. Search results distinguish a **mapped room** with a polygon from a **tenant** point, or a **shopfront** along the street. Among matching shops, a mapped room takes priority. A point or shopfront can be assigned a generated unit. A tenant name is not proof of current occupancy.
+
+**Enter** opens the matching floor and looks into the shop from its doorway when there is a matching unit, unobstructed view and connection to the exit. Otherwise the game uses the floor entrance and tells you that the door was unavailable. **Shift+Enter** favours the recorded street frontage when available. Macchina has its own exterior door. For a test with 96 Starbucks records, 13 matches were room polygons, 72 were tenant points and 11 were frontages. The test checks the assigned name, actual opening and free floor at the destination.
 
 ## Where the records come from
 

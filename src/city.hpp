@@ -12,6 +12,7 @@
 #include "concourse_mask.hpp"
 #include "macchina.hpp"
 #include "fair.hpp"
+#include "night.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
@@ -172,7 +173,7 @@ struct Facing{
  vec3 a,b;int level;Cluster geo;unsigned seen=0;
 };
 struct City{
- macchina::Gallery gallery;FairCourt fair;
+ macchina::Gallery gallery;FairCourt fair;NightLighting night;
  ConcourseMask stationMask;
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
@@ -523,6 +524,7 @@ struct City{
   // Door lintels and steps occupy the openings we cut into street geometry.
   r.world.set("hasStationMask",0);r.world.set("numHoles",0);
   r.draw(sea);r.mark("land");
+  if(!below)night.render(r);
   r.streetRain=!macchina::inside(c.eye);r.covered=rail.riding>=0;
   for(auto g:portals)r.draw(*g);
  }

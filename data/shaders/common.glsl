@@ -19,10 +19,16 @@ float noise(vec2 p){
 }
 uniform sampler2D dome;
 uniform int weather;
+// Maritime haze scatters the lamps around the harbour. Keep darker skies
+// high on the hills and away from the core of the two urban shores.
+float harbourSky(){
+ float range=length((eye.xz-vec2(1024.,2075.))*vec2(.72,1.));
+ return (1.-smoothstep(2100.,12800.,range))*(1.-smoothstep(180.,1280.,eye.y));
+}
 vec3 airColor(){
  if(weather==0)return vec3(.234,.322,.456);
  if(weather==1)return vec3(.609,.710,.813);
- if(weather==2)return vec3(.082,.107,.177);
+ if(weather==2)return vec3(.082,.107,.177)+vec3(.124,.093,.069)*harbourSky();
  if(weather==3)return vec3(.603,.647,.667);
  return vec3(.879,.661,.495);
 }
@@ -33,7 +39,13 @@ vec3 sky(vec3 d){
  vec3 photo=textureLod(dome,vec2(u,clamp(v,.001,.992)),0.).rgb;
  if(weather==0)photo=photo*vec3(.29,.443,.624)+vec3(.012,.026,.076);
  if(weather==1)photo=photo*vec3(.93,.989,1.03)+vec3(.025);
- if(weather==2)photo=photo*vec3(.13,.21,.36)+vec3(.008,.018,.062);
+ if(weather==2){
+  float city=harbourSky();
+  photo=photo*vec3(.13,.21,.36)+vec3(.008,.018,.062);
+  float veil=exp(-max(0.,d.y)*4.66)*city;
+  photo=mix(photo,vec3(.074,.093,.142),.36*city)+vec3(.143,.108,.107)*veil;
+  return mix(airColor(),photo,smoothstep(-.02,.244,d.y));
+ }
  if(weather==3)photo*=vec3(.71,.783,.824);
  if(weather==4)photo=photo*vec3(1.,.844,.763)+vec3(.044,.018,.012);
  return mix(airColor(),photo,smoothstep(-.044,.125,d.y));

@@ -13,7 +13,7 @@ void main(){
  vec3 centre=texelFetch(nowColour,pixel,0).rgb;
  float d=textureLod(depthTex,tc,0.).x;
  vec3 ray=pointAt(tc,d);
- float viewZ=.075/(1.-d*(1.-.075/6400.));
+ float viewZ=viewDistance(d);
  // Store log depth alongside the presentation colour, even on WebGL
  // implementations without floating point colour attachments.
  float packedZ=log2(1.+viewZ)/13.;

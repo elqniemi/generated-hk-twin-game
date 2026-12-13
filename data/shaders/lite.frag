@@ -33,6 +33,12 @@ void main(){
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
  }
+ if(M==59){
+  vec2 q=abs(fract(uv+.5)-.5);
+  vec2 pixel=max(fwidth(uv),vec2(.0001));
+  float mesh=min(q.x,q.y);
+  if(mesh>.031||min(pixel.x,pixel.y)>.72)discard;
+ }
  if(M==58){
   float t=mod(time+(E>3.?27.:0.),54.);
   int state=t<23.?2:t<26.?1:0;
@@ -69,12 +75,16 @@ void main(){
   a=mix(C*(.6+.32*t),vec3(.95,.77,.53),lit);
   a*=1.-.24*frame;emit=.084+.86*lit;
  }else if(M==46){
-  a=texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb;
+  a=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);
   float canopy=clamp((a.g-a.r-.017)*6.8+P.y*.0011,0.,1.);
   a=max(vec3(.02),a*vec3(1.08,.97,1.)-vec3(.063,.115,.14));
   a=mix(a,vec3(.083,.153,.102),.32*canopy);
  }else if(M>=34&&M<=38){
   natureLite(M,uv,P,N,dist,n,a);
+ }else if(M==60){
+  a=C*(.78+.36*texture(surfaces,vec3(P.xz*.65,11.)).r);shine=.13*wet;
+ }else if(M==62){
+  a=C*(.867+.21*noise(P.xz*4.2+time*.42));emit=.18;shine=.86;
  }else if(M==52){
   a*=.758+.35*texture(surfaces,vec3(P.xz*.864,11.)).r;
  }else if(M<16||M==31||M==49||(M>=53&&M<=57)){
@@ -87,6 +97,11 @@ void main(){
    shine=.15;
   }
   if(inside==1)fitoutLite(M,uv,C,E,a);
+  if((M==10||M==31)&&dist>69.){
+   vec3 tint=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);
+   tint=max(vec3(.026),tint*vec3(.95,.858,.908)-vec3(.035,.087,.11));
+   a=mix(a,tint*.83,smoothstep(69.,340.,dist)*.95);
+  }
   if(M==1||M==0||M==11||M==31||M>=53){
    a*=1.-.35*wet;
    shine=wet*mix(.17,.56,smoothstep(.57,.687,b.g+.12*hash(floor(P.xz*.87))));

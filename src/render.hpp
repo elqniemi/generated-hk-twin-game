@@ -36,12 +36,13 @@ struct Shader{
   if(!ok){char log[4096];glGetProgramInfoLog(id,sizeof log,nullptr,log);throw std::runtime_error(log);}
  }
 };
+#include "district.hpp"
 #include "illumination.hpp"
 struct RectHole{vec3 center,r;float hw,hd,lo,hi;};
 #include "occlusion.hpp"
 struct Camera{
  Coverage coverage;
- float focal=750;
+ float focal=750,nearPlane=.075f;
  vec3 eye{},dir=vec3(0,0,-1);float fov=71,roll=0,interior=0;
  mat4 vp,inv;
  array<vec4,6> planes;
@@ -58,7 +59,7 @@ struct Camera{
   // Project relative to the lens. With a world-space translation inside VP,
   // subtracting 20 km floats after projection loses the millimetres separating
   // signs, glazing, lane paint and the surfaces directly behind them.
-  vp=perspective(radians(fov),aspect,.075f,6400.f)*lookAt(vec3(0),dir,up);inv=inverse(vp);
+  vp=perspective(radians(fov),aspect,nearPlane,6400.f)*lookAt(vec3(0),dir,up);inv=inverse(vp);
   mat4 tr=transpose(vp);int j=0;
   for(int axis=0;axis<3;axis++)for(float s:{-1.f,1.f}){
    auto p=tr[3]+tr[axis]*s;planes[j++]=p/max(1e-8f,length(vec3(p)));
@@ -76,6 +77,7 @@ struct Renderer{
  bool streetRain=false,covered=false;
  bool fast=false,hdr=false,skyPending=false;
  Sunlight sunlight;
+ District district;
  Temporal temporal;
  GLuint blank=0,fbo=0,depth=0,scene=0,tex[16]={};
  bool profile=false;
@@ -126,7 +128,7 @@ struct Renderer{
  }
  void configureMaterial(){
   world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
-  world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("landmark",11);world.set("dome",12);
+  world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("district",10);world.set("landmark",11);world.set("dome",12);
   world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
  }
  void init(){
@@ -137,7 +139,7 @@ struct Renderer{
   loadTexture(3,"shops.jpg");loadTexture(4,"windows.jpg");loadTexture(5,"posters.jpg");loadTexture(14,"land.jpg");loadTexture(9,"nature.jpg");
   if(std::ifstream("data/places.jpg"))loadTexture(10,"places.jpg");
   else loadTexture(10,"relief.jpg");
-  sunlight.init();world.init("world.vert","world.frag");sky.init("full.vert","sky.frag");
+  district.init();sunlight.init();world.init("world.vert","world.frag");sky.init("full.vert","sky.frag");
   post.init("full.vert","post.frag");ui.init("ui.vert","ui.frag");
   configureMaterial();
   sky.use();sky.set("dome",12);
@@ -171,7 +173,7 @@ struct Renderer{
  }
  void uniforms(Shader&s){
   const Weather& a=presets[weather];s.use();s.set("vp",cam.vp);s.set("invVP",cam.inv);
-  s.set("eye",cam.eye);s.set("time",time);s.set("day",a.day);s.set("wet",a.wet);s.set("cloud",a.cloud);s.set("rain",a.rain);
+  s.set("eye",cam.eye);s.set("nearPlane",cam.nearPlane);s.set("time",time);s.set("day",a.day);s.set("wet",a.wet);s.set("cloud",a.cloud);s.set("rain",a.rain);
   s.set("weather",weather);s.set("quality",quality);s.set("hdr",int(hdr));s.set("seed",float(seed%10000)*.01f);
  }
  void fullscreen(){glBindVertexArray(blank);glDrawArrays(GL_TRIANGLES,0,3);}
@@ -192,7 +194,8 @@ struct Renderer{
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   skyPending=cam.interior<.99f;streetRain=false;
-  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);mark("sky");
+  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);
+  district.bind(world,cam.eye,cam.interior<.99f);mark("sky");
  }
  void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){
   world.set("inside",int(interior));
@@ -264,7 +267,7 @@ struct Renderer{
  }
  void hud(Mesh&m,vec2 size){
   if(m.idx.empty())return;
-  ui.use();ui.set("extent",size);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+  ui.use();ui.set("extent",size);ui.set("nearPlane",cam.nearPlane);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
   overlay.upload(m,GL_STREAM_DRAW);overlay.draw(-1);glDisable(GL_BLEND);
  }
  void capture(const string&name){

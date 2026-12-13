@@ -70,7 +70,7 @@ struct Explore{
  }
  void camera(){
   if(rooms.active())rooms.update(city,player);
-  player.setCamera(r.cam,bob,view);
+  player.setCamera(r.cam,bob,view);r.cam.nearPlane=.075f;
   if(rooms.active()){rooms.camera(r.cam);r.lens=lens;return;}
   if(riding()){
    auto&svc=rail.services[rail.riding];auto&tr=rail.onboard;
@@ -90,6 +90,15 @@ struct Explore{
   }
   r.lens=lens;
   city.update(r.cam.eye,reload,r.cam.interior>.99f);
+  if(player.flying){
+   // Aerial lenses don't need to resolve the last few centimetres unless
+   // close to a facade. Spend the 24-bit precision on distant roads and
+   // coastline. Discrete bands also allow the far-depth cache to persist.
+   float height=r.cam.eye.y-db.ground(r.cam.eye);
+   float near=height>140?4.f:height>60?1.7f:height>24?.63f:height>8?.21f:.075f;
+   if(near>.075f&&!player.insideBuilding(city,r.cam.eye-Y*.75f,near*2.35f))
+    r.cam.nearPlane=near;
+  }
   reload=false;
  }
  void visitStreet(int id){

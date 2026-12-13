@@ -1,4 +1,10 @@
 uniform vec3 eye;
+uniform float nearPlane;
+float cameraNear(){return max(.075,nearPlane);}
+float viewDistance(float d){
+ float n=cameraNear();
+ return n/(1.-d*(1.-n/6400.));
+}
 uniform float time,day,wet,cloud,seed;
 uniform mat4 invVP;
 uniform int quality;
@@ -35,4 +41,28 @@ vec3 sky(vec3 d){
 vec3 pointAt(vec2 tc,float depth){
  vec4 p=invVP*vec4(tc*2.-1.,depth*2.-1.,1.);
  return p.xyz/p.w;
+}
+
+// The central 15 x 21 km use LandsD 2025 orthophotos on a fixed world grid.
+// Keep explicit gradients independent of the page slot and apron. The
+// derivatives of fract(tile) alone would create very coarse seams at joins.
+uniform sampler2DArray district;
+uniform int hasDistrict;
+uniform vec2 region;
+vec3 mapDetail(vec2 p,vec3 fallback){
+ if(hasDistrict==0)return fallback;
+ vec2 grid=(p+vec2(5000.,13000.))/vec2(3750.,3000.);
+ vec2 cell=floor(grid);
+ vec2 delta=abs(region-cell);
+ vec2 pixel=grid*vec2(1500.,1200.)/vec2(1536.,1236.);
+ vec2 dx=dFdx(pixel),dy=dFdy(pixel);
+ if(max(delta.x,delta.y)>1.||any(lessThan(cell,vec2(0)))||any(greaterThan(cell,vec2(3,6))))return fallback;
+ vec2 limit=min(grid,vec2(4,7)-grid)*vec2(3750,3000);
+ float fade=smoothstep(0.,148.,min(limit.x,limit.y))*(1.-smoothstep(2200.,2920.,length(p-eye.xz)));
+ if(fade<.0001)return fallback;
+ float slot=dot(mod(cell,3.),vec2(1,3));
+ vec2 uv=(fract(grid)*vec2(1500,1200)+18.)/vec2(1536.,1236.);
+ vec3 observed=textureGrad(district,vec3(uv,slot),dx,dy).rgb;
+ // Match luminance and chromaticity to the outer 20 m ortho mosaic.
+ return mix(fallback,observed*vec3(1.16,1.19,1.204)+vec3(.056,.069,.045),fade);
 }

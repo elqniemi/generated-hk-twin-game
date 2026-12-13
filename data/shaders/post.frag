@@ -5,7 +5,7 @@ uniform mat4 vp;
 uniform vec2 pixel;
 uniform float rain,interior,fade;
 uniform int lens,temporalPhase;
-float linearDepth(float d){return .075/(1.-d*(1.-.075/6400.));}
+float linearDepth(float d){return viewDistance(d);}
 uniform int hdr;
 float luminance(vec3 x){return dot(x,vec3(.236,.669,.095));}
 vec3 antialias(vec3 c,vec2 p){

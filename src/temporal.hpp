@@ -72,7 +72,7 @@ struct Temporal {
   glBindFramebuffer(GL_FRAMEBUFFER,fbo[write]);glActiveTexture(GL_TEXTURE6);
   glBindTexture(GL_TEXTURE_2D,colour[0]);
   glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,colour[3-write]);
-  resolve.use();resolve.set("invVP",c.inv);
+  resolve.use();resolve.set("invVP",c.inv);resolve.set("nearPlane",c.nearPlane);
   resolve.set("previousVP",previousVP);resolve.set("deltaEye",c.eye-previousEye);
   resolve.set("reuse",int(valid));resolve.set("stillSample",still);
   r.fullscreen();

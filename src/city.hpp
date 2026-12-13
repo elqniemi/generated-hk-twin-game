@@ -6,6 +6,7 @@
 #include "skyline.hpp"
 #include "distant.hpp"
 #include "streetscape.hpp"
+#include "parks.hpp"
 #include "concourse_mask.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
@@ -13,6 +14,8 @@ struct Tile{
  streets::Map survey;
  void init(Key kk,int level,int quality=2){
   k=kk;lod=level;
+  const auto amenities=parks::block(k);
+  parks::Grove grove{amenities};
   buildings=db.blocks.load(k);
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),natureOpenBay),buildings.end());
   if(lod>=1)roads=db.streets.load(k);
@@ -32,7 +35,7 @@ struct Tile{
     Surface::park(g,f);
     if(f.sub==1&&lod>1){
      int i=0;
-     for(auto q:f.p)if((hash32(f.id+i++)%8)==0)tree(fixtures.get(q),db.floorPoint(q),f.id+i,5.6f,false);
+     for(auto q:f.p)if((hash32(f.id+i++)%8)==0&&!grove.hasTree(q,7.5f))tree(fixtures.get(q),db.floorPoint(q),f.id+i,5.6f,false);
     }
    }
    if(f.k==3&&f.sub<=2&&lod>1){
@@ -43,14 +46,15 @@ struct Tile{
    }
   }
   if(lod>=2){
-   props();
+   props(grove);
    streets::Build{survey,roadsGeo,fixtures,nearby,quality}.create(roads);
    survey.discardVectors();
   }
   natureTile(g,fixtures,k,lod);
+  parks::facilities(amenities,g,roadsGeo,nearby,lod,quality);
   shells.bake(PacketList::Block);ground.bake(PacketList::Ground);roadsGeo.bake();fixtures.bake();nearby.bake();
  }
- void props(){
+ void props(const parks::Grove&grove){
   const auto stops=db.stops.load(k);
   for(auto&f:roads){
    vec3 p=f.p[0];auto&m=fixtures.get(p,48);
@@ -78,7 +82,7 @@ struct Tile{
     }
     if(f.sub==5)bench(m,q,d);
     if(f.sub==6){m.tube(q,q+Y*.94f,.28f,.24f,0xff8423);m.tube(q+Y*.76f,q+Y*.83f,.26f,.26f,rubber);}
-    if(f.sub==10&&!survey.nearLayer(p,streets::Tree,2.4f))tree(m,q,f.id,5.4f,true);
+    if(f.sub==10&&!survey.nearLayer(p,streets::Tree,2.4f)&&!grove.hasTree(p))tree(m,q,f.id,5.4f,true);
    }
    if(f.k==2&&f.sub>=2&&f.sub<=5&&!(f.flags&(96|256))){
     RNG rng(f.id);

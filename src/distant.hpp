@@ -8,7 +8,7 @@ struct Distant{
  int width=0,height=0,sky=-1;
  vec3 anchor{1e6},sight{},tile{};
  u32 signature=0;
- float angle=0,aspect=0;
+ float angle=0,aspect=0,nearPlane=0;
  Shader display;
  mat4 projection{1};
  void init(){
@@ -48,9 +48,9 @@ struct Distant{
   float pitch=clamp(round(asin(clamp(c.dir.y,-1.f,1.f))/step)*step,-1.566f,1.566f);
   vec3 newDirection(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
   int w=max(128,r.w),h=max(96,r.h);
-  if(!target||w!=width||h!=height||angle!=c.fov||aspect!=ratio||sight!=newDirection||
+  if(!target||w!=width||h!=height||angle!=c.fov||aspect!=ratio||nearPlane!=c.nearPlane||sight!=newDirection||
      signature!=seed||sky!=r.weather||anchor!=newAnchor||tile!=horizonTile){
-   signature=seed;sky=r.weather;angle=c.fov;aspect=ratio;tile=horizonTile;
+   signature=seed;sky=r.weather;angle=c.fov;aspect=ratio;tile=horizonTile;nearPlane=c.nearPlane;
    sight=newDirection;anchor=newAnchor;
    allocate(w,h);
    auto saved=c;

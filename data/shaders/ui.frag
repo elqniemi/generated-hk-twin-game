@@ -1,3 +1,4 @@
+uniform float nearPlane;
 in vec2 uv;
 in vec2 screen;
 flat in float guideDepth;
@@ -20,7 +21,8 @@ void main(){
    // A transfer can double back beneath the player's feet. Hide the
    // markers behind a wall or on a different storey, including at stairs.
    float depth=textureLod(depthTex,screen,0.).x;
-   float z=.075/(1.-depth*(1.-.075/6400.));
+   float n=max(.075,nearPlane);
+   float z=n/(1.-depth*(1.-n/6400.));
    frag.a*=1.-smoothstep(.147,.47,guideDepth-z);
   }
  }

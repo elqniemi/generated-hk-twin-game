@@ -1,0 +1,254 @@
+{
+ "0": {
+  "archiveSha256": "9930a4a36535851a21f19abe7b33f61ac4dd1f09d6c26eb7503ca923ee0298f7",
+  "north": 833000,
+  "pageSha256": "4974a9f586344204217675b484fd35a7468540b3522207d85f140898cf16cd3b",
+  "sheet": "T7-NW-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-NW-C&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "1": {
+  "archiveSha256": "44a252ed904620718ee8a25981da3c2e255532651d6328530a5a4a8963ecc591",
+  "north": 833000,
+  "pageSha256": "e358f56e17f512dee45a4bfdbb4761553f4d2f9bba1b941ab58d6d37accefcfe",
+  "sheet": "T7-NW-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-NW-D&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "2": {
+  "archiveSha256": "a5c04c1c7beb98c5a06f69a7713f1c769f2ffdc60214842bdebb9293e80b157d",
+  "north": 833000,
+  "pageSha256": "ab3fbe22bcae9107c40dd9685d82974a036838d62d0abde1ae2eb319e863608f",
+  "sheet": "T7-NE-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-NE-C&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "3": {
+  "archiveSha256": "4bc5846042af5caacf165d60b0cfa6e1e5ad5965fa7a0738671482561ef7fb72",
+  "north": 833000,
+  "pageSha256": "b2dd8165b004c02547906c1ea3397d58c40bc6d2f9f8f8ad6eac195b0faa3991",
+  "sheet": "T7-NE-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-NE-D&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ },
+ "4": {
+  "archiveSha256": "aa036f79cac7205f880906bcea13223c338830446e92ced231bfe3873dae7f0a",
+  "north": 830000,
+  "pageSha256": "74d96a79ed2756f08f98b3ede81a3cd3acb782f229de54f0fa60b28966432d67",
+  "sheet": "T7-SW-A",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SW-A&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "5": {
+  "archiveSha256": "5be7372439747bbddb5e880bf12855ee71bae67c3ecbed2dca3eac685ad8cabd",
+  "north": 830000,
+  "pageSha256": "1c7e7968b2e23e9771e47687ffd9d5af71a32dd749a637628e89d9dd3af6a6e9",
+  "sheet": "T7-SW-B",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SW-B&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "6": {
+  "archiveSha256": "677e8006940fe754cd926f0f8fbe68adbb8f8b198f28e34121782146cad21e60",
+  "north": 830000,
+  "pageSha256": "82d6749046eac4e7d8a7d1abbc143b123779acad235b5bdf3afe3527cb573233",
+  "sheet": "T7-SE-A",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SE-A&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "7": {
+  "archiveSha256": "00258380a6e30b2947c36d29b965ce3f2491f0c2352f6232a34f26fb6543fb02",
+  "north": 830000,
+  "pageSha256": "b347c2d722b9b4460f5c42d62a2cdb9aba770192b254fc20c3164364bfbf0b50",
+  "sheet": "T7-SE-B",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SE-B&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ },
+ "8": {
+  "archiveSha256": "84915a2d4c0cfdfc1b4520740dca15b747cc5d03d377756b5ec6b107680ca420",
+  "north": 827000,
+  "pageSha256": "5beeb710266b5927f8cb97319d5c2033b772cf7d3e827bbaf2b828dec3153210",
+  "sheet": "T7-SW-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SW-C&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "9": {
+  "archiveSha256": "f39672bb29060f5426a92dff169c8cab52ec40c5218d1864f6d0dbf9dc705b77",
+  "north": 827000,
+  "pageSha256": "28ecf3c26f84b235c3941e95e6ef11ef7d1f1e0862744a23c51abd5cfdef0e5d",
+  "sheet": "T7-SW-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SW-D&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "10": {
+  "archiveSha256": "89a5581e3272a71bab12e3276655b054efd9a96b4f8241bfb75d68569fbde78c",
+  "north": 827000,
+  "pageSha256": "b79184e4440ca1d0554f28dd80ec471e03725fb447389111ec2180c73566168f",
+  "sheet": "T7-SE-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SE-C&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "11": {
+  "archiveSha256": "800a4ab55988924ee749a1cae61d6a5a246dc61f34fb89307fd8ce888e2f94a1",
+  "north": 827000,
+  "pageSha256": "be5b0e28869fc6a75829744ee4831d09068925cc4bada821d631dd1b50a87fe0",
+  "sheet": "T7-SE-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T7-SE-D&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ },
+ "12": {
+  "archiveSha256": "60750c2009a47f744a23faf23b4ca6be31454dd04d5fd4e7efdfe105882ff212",
+  "north": 824000,
+  "pageSha256": "fc75b07b773585b1836318350bef78cb6531a79c6dfd79034cb0ef82f057c02b",
+  "sheet": "T11-NW-A",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NW-A&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "13": {
+  "archiveSha256": "d3f7e9939d4bebf6cf4a71af497880f2a9c1e08b517bf87de409e316b3430a42",
+  "north": 824000,
+  "pageSha256": "7cf4416a4eca3a4156103e9119c0bd915d54bac73ad0868b8e7709a55d22a8f2",
+  "sheet": "T11-NW-B",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NW-B&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "14": {
+  "archiveSha256": "44a0730225cc21eb453741d4696f156a00a6eea4517c8ee607f634b3dd8bc2fa",
+  "north": 824000,
+  "pageSha256": "76c0a3e57dab473380e0727494045a6dc585356c2a4440a2c47d8884d5a96aa1",
+  "sheet": "T11-NE-A",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NE-A&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "15": {
+  "archiveSha256": "dd33cfe93d35782cad3460d93933de74147e4901a170f314c3daf3d5568f5ad6",
+  "north": 824000,
+  "pageSha256": "a2aeb0c13cb0dbf2a13137fbed321fdfba65319b5f809e59c365eeeb787220ed",
+  "sheet": "T11-NE-B",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NE-B&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ },
+ "16": {
+  "archiveSha256": "8ec9d925fa03fcd7d345503266d87af767db7f53c0c07728d422081ebb5052a9",
+  "north": 821000,
+  "pageSha256": "97cfe06c9927ce5e80460179fdf759edd1c33dc605a7dd29cfa6b6ea7b9bd908",
+  "sheet": "T11-NW-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NW-C&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "17": {
+  "archiveSha256": "049ecb0c9ca7b3fab93baf663f2a9e005513c3fd08cf678a3542446b96dfc632",
+  "north": 821000,
+  "pageSha256": "2f5ea6763af4e2b7ba7901366690865c2a5db976749c26645448438c90ea380c",
+  "sheet": "T11-NW-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NW-D&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "18": {
+  "archiveSha256": "f104db8c438ec1619f25b33030e3f478af03c4c75853d6a0f7ea959cb0cc2424",
+  "north": 821000,
+  "pageSha256": "2004a8f6ae64b5029c1e80745de7815abcceeae68cbabf6694175a0072a14601",
+  "sheet": "T11-NE-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NE-C&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "19": {
+  "archiveSha256": "c2ec38dcd29cc464a6fa775d9b1d7784079d7f6c0155ad47264aabc5bf7ef708",
+  "north": 821000,
+  "pageSha256": "0c6ca27d6313b3b7c7299bf2c44d69d5a1d296cd00d34a0349cd69242e4919da",
+  "sheet": "T11-NE-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NE-D&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ },
+ "20": {
+  "archiveSha256": "e377d75a3e68b27c40882bd2586da6043bc486c6bc7b7cc2a3be1b34718ed0bd",
+  "north": 818000,
+  "pageSha256": "518386524a1e29e62baa964313342c387b92660aa660c65f86d4c9ab3a55bb01",
+  "sheet": "T11-SW-A",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SW-A&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "21": {
+  "archiveSha256": "8e0c52300b0df4b31c996d234dd710e77c7c75fcc17365fff74beb7de2addf14",
+  "north": 818000,
+  "pageSha256": "c4df3f83a62a318642c538c1e44b5ba928ed44a54c03af1571ad510b92584a12",
+  "sheet": "T11-SW-B",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SW-B&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "22": {
+  "archiveSha256": "bfb5e39a4758f0d33a595fb8f8aff8038f0f95d37a69602db00fbdb335066a1d",
+  "north": 818000,
+  "pageSha256": "8943fcd924d85b2d34fbf3fcaa3e3a77e73fcad8ddcffc6ef57cbf5cf2028506",
+  "sheet": "T11-SE-A",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SE-A&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "23": {
+  "archiveSha256": "4f1f5ec253f90cd186071ec9afebde46561a98ba3f38666aae2820fec6454688",
+  "north": 818000,
+  "pageSha256": "fac77bd2729d7700a02c3ee7b3f6edca1cbcb779cd91ec5168a23adde46029ae",
+  "sheet": "T11-SE-B",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SE-B&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ },
+ "24": {
+  "archiveSha256": "2529b01a6e6e18a537e3f50d5653092054173a537cbdd21ab61203300c013ccb",
+  "north": 815000,
+  "pageSha256": "1d30b220b03ff1d8d80e8b7dd476140fdbcb5947a01e03dd0f8789bf7b8574d3",
+  "sheet": "T11-SW-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SW-C&productFormat=TIFF",
+  "west": 830000,
+  "year": 2025
+ },
+ "25": {
+  "archiveSha256": "3cca4601a0c3d8a7d388df7f4cb54456f5fc724c42ed4a4331811e4b00752448",
+  "north": 815000,
+  "pageSha256": "5856cd18213b03c79bb7422d99bdcfb38fa3098eca8fb806e13101be588eda86",
+  "sheet": "T11-SW-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SW-D&productFormat=TIFF",
+  "west": 833750,
+  "year": 2025
+ },
+ "26": {
+  "archiveSha256": "073cabde65e8783ed83decba6ec65a18d0b871f8bfa667ac7d232dd5603a8ffe",
+  "north": 815000,
+  "pageSha256": "3ff2b1833e83b4c5dfa7cde09d6a069e96eb9160a0a420b468f26500e1cf5b10",
+  "sheet": "T11-SE-C",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SE-C&productFormat=TIFF",
+  "west": 837500,
+  "year": 2025
+ },
+ "27": {
+  "archiveSha256": "41940a85658661b4b6027380293506ef4ed7bc4627d319d3ca12c16684eb4c02",
+  "north": 815000,
+  "pageSha256": "32c3adbec1afad4b2d35d592b702cc8b50651053b62bd0800464bf4d98c78ca6",
+  "sheet": "T11-SE-D",
+  "url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-SE-D&productFormat=TIFF",
+  "west": 841250,
+  "year": 2025
+ }
+}

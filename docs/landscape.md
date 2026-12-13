@@ -1,0 +1,44 @@
+# Ground photography, parks and playing fields
+
+## What the camera sees
+
+The outer landscape uses a 20 m sample of the Lands Department [DOPM100-L0 aerial map](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-orthophoto-map-of-hong-kong). A higher-resolution layer covers 15 × 21 km of Hong Kong Island, Kowloon and the surrounding hills. The game positions the 2025 [True Digital Orthophoto](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-true-digital-orthophoto) on the same Hong Kong 1980 grid as the terrain. The game uses 2.5 m samples for medium-distance ground colour. Its original 28 ZIP files total about 10 GB. The 28 JPEG sheets in the game occupy 13.24 MB. The [manifest](../data/district/sources.json) records the source sheet, archive checksum, position in metres and the derived file checksum for each image.
+
+A three-by-three texture array holds only nearby sheets. When crossing a sheet boundary, the incoming row or column replaces the one behind the viewer. An 18-texel overlap allows the mip filters to sample across boundaries. The shader uses explicit gradients, fades the high-resolution layer near its edge and corrects for different exposure in the two products. In high drone views the camera adapts its near plane to retain depth precision at the ground. Near façades the near plane returns to first-person range. On foot the close surfaces are shaded mesh geometry with separate road, paving, grass and trail materials. Orthophotos can contain baked shadows, an older structure or an object that is absent from the model.
+
+## Park inventory
+
+The [LCSD inventory of trees in major parks](https://data.gov.hk/en-data/dataset/hk-lcsd-csdi-tree-information-major-parks), supplied by the Leisure and Cultural Services Department, Government of the Hong Kong Special Administrative Region, gives the original grid coordinates and scientific name for each specimen. One duplicate position was dropped. Harbour stores 29,873 distinct locations in 29 named park areas. This includes palms in Victoria Park and trees in Kowloon Park, Hong Kong Park, Tuen Mun Park and the Zoological and Botanical Gardens.
+
+The inventory omits heights, trunk diameters and crown widths. The compiler draws these together from the [Highways Department tree inventory](https://data.gov.hk/en-data/dataset/hk-hyd-csdi-tree-hyd) by genus, using a related growth form if the sample is small. A tree's position and species give a reproducible key. The game seed controls its appearance. The 3,801 identified palms have a separate tapered, three-dimensional frond model with articulated leaflets nearby. Other trees share the trail vegetation system. Adjacent street and OSM trees are suppressed where they would duplicate these locations.
+
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) supply the polygons, sports and tagged surfaces. The compiler accepts 2,589 outdoor playing fields with a recognizable sport and a plausible rectangular footprint. It fits the long side and draws procedural linework, goals, nets and boards. Tags take precedence over generated colours. Ground-level data also include 289 nearby barriers and 378 outdoor pool outlines. Court fixtures, water surfaces, colours and planting dimensions are approximations. The pool surface is visual only. Omitted features include pitches with uncertain sport, several sloping sites and many rooftop or podium facilities.
+
+## Rebuild and verify
+
+The standard game and browser package use the checked-in assets with no network calls. Rebuilding the photographic layer from source needs GDAL, a Python environment with Rasterio, Pillow and NumPy, and several GB of temporary space. Archives are removed after reduction by default. To retain them, add `--keep-archives`. If a transfer is interrupted, rerun the download command. It reuses completed GeoTIFFs.
+
+```sh
+python tools/district_photo.py
+python tools/district_photo.py --cache
+python tests/district.py
+```
+
+The park compiler requires the original PBF, the terrain grid, the measured tree inventory and the generated building pack described in [sources](sources.md). It uses the grid coordinates from the source table to avoid rounding to the GeoPackage display precision.
+
+```sh
+python tools/survey.py trees
+python tools/parks.py
+cmake --build build --target harbour_parks
+ctest --test-dir build -R '^parks$' --output-on-failure
+```
+
+The image test verifies the archive manifest, checks 45 adjoining sheet pairs for colour discontinuities and verifies the 54 possible texture windows, including along outer borders. The park test checks feature bounds, emits all detailed geometry, validates indices and coordinates, and checks for missing court, pool and net materials.
+
+## Try the same views
+
+```sh
+./build/harbour --ground 2525 4005 -.619 -.076 --weather 1 --fov 54
+./build/harbour --at 2401 37 4303 .233 -.18 --drone --weather 4 --fov 56
+./build/harbour --at 2490 88 4338 -.64 -.58 --drone --weather 1 --fov 57
+```

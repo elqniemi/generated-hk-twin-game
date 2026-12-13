@@ -100,6 +100,12 @@ void main(){
   frag=vec4(C*(.89+.31*grit),mask*E*(1.-day*.88)*(.54+wet*.52));
   return;
  }
+ if(M==59){
+  vec2 q=abs(fract(uv+.5)-.5);
+  vec2 pixel=max(fwidth(uv),vec2(.0001));
+  float mesh=min(q.x,q.y);
+  if(mesh>.031||min(pixel.x,pixel.y)>.72)discard;
+ }
  if(M==58){
   float t=mod(time+(E>3.?27.:0.),54.);
   int state=t<23.?2:t<26.?1:0;
@@ -217,7 +223,7 @@ void main(){
   emit=.074+lit*1.03*(1.-rim);
  }else if(M==46){
   vec2 loc=(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.);
-  vec3 image=texture(landscape,loc).rgb;
+  vec3 image=mapDetail(P.xz,texture(landscape,loc).rgb);
   // DOPM100 includes the skylight and atmospheric veil of the original
   // photograph. Remove that cyan cast before applying the simulated sky.
   vec3 ground=max(vec3(.018),image*vec3(1.13,.955,1.008)-vec3(.062,.119,.153));
@@ -230,9 +236,33 @@ void main(){
   vec3 urban=ground*vec3(.86,.917,1.015)*(.56+.72*noise(q*.05));
   albedo=mix(urban,hill,vegetation)*1.12*relief;
   if(max(image.r,max(image.g,image.b))>.957)albedo=vec3(.114,.205,.117)*(.57+canopy*.74);
-  emit=.023;
+  emit=.023;rough=.979;
  }else if(M>=34&&M<=38){
   natureMaterial(M,uv,P,N,dist,n,albedo,rough);
+  if(M==34){
+   // A photograph of many leaves has no single half vector. The crown
+   // gets soft hemispherical light and little coherent specular return.
+   rough=.97;
+   n=normalize(n*vec3(.69,.86,.69)+vec3(0.,.36,0.));
+   albedo*=vec3(.915,1.052,.96);
+  }
+ }else if(M==60){
+  vec2 ground=P.xz;
+  float grain=texture(surfaces,vec3(ground*.65,11.)).r;
+  float wear=texture(surfaces,vec3(ground*.049,12.)).g;
+  float rubber=noise(ground*1.98);
+  albedo=C*(.551+.357*grain+.284*wear+.109*rubber);
+  rough=.73-.36*wet;
+  shine=.23*wet;
+ }else if(M==62){
+  vec2 p=P.xz;
+  vec2 ripple=vec2(noise(p*2.7+time*.62),noise(p*6.2-time*.36))-.5;
+  n=normalize(n+vec3(ripple.x,0.,ripple.y)*.265);
+  vec2 floorUV=p*6.+ripple*.29;
+  float grout=seam(floorUV,.026);
+  float caustic=.5+.5*sin(p.y*15.3+7.*noise(p*2.93+time*.35)+3.*sin(p.x*7.9+time));
+  albedo=mix(C*(.73+.16*grout+.32*caustic),sky(reflect(-v,n)),.13+.44*pow(1.-abs(dot(n,v)),4.));
+  rough=.091;shine=.94;emit=.123;
  }else if(M==52){
   vec2 q=P.xz;
   float grit=texture(surfaces,vec3(q*.853,11.)).r;
@@ -294,12 +324,16 @@ void main(){
    n=normalize(mix(n,vec3(0,1,0),.9*puddle));
   }
   if(M==10||M==31){
-   vec3 image=texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb;
+   vec3 image=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);
    float m=noise(P.xz*.19);
    image=max(vec3(.026),image*vec3(.95,.858,.908)-vec3(.035,.087,.11));
-   float green=smoothstep(.016,.083,image.g-image.r);
-   if(M==10)albedo*=.59+.47*m;
-   float distanceFade=smoothstep(69.,423.,dist);
+   if(M==10){
+    rough=.945;
+    albedo*=vec3(.63,.843,.836)*(.655+.411*m+.113*noise(P.xz*1.6));
+   }
+   float distanceFade=smoothstep(67.,284.,dist);
+   rough=mix(rough,.958,distanceFade);
+   shine*=1.-distanceFade;
    albedo=mix(albedo,image*vec3(.9,.934,.913)*(.64+.55*m),distanceFade*.93);
   }
  }else if(M==16&&emit<.02&&quality>=2&&dist<38.){
@@ -337,6 +371,7 @@ void main(){
   float ripple=noise(p*vec2(.53,1.45)+wind*.84);
   float ruffle=noise(p*vec2(1.7,5.4)-wind)*(small+.26);
   float f=.5*swell+.32*ripple+.22*ruffle;
+  f=mix(f,.506,smoothstep(580.,2400.,dist)*.77);
   n=normalize(vec3(.23*(swell-ripple),1.,.54*(f-.49)));
   albedo=mix(vec3(.024,.077,.113),vec3(.046,.203,.224),day)*(.54+.83*f);
   vec3 ref=reflect(-v,n);
@@ -402,7 +437,8 @@ void main(){
    reflection+=indirect*mix(f0,vec3(.53),grazing)*(1.-rough)*(.66+.26*shine);
   }
   if(M==24){irradiance=vec3(.68);reflection*=.14;}
-  if(M==46)irradiance*=.87;
+  if(M==46)irradiance*=.831;
+  if(M==34)irradiance=mix(irradiance,fromAbove*.83,day*.36);
   if(M==44)irradiance=mix(irradiance,vec3(.155,.19,.237),.24*day);
  }else{
   irradiance=mix(vec3(.246,.263,.29),vec3(.457,.496,.535),.51+.49*n.y);

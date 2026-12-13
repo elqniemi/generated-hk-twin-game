@@ -66,6 +66,43 @@ def scatter(a,b,z,w):
     acc=np.bincount(idx,weights=w[keep])
     height=np.bincount(idx,weights=z[keep]*w[keep])/np.maximum(acc,.0001)
     return uniq,height.astype('f4'),acc.astype('f4')
+def approaches(grid):
+    # A bridge crosses space without touching the 5 m surface in between.
+    # Couple only its abutments if both meet ordinary roads and the implied
+    # slope has an infeasible vertical step. Feather the correction radially
+    # before the same road-grade projection as every other street sample.
+    from junctions import key
+    from profiles import ground
+    roads=pickle.load(open('raw/roads.pickle','rb'))
+    surface=set()
+    for idx,cls,flags,w,name,p in roads:
+        if cls<=6 and not flags&96:surface.update(map(key,p))
+    joins=[]
+    for idx,cls,flags,w,name,p in roads:
+        if cls>6 or not flags&32 or flags&64:continue
+        if key(p[0]) not in surface or key(p[-1]) not in surface:continue
+        d=np.linalg.norm(np.diff(p,axis=0),axis=1).sum()
+        if 6<d<235:joins.append((p[0],p[-1],d))
+    if not joins:return
+    a,b,length=map(np.asarray,zip(*joins))
+    affected=set()
+    for iteration in range(3):
+        difference=ground(a,grid)-ground(b,grid)
+        problem=np.flatnonzero(abs(difference)>length*.187+.18)
+        for k in problem:
+            rise=math.copysign(min(5.,(abs(difference[k])-.178*length[k])*.54),difference[k])
+            affected.add(k)
+            for pt,sign in ((a[k],-1),(b[k],1)):
+                x,y=pt*.2+[7000,5600]
+                j,i=round(y),round(x)
+                radius=max(3.2,min(6.,length[k]*.11))
+                if i<8 or j<8 or j+8>=len(grid) or i+8>=grid.shape[1]:continue
+                q,r=np.mgrid[j-7:j+8,i-7:i+8]
+                d=np.hypot(r-x,q-y)
+                w=np.clip(1.-(d-1.42)/(radius-1.42),0.,1.)
+                grid[q,r]+=sign*rise*w*w*(3.-2*w)
+    print('bridge approach pairs corrected',len(affected),flush=True)
+
 def clean(grid):
     orig=terrain()
     mask=streetMask()
@@ -143,6 +180,7 @@ def clean(grid):
         road+=((grad*.79+relax)/np.maximum(cnt,1)+np.clip(seeds-road,-1,1)*(.055 if iteration<6 else .012))
         flat[interior]=road
     for i,h in doors:flat[i]+=.45*np.clip(h-flat[i],-.51,.51)
+    approaches(grid)
     solve=ctypes.CDLL('./raw/resample.so').grades
     ptr=ctypes.c_void_p
     solve.argtypes=[ptr,ptr,ptr,ctypes.c_int,ctypes.c_int,ptr,ptr,ctypes.c_float]

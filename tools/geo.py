@@ -24,7 +24,8 @@ def record(k,idx,pts,sub=0,flags=0,a=0,b=0,name='',extra=b''):
     p=np.asarray(pts,dtype='<f4').reshape(-1,3)
     return struct.pack('<BBHIffH',k,sub,flags,int(idx)&0xffffffff,a,b,len(p))+string(name)+p.tobytes()+extra
 def pack(path,tiles):
-    with open(path,'wb') as out:
+    tmp=Path(str(path)+'.new.tmp')
+    with open(tmp,'wb') as out:
         out.write(struct.pack('<I',len(tiles)))
         out.seek(4+16*len(tiles))
         directory=[]
@@ -33,6 +34,7 @@ def pack(path,tiles):
             directory.append(struct.pack('<hhIII',x,z,out.tell(),len(buf),len(content)))
             out.write(buf)
         out.seek(4);out.writelines(directory)
+    tmp.replace(path)
     print(path,len(tiles),Path(path).stat().st_size,flush=True)
 def terrain():
     f=Path('raw/city_ground.npy') if Path('raw/city_ground.npy').is_file() else Path('raw/terrain.npy')

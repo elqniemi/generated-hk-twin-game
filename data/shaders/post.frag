@@ -6,6 +6,78 @@ uniform vec2 pixel;
 uniform float rain,interior,fade;
 uniform int lens;
 float linearDepth(float d){return .075/(1.-d*(1.-.075/6400.));}
+uniform int hdr;
+float luminance(vec3 x){return dot(x,vec3(.236,.669,.095));}
+vec3 antialias(vec3 c,vec2 p){
+ // Follow high-contrast subpixel edges, preserving narrow letters and film
+ // texture. Avoid blurring across an edge with a local luminance bound.
+ vec2 q=.78*pixel;
+ vec3 nw=textureLod(scene,p-q,0.).rgb;
+ vec3 ne=textureLod(scene,p+vec2(q.x,-q.y),0.).rgb;
+ vec3 sw=textureLod(scene,p+vec2(-q.x,q.y),0.).rgb;
+ vec3 se=textureLod(scene,p+q,0.).rgb;
+ vec4 l=vec4(luminance(nw),luminance(ne),luminance(sw),luminance(se));
+ float m=luminance(c);
+ float low=min(m,min(min(l.x,l.y),min(l.z,l.w)));
+ float high=max(m,max(max(l.x,l.y),max(l.z,l.w)));
+ if(high-low<max(.057,.147*high)){
+  vec3 b=(nw+ne+sw+se)*.25;
+  return c+clamp(.142*(c-b),vec3(-.018),vec3(.018));
+ }
+ vec2 d=vec2(l.z+l.w-l.x-l.y,l.x+l.z-l.y-l.w);
+ float scale=.018+.035*dot(l,vec4(.25));
+ vec2 u=clamp(d/(min(abs(d.x),abs(d.y))+scale),vec2(-5.),vec2(5.))*pixel;
+ vec3 a=.5*(textureLod(scene,p-u*.167,0.).rgb+textureLod(scene,p+u*.167,0.).rgb);
+ vec3 b=.5*a+.25*(textureLod(scene,p-u*.5,0.).rgb+textureLod(scene,p+u*.5,0.).rgb);
+ float t=luminance(b);
+ float isolated=abs(dot(l,vec4(.25))-m)/max(.001,high-low);
+ vec3 edge=(t<low||t>high)?a:b;
+ return mix(c,edge,.57+.16*isolated);
+}
+float contactOcclusion(vec2 p,float depth,float z){
+ // Reconstruct the local tangent plane. A constant-depth difference is not
+ // a valid occlusion test on a sloping platform, wall or hillside.
+ vec3 origin=pointAt(p,depth);
+ vec3 dx=dFdx(origin),dy=dFdy(origin);
+ vec3 n=cross(dx,dy);
+ n*=inversesqrt(max(1.e-17,dot(n,n)));
+ if(dot(n,origin)>0.)n=-n;
+ float radius=mix(.54,1.67,smoothstep(.02,23.,z));
+ float screen=clamp(.64*radius/(max(.26,z)*pixel.y),2.,54.);
+ float rnd=fract(52.982*fract(dot(vec2(.06711,.005837),gl_FragCoord.xy)));
+ float angle=6.283*rnd;
+ vec2 dir=vec2(cos(angle),sin(angle));
+ float sum=0.;
+ int steps=quality>=2?15:8;
+ for(int i=0;i<15;i++){
+  if(i>=steps)break;
+  float t=(float(i)+1.)/float(steps);
+  vec2 q=p+dir*pixel*(1.5+screen*t*t);
+  float depth2=textureLod(depthTex,q,0.).x;
+  vec3 v=pointAt(q,depth2)-origin;
+  float l2=dot(v,v)+.00003;
+  float normalDot=dot(n,v)*inversesqrt(l2);
+  float relative=l2/(radius*radius);
+  float sampleOcclusion=max(.0,normalDot-.096);
+  sum+=sampleOcclusion*max(.0,1.-relative)/(1.+2.*relative);
+  dir=mat2(-.737,.676,-.676,-.737)*dir;
+ }
+ float ao=sum/float(steps);
+ return clamp(1.-2.41*ao,.445,1.);
+}
+vec3 film(vec3 x){
+ // Shoulder rolloff in scene-referred colour. Keep red neon red when the
+ // core exceeds the white point, without clipping the sky and shop glass.
+ vec3 y=max(vec3(.0),x)*1.012;
+ vec3 a=y*y;
+ vec3 mapped=(a*(1.61*a+.72))/(a*(1.54*a+.952)+.43);
+ vec3 t=sqrt(max(mapped,vec3(.0)));
+ float l=luminance(t);
+ float k=smoothstep(.25,1.32,luminance(y));
+ t=mix(vec3(l),t,.947+.027*k);
+ t=t*(1.048+.025*t)-.021;
+ return t;
+}
 void main(){
  vec2 original=tc;
  vec2 uv=tc;
@@ -25,20 +97,10 @@ void main(){
  vec4 raw=textureLod(scene,tc,0.);
  vec3 col=raw.rgb;
  float depth=texture(depthTex,tc).x,z=linearDepth(depth);
- if(quality>0&&z<120.){
-  float occlusion=0.;
-  float rnd=hash(gl_FragCoord.xy);
-  vec2 dir=vec2(cos(rnd*6.28),sin(rnd*6.28));
-  float radius=clamp(115./z,2.,18.);
-  for(int i=0;i<8;i++){
-   vec2 s=dir*pixel*radius*(float(i)+1.)*.125;
-   float dz=z-linearDepth(texture(depthTex,tc+s).r);
-   float dz2=z-linearDepth(texture(depthTex,tc-s).r);
-   float a=clamp((abs(dz+dz2)-.009*z)*5.,0.,1.);
-   occlusion+=a*step(.002,dz)*max(0.,1.-abs(dz)*.95);
-   dir=mat2(-.737,.676,-.676,-.737)*dir;
-  }
-  col*=1.-.056*occlusion;
+ if(quality>0){
+  col=antialias(col,tc);
+  float ao=contactOcclusion(tc,depth,z);
+  if(z<112.&&depth<.99999)col*=mix(ao,1.,smoothstep(68.,112.,z));
  }
  if(raw.a>.935&&z<4600.){
   vec3 p=pointAt(tc,depth);
@@ -85,7 +147,7 @@ void main(){
   vec3 bloom=max(vec3(0.),textureLod(scene,tc,2.).rgb-.78)*.32;
   bloom+=max(vec3(0.),textureLod(scene,tc,4.).rgb-.71)*.20;
   bloom+=max(vec3(0.),textureLod(scene,tc,6.).rgb-.59)*.153;
-  col+=bloom;
+  col+=bloom*(hdr==1?.63:1.);
  }
  if(rain>.0&&interior<.99){
   vec2 p=tc*vec2(131.,8.);
@@ -94,9 +156,8 @@ void main(){
   col+=vec3(.11,.14,.17)*smoothstep(.75,1.,v)*smoothstep(.91,1.,fract(p.x))*(1.-fract(p.y))*rain*(1.-interior);
  }
  col=max(col,vec3(.0));
- col=col*(1.07+.19*col)/(1.+.22*col+.14*col*col);
- col=mix(vec3(dot(col,vec3(.25,.68,.07))),col,1.035);
- col=(col-.36)*1.075+.36;
+ if(quality>0)col=film(col);
+ else col=col*(1.07+.19*col)/(1.+.22*col+.14*col*col);
  vec2 v=tc-.5;
  col*=1.-.36*dot(v,v);
  col+=(hash(tc/pixel)-.5)*.013;

@@ -313,7 +313,7 @@ struct Explore{
   if(int(phase/PI)!=int(player.phase/PI)&&player.jump==0)sound.step=1;
  }
  void display(){
-  string prompt,sub=skies[r.weather]+"   /   "+(player.flying?"Drone":player.mode==-2?"Subway":player.mode==-3?"Footbridge":lens==1?"Camcorder":"Street");
+  string prompt,sub=skies[r.weather]+"   /   "+(player.flying?"Drone":player.mode==-2?"Subway":player.mode==-3?"Footbridge":player.mode==-4?"Bridge":lens==1?"Camcorder":"Street");
   if(riding()){
    auto&t=rail.onboard;
    if(t.open>.65f)prompt="E    Leave at "+db.stations[rail.services[t.line].stops[t.stop].station].en;

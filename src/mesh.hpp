@@ -88,7 +88,8 @@ struct Mesh{
   if(s.empty())return;
   float full=width(s);if(full<.001f)return;
   float scale=min(size,maxw/full);
-  vec3 r=dir*scale,h=up*size;
+  // Preserve the shape of the lettering on a very long sign.
+  vec3 r=dir*scale,h=up*min(size,scale*1.19f);
   vec3 p=center-r*full*(.5f+.5f*align);
   for(auto ch:utf8(s)){
    auto it=db.glyphs.find(ch);auto g=it!=db.glyphs.end()?it->second:db.glyphs.at('?');

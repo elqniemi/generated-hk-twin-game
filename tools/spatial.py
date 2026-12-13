@@ -49,7 +49,12 @@ class Sheet:
         cache=self.cache/('full.json' if full else 'end.json')
         if cache.exists():self.records=json.loads(cache.read_text());return
         for size in (suffix,262144,2097152):
-            lo,n,raw=download(self.url,'-'+str(size))
+            try:
+                lo,n,raw=download(self.url,'-'+str(size))
+            except RuntimeError as err:
+                if '502' not in str(err) and '503' not in str(err):raise
+                # A partially cached range can fail independently of the archive.
+                lo,n,raw=download(self.url,'-'+str(size+9216))
             self.start,self.buf=lo,raw
             end=raw.rfind(b'PK\x05\x06')
             if end<0:raise ValueError('ZIP footer')
@@ -74,14 +79,19 @@ class Sheet:
         p=self.cache/file
         if p.is_file():return p.read_bytes()
         pos,l,rawlen,crc=self.records[file]
-        buf=self.range(pos,pos+l+192)
+        try:
+            buf=self.range(pos,pos+l+192)
+        except RuntimeError as err:
+            if '502' not in str(err) and '503' not in str(err):raise
+            lo=max(0,pos-256)
+            buf=self.range(lo,pos+l+280)[pos-lo:]
         if buf[:4]!=b'PK\x03\x04':raise ValueError('missing ZIP member')
         n,extra=struct.unpack_from('<HH',buf,26)
         offset=30+n+extra
         c=buf[offset:offset+l]
         r=zlib.decompress(c,-15) if struct.unpack_from('<H',buf,8)[0]==8 else c
         assert len(r)==rawlen and zlib.crc32(r)==crc
-        tmp=p.with_suffix(p.suffix+'.tmp')
+        tmp=p.with_suffix(p.suffix+'.'+str(os.getpid())+'.tmp')
         tmp.write_bytes(r);tmp.replace(p)
         return r
     def terrain(self):

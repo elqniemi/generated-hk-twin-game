@@ -23,7 +23,7 @@ struct Tile{
   if(lod>0)for(auto&f:roads){
    auto&g=roadsGeo.get(at((f.p.front()+f.p.back())*.5f,0),lod==2?38.f:125.f);
    if(f.k==2&&!natureRoad(g,fixtures,f,lod))Surface::road(g,f,lod-1);
-   if(f.k==5){
+   if(f.k==5&&!naturePark(f)){
     Surface::park(g,f);
     if(f.sub==1&&lod>1){
      int i=0;
@@ -45,27 +45,29 @@ struct Tile{
   for(auto&f:roads){
    vec3 p=f.p[0];auto&m=fixtures.get(p,48);
    if(f.k==4){
-    vec3 d=X;float best=1e6,w=7;string name;
+    if(f.sub==11&&f.p.size()==2){roadSign(m,db.floorPoint(p),unit(horiz(f.p[1]-p)),f.name);continue;}
+    if((f.sub==1||f.sub==2||f.sub==12)&&f.p.size()==2){
+     crossing(m,p,unit(horiz(f.p[1]-p)),f.a,f.sub);continue;
+    }
+    vec3 d=X;float best=1e6;
     for(auto&rd:roads)if(rd.k==2&&rd.sub<=6&&!(rd.flags&96))for(size_t i=1;i<rd.p.size();i++){
      auto a=rd.p[i-1],b=rd.p[i];float l=dist(p,foot(p,a,b));
-     if(l<best){best=l;d=unit(b-a);w=rd.a;name=rd.name;}
+     if(l<best){best=l;d=unit(horiz(b-a));}
     }
     auto q=db.floorPoint(p);
-    if((f.sub==1||f.sub==2)&&best<2)crossing(m,p,d,w,f.sub==2);
     if(f.sub==3)streetlight(m,q,out(d),true);
     if(f.sub==4)busStop(m,q,d,f.name);
     if(f.sub==5)bench(m,q,d);
     if(f.sub==6){m.tube(q,q+Y*.94f,.28f,.24f,0xff8423);m.tube(q+Y*.76f,q+Y*.83f,.26f,.26f,rubber);}
     if(f.sub==10)tree(m,q,f.id,5.4f,true);
    }
-   if(f.k==2&&f.sub>=2&&f.sub<=5&&!(f.flags&96)){
+   if(f.k==2&&f.sub>=2&&f.sub<=5&&!(f.flags&(96|256))){
     RNG rng(f.id);
     for(size_t j=1;j<f.p.size();j++){
      auto a=f.p[j-1],b=f.p[j];auto d=unit(b-a),r=out(d);float l=dist(a,b);
      if(l<12.f)continue;
      float s=rng.yes(.5f)?-1:1;
      vec3 off=r*(f.a*.5f+.74f)*s;
-     if(rng.yes(.49f))roadSign(m,db.floorPoint(a+d*3.f+off),d*(-s),f.name);
      for(float t=8.f;t<l;t+=26.f){
       vec3 q=db.floorPoint(a+d*t+off);
       streetlight(m,q,-r*s,true);

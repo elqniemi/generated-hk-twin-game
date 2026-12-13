@@ -7,7 +7,7 @@ The existing city renderer calls `Architecture`, `Edge`, `shell`, `shopRow` and 
 Include `data/facade_edges.hk` and `data/facade_types.hk` in packaged builds. Both files are optional at runtime. Without them the original nine broad shop categories still work, but coincident podium and tower fronts may overlap and some trades will get generic interiors. Regenerate the files after changes to the corresponding source packs.
 
 - `retail::run(f, i, edge, architecture)` reserves a return at convex shop corners. `retail::layout(f, i, run, architecture)` returns ordered slots. The centre of a slot is `run.b + run.r * slot.x`. Its `kind`, `name`, `w`, `id` and `project` fields are independent of LOD and tile order. Call only for `edge.shop`.
-- Shop observations retain their projected positions and take precedence over generated tenants. The layout merges monolingual aliases, splits unambiguous single-field Chinese and English pairs, and favours bilingual observations on crowded edges. Long names fit the sign, including horizontal blades. Chinese blades use complete glyphs from the shared font.
+- Shop observations are assigned in projected order to the nearest available bay and take precedence over generated tenants. The layout merges monolingual aliases, splits unambiguous single-field Chinese and English pairs, and favours bilingual observations on crowded edges. Long names fit the sign, including horizontal blades. Chinese blades use complete glyphs from the shared font. A small name-based heuristic gives selected upscale malls broader, stone-clad bays and suppresses street blades. It only changes the trade mix of unmapped spaces.
 - Near walls have individually modelled sashes, grilles, AC units, drainpipes, hanging laundry, awnings, transoms, roller gates and trade-specific displays. Medium walls keep the main forms. Far walls use floor-aligned atlas strips and a reduced set of curtain-wall bands. Measured heights are retained. The renderer estimates a plausible storey count when the supplied count conflicts with the height.
 - The merchandise, prices, shop opening state, colours and names in empty slots are illustrative. Placement inherits the main pack's street-edge assignment. No claim is made about the floor of a particular indoor business. A shop recess is a street display, independent of walkable interior plans. Slopes, acute corners and partially overlapping footprints can still cause local clipping.
 
@@ -40,7 +40,7 @@ This reuses the windows atlas and sky function. Quality zero keeps the separate 
 
 ## Native captures
 
-Use the project's current native executable in place of `raw/facade` if needed. The captures use the shared renderer and its default high quality setting.
+Use the project's current native executable in place of `raw/facade` if needed. The captures use the shared renderer. The fast example explicitly selects quality zero.
 
 ```sh
 xvfb-run -a raw/facade --no-hud --weather 1 --ground 543 -141 1.53 .29 --capture shots/facade-day.png
@@ -48,5 +48,11 @@ xvfb-run -a raw/facade --no-hud --weather 0 --ground 550 -104 -2.35 .32 --captur
 xvfb-run -a raw/facade --no-hud --weather 1 --ground -214.58 -1406.46 2.787 .192 --capture shots/facade-sham.png
 xvfb-run -a raw/facade --no-hud --weather 1 --ground -642 4164 1.76 .24 --capture shots/facade-central.png
 xvfb-run -a raw/facade --no-hud --weather 2 --ground 543 -141 1.65 .17 --capture shots/facade-midnight.png
+xvfb-run -a raw/facade --no-hud --weather 1 --ground -541.97 4143.65 -2.546 .16 --capture shots/facade-princes.png
+xvfb-run -a raw/facade --no-hud --weather 1 --ground 549.8 -104 3 .089 --quality 0 --capture shots/facade-fast.png
+xvfb-run -a raw/facade --no-hud --weather 1 --ground 549.8 -104 3 .089 --quality 2 --capture shots/facade-street.png
+xvfb-run -a raw/facade --no-hud --weather 2 --ground 549.8 -104 3 .089 --quality 2 --capture shots/facade-street-night.png
 xvfb-run -a raw/facade --no-hud --weather 1 --ground 549.8 -104 3 .089 --quality 2 --size 960 600 --benchmark 18
 ```
+
+In the last Mong Kok street comparison, the same integrated renderer drew 324,158 triangles with the new façades at high quality and 354,924 with the original generator. Draw calls increased from 296 to 300. Quality zero drew 139,384 triangles in 149 calls with the new façades and 147,417 in 147 calls with the original generator. These counts describe the full view. Software rendering on llvmpipe showed no consistent frame-time gain. The 30 fps target still needs a hardware GPU test.

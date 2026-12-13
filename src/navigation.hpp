@@ -136,7 +136,7 @@ struct Controls{
  float fwd=0,strafe=0,vertical=0;bool sprint=false,super=false,duck=false,jump=false;
 };
 struct Walker{
- // -1 street, -2 public subway, -3 bridge, nonnegative station index.
+ // -1 street, -2 public subway, -3 footbridge, -4 road deck, nonnegative station index.
  vec3 p{},v{};int mode=-1;
  float yaw=3,pitch=.055f,fall=0,jump=0,impact=0,slide=0,eyeH=1.66f,phase=0,lean=0,fov=0;
  bool prevDuck=false,flying=false;
@@ -219,6 +219,26 @@ struct Walker{
   Hit hit;
   for(auto&[k,t]:city.tiles){
    if(t->lod!=2||dist(q,center(k))>245)continue;
+   // An elevated OSM way is reachable only from its abutment or an
+   // already supported adjacent deck. A crossing under a bridge must never
+   // pull the player up onto an unrelated road at a different elevation.
+   for(auto&f:t->roads){
+    if(f.k!=2||!(f.flags&2048)||f.p.size()<2)continue;
+    for(size_t j=1;j<f.p.size();j++){
+     vec3 a=f.p[j-1],b=f.p[j];
+     if(min(a.y,b.y)>current+.55f||max(a.y,b.y)<current-.55f)continue;
+     auto x=foot(q,a,b);float d=dist(q,x);
+     if(d>f.a*.5f-.06f||abs(x.y-current)>.56f)continue;
+     float score=abs(x.y-current)+d*.012f;
+     if(mode!=-4&&mode!=-3){
+      // A person walking beneath the deck may cross its plan projection.
+      if(abs(x.y-ground)>.27f)continue;
+      auto tangent=unit(horiz(b-a));
+      if(abs(dot(unit(horiz(q-p)),tangent))<.43f)continue;
+     }
+     if(score<hit.score)hit={x.y,score,-4,false};
+    }
+   }
    for(auto&f:t->bridges.edges){
     if(f.sub==10)continue;
     for(size_t j=1;j<f.p.size();j++){

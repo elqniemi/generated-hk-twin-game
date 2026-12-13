@@ -49,6 +49,23 @@ float seam(vec2 st,float scale){
  vec2 v=smoothstep(.5-scale-w,.5-scale+w,p);
  return max(v.x,v.y);
 }
+// The colour atlases are encoded display values. Evaluate diffuse and
+// microfacet reflection in linear light and encode once after illumination.
+// Smith's correlated masking term keeps the long grazing lobe on wet roads.
+vec3 microfacet(vec3 n,vec3 v,vec3 l,vec3 f0,float roughness){
+ float nl=dot(n,l);
+ if(nl<=0.)return vec3(0.);
+ float nv=max(.025,dot(n,v));
+ vec3 h=normalize(v+l);
+ float nh=clamp(dot(n,h),0.,1.);
+ float vh=clamp(dot(v,h),0.,1.);
+ float alpha=max(.042,roughness*roughness);
+ float a2=alpha*alpha;
+ float den=nh*nh*(a2-1.)+1.;
+ float visibility=.5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+.0001);
+ vec3 fresnel=f0+(vec3(1.)-f0)*pow(1.-vh,5.);
+ return fresnel*visibility*nl*a2/(den*den+.00002);
+}
 void main(){
  vec3 delta=eye-P;
  float dist=length(delta);
@@ -138,7 +155,7 @@ void main(){
   float glass=(1.-abs(n.y))*smoothstep(.2,.52,photo.b);
   vec3 reflected=reflect(-v,n);
   float fres=pow(max(0.,1.-abs(dot(n,v))),3.);
-  vec3 haze=mix(vec3(.09,.16,.28),vec3(.46,.69,.86),day);
+  vec3 haze=mix(vec3(.09,.16,.28),vec3(.39,.642,.86),day);
   albedo=mix(photo,haze*(.68+.37*reflected.y),glass*fres*.53);
   float column=dot(P.xz,normalize(n.zx*vec2(1.,-1.)+vec2(.0001)));
   vec2 pane=vec2(column/2.5,P.y/3.76);
@@ -218,6 +235,13 @@ void main(){
    float distanceFade=smoothstep(69.,423.,dist);
    albedo=mix(albedo,image*vec3(1.13,1.22,1.1)*(.78+.46*m),distanceFade*.93);
   }
+ }else if(M==16&&emit<.02&&quality>=2&&dist<38.){
+  // Subtle variations in painted joinery and powder-coated fittings.
+  vec2 metric=abs(n.y)>.65?P.xz:vec2(P.x*n.z-P.z*n.x,P.y);
+  float patina=texture(surfaces,vec3(metric*vec2(.65,.39),12.)).r;
+  float grain=texture(surfaces,vec3(metric*vec2(4.4,6.1),9.)).r;
+  albedo*=.88+.149*patina+.094*grain;
+  rough=.46+.24*patina;
  }else if(M==17||M==28){
   vec3 r=reflect(-v,n);
   float fres=pow(1.-abs(dot(v,n)),3.);
@@ -232,7 +256,7 @@ void main(){
   albedo*=.69+.38*abs(r.y)+.17*sin(r.y*15.);
  }else if(M==19){
   float a=texture(letters,uv).r;
-  if(a<.37)discard;
+  if(a<.46)discard;
  }else if(M==20||M==22){
   vec3 tex=M==20?texture(shop,uv).rgb:texture(poster,uv).rgb;
   albedo*=tex;rough=.31;
@@ -275,28 +299,46 @@ void main(){
   float b=smoothstep(.24,.32,length(p));
   albedo*=.79+.2*b+.15*p.y;rough=.41;
  }
+ // Keep very thin paint and lettering matt. A small dielectric highlight
+ // is enough to read the shape of a handrail against a similar-toned wall.
+ vec3 base=max(vec3(.0),albedo);
+ base*=base;
+ float nv=clamp(dot(n,v),0.,1.);
+ float grazing=pow(1.-nv,4.);
+ float metal=M==18||M==48?.73:M==9?.27:.0;
+ vec3 f0=mix(vec3(.034),base*.78,metal);
+ rough=clamp(rough,.125,.98);
  float diff=max(0.,dot(n,sun));
- vec3 illum;
+ vec3 irradiance=vec3(0.);
+ vec3 reflection=vec3(0.);
  if(exterior){
   vec2 light=visibility(n,diff,dist);
-  float face=.57+.27*n.y+.09*diff;
-  vec3 ambient=mix(vec3(.254,.383,.548),vec3(.79,.904,1.052),day);
-  illum=ambient*face*mix(.48,1.,light.y);
-  vec3 direct=weather==4?vec3(1.05,.582,.283):vec3(.77,.655,.51);
-  float solar=light.x*(weather==4?.92:day)*(1.-cloud*.91);
-  illum+=diff*direct*solar;
-  if(rough<.72&&quality>0){
-   float power=mix(166.,7.,rough);
-   vec3 halfway=normalize(sun+v);
-   float glint=pow(max(0.,dot(n,halfway)),power);
-   illum+=glint*direct*solar*(1.-rough)*(.4+shine*.62);
+  float exposed=mix(.247,1.,light.y*light.y);
+  float hemi=clamp(.47+.51*n.y,-.0,1.);
+  vec3 fromAbove=mix(vec3(.018,.04,.084),vec3(.391,.491,.638),day);
+  vec3 fromBelow=mix(vec3(.009,.014,.026),vec3(.149,.15,.152),day);
+  if(weather==4)fromAbove*=vec3(1.31,1.,.72);
+  if(weather==3)fromAbove*=vec3(.76,.79,.79);
+  irradiance=mix(fromBelow,fromAbove,hemi)*exposed;
+  // Soft warm bounce from sunlit elevations opposite the camera.
+  irradiance+=vec3(.072,.048,.033)*(1.-max(0.,n.y))*day*(1.-cloud*.7);
+  vec3 direct=weather==4?vec3(1.76,.736,.232):vec3(1.69,1.48,1.27);
+  float solar=light.x*(weather==4?.88:day*day)*(1.-cloud*.942);
+  irradiance+=diff*direct*solar;
+  if(rough<.89&&quality>0){
+   reflection+=min(vec3(5.),microfacet(n,v,sun,f0,rough))*direct*solar;
+   // Small sky return from the clear coat. The wet ground also receives
+   // geometrically traced local reflections in the post pass.
+   vec3 reflected=reflect(-v,n);
+   float viewSky=smoothstep(-.075,.66,reflected.y)*exposed;
+   vec3 indirect=mix(fromBelow*.41,fromAbove,viewSky);
+   reflection+=indirect*mix(f0,vec3(.53),grazing)*(1.-rough)*(.66+.26*shine);
   }
-  if(M==24)illum=vec3(.84);
+  if(M==24){irradiance=vec3(.73);reflection*=.14;}
  }else{
-  float glow=.9+.055*cos((P.x+P.z)*1.05);
-  illum=vec3(.755,.79,.84)*glow*(.91+.13*n.y);
+  irradiance=mix(vec3(.246,.263,.29),vec3(.457,.496,.535),.51+.49*n.y);
+  reflection+=vec3(.108,.113,.117)*mix(f0,vec3(.52),grazing)*(1.-rough);
  }
- vec3 spec=vec3(0.);
  if(dist<68.){
   for(int i=0;i<24;i++){
    if(i>=numLights)break;
@@ -304,17 +346,26 @@ void main(){
    float d2=dot(d,d),fall=max(0.,1.-d2*lights[i].w);
    if(fall<=0.)continue;
    vec3 l=d*inversesqrt(max(.001,d2));
-   vec3 energy=power[i].rgb*fall*fall/(1.+.14*d2);
-   illum+=energy*.64*(.18+.82*max(0.,dot(n,l)));
-   float s=pow(max(0.,dot(n,normalize(l+v))),mix(95.,6.,rough));
-   spec+=energy*s*(.08+shine*.62+.24*(1.-rough));
+   vec3 energy=power[i].rgb*fall*fall/(1.+.133*d2);
+   irradiance+=energy*(.112+.774*max(0.,dot(n,l)));
+   if(rough<.86){
+    // Widen the specular response for light strips at close range.
+    float localRough=clamp(rough+.16/(d2+.62),.265,.87);
+    reflection+=energy*min(vec3(1.67),microfacet(n,v,l,f0,localRough))*.76;
+   }
   }
  }
- if(M==20){illum=vec3(.39);emit=.65;}
- if(M==22){illum=vec3(.48);emit=.41;}
- vec3 col=albedo*(illum+vec3(emit)*(exterior?1.-day*.31:1.))+spec;
- if(shine>.0)col+=shine*vec3(.035,.056,.075);
- float density=weather==0?.00063:weather==1?.00029:weather==2?.000674:weather==3?.00107:.00037;
+ if(M==20||M==22){
+  // Photographed indoor surfaces already contain baked illumination.
+  irradiance=vec3(M==20?.36:.47);
+  emit=M==20?.46:.31;
+  reflection*=.12;
+ }
+ float emission=max(.0,emit)*(exterior?1.-day*.55:1.);
+ vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection;
+ vec3 col=sqrt(max(radiance,vec3(.0)));
+ if(shine>.0)col+=shine*vec3(.021,.031,.048);
+ float density=weather==0?.00067:weather==1?.000318:weather==2?.000674:weather==3?.00112:.00041;
  float fog=exterior?1.-exp(-dist*density):1.-exp(-dist*.00176);
  vec3 air=exterior?airColor():vec3(.24,.31,.34);
  frag=vec4(mix(col,air,fog),shine);

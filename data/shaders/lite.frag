@@ -63,15 +63,8 @@ void main(){
  }else if(M==46){
   a=texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb;
   a*=1.24;
- }else if(M==34){
-  vec3 leaf=texture(natureAtlas,uv).rgb;
-  if(leaf.b<.325)discard;
-  vec2 rg=leaf.rg/max(.24,leaf.b);
-  a*=vec3(rg,.074+.38*rg.g);
-  n=normalize(N+vec3(0.,.61,0.));
- }else if(M>=35&&M<=38){
-  vec2 q=M==36||M==38?P.xz*.374:uv;
-  a*=natureSurface(q,M==38?3.:float(M-35));
+ }else if(M>=34&&M<=38){
+  natureLite(M,uv,P,N,dist,n,a);
  }else if(M<16||M==31||M==49){
   int layer=M==31?1:M==49?6:M;
   vec3 b=texture(surfaces,vec3(uv,float(layer))).rgb;
@@ -94,7 +87,7 @@ void main(){
   a=mix(vec3(.064,.063,.043),C,step(.49,fract(uv.y*18.-uv.x*.48*E)));
   emit=.218;
  }else if(M==19){
-  if(texture(letters,uv).r<.4)discard;
+  if(texture(letters,uv).r<.46)discard;
  }else if(M==20||M==22){
   a*=M==20?texture(shop,uv).rgb:texture(poster,uv).rgb;emit=.34;
  }else if(M==21){

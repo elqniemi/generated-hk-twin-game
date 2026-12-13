@@ -71,7 +71,7 @@ struct Renderer{
  int w=0,h=0,sw=0,sh=0,quality=2,triangles=0,draws=0,inst=-1;
  float ratio=1,time=0,fade=1;int weather=0,lens=0;
  Shader world,spare,sky,post,ui;
- bool fast=false;
+ bool fast=false,hdr=false;
  Sunlight sunlight;
  GLuint blank=0,fbo=0,depth=0,scene=0,tex[16]={};
  bool profile=false;
@@ -103,6 +103,9 @@ struct Renderer{
   if(!p)throw std::runtime_error("Cannot load "+name);
   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,tex[unit]);
   glTexImage2D(GL_TEXTURE_2D,0,channels==1?GL_R8:GL_RGB8,w,h,0,channels==1?GL_RED:GL_RGB,GL_UNSIGNED_BYTE,p);
+  // A 48-pixel glyph owns exactly six texels at the last permitted mip.
+  // Smaller global mip levels would combine glyphs from adjacent cells.
+  if(unit==2)glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,3);
   glGenerateMipmap(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
   stbi_image_free(p);
  }
@@ -139,12 +142,21 @@ struct Renderer{
   glGenFramebuffers(1,&fbo);glGenTextures(1,&depth);glGenTextures(1,&scene);
  }
  void resize(int ww,int hh){
-  sw=ww;sh=hh;int nx=max(16,int(sw*ratio)),ny=max(16,int(sh*ratio));if(nx==w&&ny==h)return;
+  sw=ww;sh=hh;int nx=max(16,int(sw*ratio)),ny=max(16,int(sh*ratio));
+  // Preserve highlights until the final camera pass. Use the universally
+  // supported RGBA8 path on WebGL and the lowest-cost native setting.
+#ifdef __EMSCRIPTEN__
+  bool floating=false;
+#else
+  bool floating=quality>0;
+#endif
+  if(nx==w&&ny==h&&floating==hdr)return;
+  hdr=floating;
   w=nx;h=ny;glBindFramebuffer(GL_FRAMEBUFFER,fbo);
   for(int i=0;i<2;i++){
    GLuint target=i?depth:scene;
    glActiveTexture(GL_TEXTURE6+i);glBindTexture(GL_TEXTURE_2D,target);
-   glTexImage2D(GL_TEXTURE_2D,0,i?GL_DEPTH_COMPONENT24:GL_RGBA8,w,h,0,i?GL_DEPTH_COMPONENT:GL_RGBA,i?GL_UNSIGNED_INT:GL_UNSIGNED_BYTE,nullptr);
+   glTexImage2D(GL_TEXTURE_2D,0,i?GL_DEPTH_COMPONENT24:(hdr?GL_RGBA16F:GL_RGBA8),w,h,0,i?GL_DEPTH_COMPONENT:GL_RGBA,i?GL_UNSIGNED_INT:(hdr?GL_HALF_FLOAT:GL_UNSIGNED_BYTE),nullptr);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,i?GL_NEAREST:GL_LINEAR);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,i?GL_NEAREST:GL_LINEAR);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
@@ -156,7 +168,7 @@ struct Renderer{
  void uniforms(Shader&s){
   const Weather& a=presets[weather];s.use();s.set("vp",cam.vp);s.set("invVP",cam.inv);
   s.set("eye",cam.eye);s.set("time",time);s.set("day",a.day);s.set("wet",a.wet);s.set("cloud",a.cloud);s.set("rain",a.rain);
-  s.set("weather",weather);s.set("quality",quality);s.set("seed",float(seed%10000)*.01f);
+  s.set("weather",weather);s.set("quality",quality);s.set("hdr",int(hdr));s.set("seed",float(seed%10000)*.01f);
  }
  void fullscreen(){glBindVertexArray(blank);glDrawArrays(GL_TRIANGLES,0,3);}
  void begin(){

@@ -12,29 +12,44 @@ def parts(g):
 def valid(g):
     return g if g.is_valid else sh.make_valid(g)
 def street():
+    import junctions,profiles
     tiles=defaultdict(bytearray)
     counts=Counter()
+    roads=load('roads');points=load('points')
+    cache='--cached-profiles' in sys.argv
+    trim,devices=load('controls') if cache else junctions.layout(roads,points)
+    deck,suppressed=load('profiles') if cache else profiles.run(roads)
     def line(k,idx,sub,flags,a,b,n,p):
-        # Split at source vertices, limiting the distance from an owning tile
-        pp=[p[0]]
-        for x,z in p[1:]:
-            dx,dz=x-pp[-1][0],z-pp[-1][1]
-            steps=1+int(math.hypot(dx,dz)//90)
-            for i in range(steps):
-                pp.append((x-dx*(steps-1-i)/steps,z-dz*(steps-1-i)/steps))
-                if math.dist(pp[-1],pp[0])>=100:
-                    emit(k,idx,sub,flags,a,b,n,pp);pp=[pp[-1]]
-        if len(pp)>1:emit(k,idx,sub,flags,a,b,n,pp)
+        # Split very long OSM ways into independently culled pieces. Keep
+        # metric arclength for dash spacing and interpolate surveyed deck Z.
+        pp=[p[0]];phase=b
+        for pt in p[1:]:
+            prev=pp[-1]
+            steps=1+int(math.dist(pt[:2],prev[:2])//90)
+            for i in range(1,steps+1):
+                q=pt if i==steps else prev+(pt-prev)*(i/steps)
+                b+=math.dist(pp[-1][:2],q[:2])
+                pp.append(q)
+                if math.dist(q[:2],pp[0][:2])>=100:
+                    emit(k,idx,sub,flags,a,phase,n,pp);pp=[q];phase=b
+        if len(pp)>1:emit(k,idx,sub,flags,a,phase,n,pp)
     def emit(k,idx,sub,flags,a,b,n,p):
-        pts=[(x,0,z) for x,z in p]
-        tiles[tile(*p[0])]+=record(k,idx,pts,sub,flags,a,b,n)
+        pts=[(x,y,z) for x,z,y in p] if flags&2048 else [(x,0,z) for x,z in p]
+        tiles[tile(*p[0][:2])]+=record(k,idx,pts,sub,flags,a,b,n)
         counts[k]+=1
-    for idx,cls,flags,width,name,p in load('roads'):
-        line(2,idx,cls,flags,width,0,name,p)
+    for idx,cls,flags,width,name,p in roads:
+        if idx in suppressed:continue
+        if idx in deck:
+            line(2,idx,cls,flags|2048,width,0,name,deck[idx])
+            continue
+        for phase,quiet,path in junctions.sections(p,trim.get(idx)):
+            line(2,idx,cls,flags|int(quiet)*256,width,phase,name,path)
     for idx,kind,bridge,p in load('rails'):
         line(3,idx,{'tram':1,'light_rail':2}.get(kind,3),bridge,0,0,'',p)
-    for idx,typ,name,(x,z) in load('points'):
-        emit(4,idx,typ,0,0,0,name,[(x,z)])
+    for idx,typ,name,(x,z) in points:
+        if typ not in (1,2,12):emit(4,idx,typ,0,0,0,name,[(x,z)])
+    for idx,typ,width,name,points in devices:
+        emit(4,idx,typ,0,width,0,name,points)
     for idx,typ,name,g in load('parks'):
         for pg in parts(valid(g.simplify(.35))):
             a,b,c,d=pg.bounds
@@ -43,7 +58,8 @@ def street():
                     for piece in parts(sh.clip_by_rect(pg,i*T,j*T,(i+1)*T,(j+1)*T)):
                         pts=[(x,0,z) for x,z in piece.exterior.coords[:-1]]
                         if len(pts)>=3:tiles[i,j]+=record(5,idx,pts,typ,0,0,0,name);counts[5]+=1
-    print(counts);pack('data/streets.hk',tiles)
+    print(counts);pack('data/streets.hk.tmp',tiles)
+    Path('data/streets.hk.tmp').replace('data/streets.hk')
 def shoptype(s):
     if s in ('chemist','pharmacy','cosmetics','clinic','dentist','doctors','beauty'):return 0
     if s in ('convenience','supermarket','newsagent','alcohol','beverages','variety_store'):return 1

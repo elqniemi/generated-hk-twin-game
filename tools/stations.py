@@ -37,7 +37,7 @@ def make():
         if len(row)>2 and row[1].endswith('DT'):network[row[0]+' '+row[1]].append(row[2])
     with open('data/lines.txt','w') as f:
         for route,stops in network.items():print(route.split()[0],*stops,file=f)
-    out=open('data/stations.txt','w')
+    out=open('data/stations.txt.tmp','w')
     for num,m in enumerate(records):
         folder=Path('raw')/m['extracted_to']
         folder=next(folder.rglob('unit.geojson')).parent
@@ -228,5 +228,6 @@ def make():
                                 if g.distance(mid)<.44:sub=2;n=nm;break
                         emit(8,[(a[0],y,a[1]),(b[0],y,b[1])],sub,flags,height,0,n)
         print(num,code,len(entries),len(pads),len(ramps),len(walks),round(y,1),flush=True)
+    out.close();Path('data/stations.txt.tmp').replace('data/stations.txt')
     pack('data/metro.hk',tiles);print(counts)
 if __name__=='__main__':make()

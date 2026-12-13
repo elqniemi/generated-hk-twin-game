@@ -452,7 +452,7 @@ inline bool naturePark(const Feature&f){
 // Lugard Road's contour viaducts, where a constant elevated road offset would
 // leave an inaccessible 5.4 m step at each end.
 inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
- if(f.sub<7||f.sub>8||(f.flags&64))return false;
+ if(f.sub<7||f.sub>8||(f.flags&96))return false;
  const auto&ways=nature::habitat().ways;
  auto it=ways.find(f.id);if(it==ways.end())return false;
  bool walk=it->second==3,earth=it->second==1;

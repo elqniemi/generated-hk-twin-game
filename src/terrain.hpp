@@ -56,59 +56,104 @@ struct Surface{
  static void road(Mesh&m,const Feature&f,int lod){
   if(f.flags&64)return;
   int lanes=f.flags&15,cls=f.sub;
-  bool bridge=f.flags&32;
-  bool drive=cls<=6;
-  float width=f.a,dy=bridge?5.4f:0;
-  if(lod==0&&(cls>=6||bridge))return;
-  float lift=drive?.064f:.031f;
+  bool bridge=f.flags&32,profile=f.flags&2048;
+  bool drive=cls<=6,quiet=f.flags&256;
+  float width=f.a,phase=f.b;
+  if(lod==0&&!bridge&&cls>=6)return;
+  float lift=drive?(cls==6?.053f:.064f):.031f;
   for(int i=1;i<int(f.p.size());i++){
    auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.05f)continue;
-   vec3 d=unit(b-a),r=out(d);
-   auto normal=[&](vec3 v){auto t=unit(r+out(unit(v)),r);return t/min(1.f,max(.6f,dot(t,r)));};
+   if(bridge&&!profile){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
+   float startPhase=phase;phase+=l;
+   vec3 d=unit(horiz(b-a)),r=out(d),gradient=(b-a)/l;
+   auto normal=[&](vec3 v){auto t=unit(r+out(unit(horiz(v))),r);return t/max(.67f,dot(t,r));};
    auto left=i<2?r:normal(a-f.p[i-2]);
    auto right=i+1==int(f.p.size())?r:normal(f.p[i+1]-b);
-   float w=width*.5f;vec3 p=a-d*(i==1?min(1.35f,w*.35f):.008f),q=b+d*(i+1==int(f.p.size())?min(1.35f,w*.35f):.008f);
-   auto band=[&](float x,float y,float off,Paint color){
-    groundPoly(m,{p+left*x,p+left*y,q+right*y,q+right*x},color,off,.22f,dy);
+   float w=width*.5f;
+   // At-grade road arms may butt against another arm at an acute angle.
+   // Extend the asphalt at an open junction. Paint uses unextended points.
+   float apron=quiet?min(1.46f,w*.34f):bridge?.09f:.15f;
+   auto p=a-gradient*(i==1?apron:.007f),q=b+gradient*(i+1==int(f.p.size())?apron:.007f);
+   auto band=[&](float x,float y,float off,Paint color,bool coating=false){
+    vec3 u=coating?a:p,v=coating?b:q;
+    vector<vec3> ring={u+left*x,u+left*y,v+right*y,v+right*x};
+    if(bridge)m.polygon(ring,{},color,off,.22f);
+    else groundPoly(m,ring,color,off,.22f);
    };
    if(bridge){
-    auto start=db.floorPoint(p,dy),end=db.floorPoint(q,dy);
+    float slab=drive?.71f:.31f;
     for(float side:{-w,w}){
-     vec3 x=start+left*side,y=end+right*side;
-     m.quad(x-Y*.78f,y-Y*.78f,y+Y*.38f,x+Y*.38f,{0xa3a5a2,CONCRETE},{0,0},{l*.21f,.3f});
-     m.bar(x+Y*.55f,y+Y*.55f,.13f,.13f,chrome);
+     vec3 x=p+left*side,y=q+right*side;
+     m.quad(x-Y*slab,y-Y*slab,y+Y*.42f,x+Y*.42f,{0xa3a5a2,CONCRETE},{0,0},{l*.21f,.31f});
+     m.bar(x+Y*.73f,y+Y*.73f,.11f,.095f,chrome);
+     if(lod>0){
+      m.bar(x+Y*.51f,y+Y*.51f,.067f,.077f,chrome);
+      for(float t=2.4f-fmod(startPhase,2.4f);t<=l;t+=2.4f){
+       vec3 z=mix(x,y,t/l);
+       m.box(z+Y*.556f,d,.072f,.38f,.085f,chrome);
+      }
+     }
     }
-    m.quad(start-left*w-Y*.76f,start+left*w-Y*.76f,end+right*w-Y*.76f,end-right*w-Y*.76f,{0x626963,CONCRETE});
-    if(l>13)for(float t=8;t<l;t+=24){
-     vec3 pt=db.floorPoint(a+d*t);m.block(pt+Y*2.35f,1.51f,4.7f,1.53f,{0x8c9395,CONCRETE});
+    m.quad(p-left*w-Y*slab,p+left*w-Y*slab,q+right*w-Y*slab,q-right*w-Y*slab,{0x626963,CONCRETE},{0,0},{width*.26f,l*.26f});
+    // Spacing follows the original road distance, across every tile cut.
+    float spacing=drive?27.f:18.f;
+    for(float t=spacing-fmod(startPhase,spacing);t<=l;t+=spacing){
+     auto z=a+gradient*t;vec3 pt=db.floorPoint(z);
+     float h=z.y-pt.y-slab;
+     if(h<1.6f)continue;
+     float cw=drive?min(3.12f,width*.38f):.84f;
+     m.box(pt+Y*(.5f*h),r,cw,h,drive?1.57f:.92f,{0x91948e,CONCRETE});
+     m.box(z-Y*(slab+.24f),r,width*.83f,.51f,drive?2.16f:1.04f,{0x9ea19b,CONCRETE});
     }
    }
    if(drive&&!bridge&&cls<=5)band(-w-1.42f,w+1.42f,.024f,{0xb7b2aa,PAVING});
    band(-w,w,lift,drive?Paint(0x949cab,cls==6?WORN:ASPHALT):Paint(cls==9?0x723a38:0xbab5b0,PAVING));
-   if(!drive||lod<1)continue;
-   if(cls<=5&&l>1){
+   if(!drive||lod<1||quiet)continue;
+   if(cls<=5&&l>.28f){
     for(float s:{-1.f,1.f}){
-     band(s*(w+.025f),s*(w+.21f),lift+.009f,{0xc4c5bd,CONCRETE});
-     if(l>6&&cls<5){
-      band(s*(w-.16f),s*(w-.262f),lift+.014f,0xecc34d);
-      band(s*(w-.345f),s*(w-.447f),lift+.014f,0xe3b842);
+     if(!bridge){
+      band(s*(w+.006f),s*(w+.19f),lift+.044f,{0xc4c5bd,CONCRETE},true);
+      vec3 u=a+left*(w*s),v=b+right*(w*s);
+      // A real vertical reveal at the gutter follows the triangular surface.
+      int count=1+int(l/3.f);
+      auto prev=db.floorPoint(u,lift-.014f);
+      for(int n=1;n<=count;n++){
+       vec3 next=db.floorPoint(mix(u,v,n/float(count)),lift-.014f);
+       m.quad(prev,next,next+Y*.058f,prev+Y*.058f,{0x7d7e76,CONCRETE},{0,0},{l/(3.f*count),.08f});
+       prev=next;
+      }
+     }
+     if(cls<5){
+      band(s*(w-.16f),s*(w-.262f),lift+.014f,0xecc34d,true);
+      if(!bridge&&cls>1)band(s*(w-.345f),s*(w-.447f),lift+.014f,0xe3b842,true);
      }
     }
    }
-   if(l<3.2f)continue;
+   if(l<.2f)continue;
    for(int j=1;j<lanes;j++){
     float x=width*(float(j)/lanes-.5f);
     if(!(f.flags&16)&&lanes%2==0&&j==lanes/2&&cls<=3){
-     band(x-.11f,x-.013f,lift+.018f,0xe5e3d2);band(x+.013f,x+.11f,lift+.018f,0xe5e3d2);continue;
+     band(x-.11f,x-.013f,lift+.018f,0xe5e3d2,true);band(x+.013f,x+.11f,lift+.018f,0xe5e3d2,true);continue;
     }
-    for(float t=1.1f;t<l-1;t+=5.8f)strip(m,a+r*x+d*t,a+r*x+d*min(t+2.32f,l-.52f),r,.128f,lift+.014f,0xdfded1,dy);
+    for(float t=-fmod(startPhase,5.8f);t<l;t+=5.8f){
+     float t0=max(0.f,t),t1=min(t+2.32f,l);if(t1-t0<.03f)continue;
+     auto u=mix(a+left*x,b+right*x,t0/l),v=mix(a+left*x,b+right*x,t1/l);
+     if(bridge)m.polygon({u-r*.064f,u+r*.064f,v+r*.064f,v-r*.064f},{},0xdfded1,lift+.014f);
+     else strip(m,u,v,r,.128f,lift+.014f,0xdfded1);
+    }
    }
-   if(l>17&&cls<5){
-    RNG rng(f.id+i*381);
-    for(float t=rng.range(4,17);t<l;t+=18){
-     vec3 c=db.floorPoint(a+d*t+r*w*.47f,lift+dy+.011f);
-     m.circle(c,r*.32f,d*.32f,{0x4d5254,METAL});
-     for(int q=-2;q<3;q++)m.rect(c+r*(q*.091f)+Y*.004f,d*.39f,r*.028f,rubber);
+   if(!bridge&&cls<5){
+    RNG rng(f.id+381);
+    float t0=rng.range(.25f,16.75f)-fmod(startPhase,22.f);
+    if(t0<.6f)t0+=22.f;
+    for(float t=t0;t<l-.6f;t+=22.f){
+     vec3 c=db.floorPoint(a+d*t+r*w*.47f,lift+.015f);
+     // A shallow metal frame and a grating, tangent to the road surface.
+     auto tangent=[&](vec3 v){return .5f*(db.floorPoint(c+v)-db.floorPoint(c-v));};
+     vec3 u=tangent(r),v=tangent(d);
+     m.circle(c,u*.324f,v*.324f,{0x747673,METAL});
+     m.circle(c+Y*.004f,u*.283f,v*.283f,{0x444749,METAL});
+     for(int q=-2;q<3;q++)m.rect(c+u*(q*.091f)+Y*.008f,v*(.47f-.044f*abs(q)),u*.027f,rubber);
     }
    }
   }
@@ -125,11 +170,12 @@ struct Surface{
  }
 };
 #include "nature.hpp"
-void crossing(Mesh&m,vec3 p,vec3 d,float width,bool signals){
+void crossing(Mesh&m,vec3 p,vec3 d,float width,int type){
+ bool signals=type!=1,paint=type!=2;
  vec3 r=out(d);int count=clamp(int(width/.79f),4,30);
- for(int j=0;j<count;j++){
+ if(paint)for(int j=0;j<count;j++){
   vec3 c=p+r*width*((j+.5f)/count-.5f);
-  Surface::strip(m,c-d*1.52f,c+d*1.52f,r,.38f,.093f,{0xfad441,PLAIN,.18f});
+  Surface::strip(m,c-d*1.52f,c+d*1.52f,r,.38f,.093f,{signals?0xefd141u:0xe9e9d8u,PLAIN,.067f});
  }
  for(float side:{-1.f,1.f}){
   vec3 q=db.floorPoint(p+r*(width*.5f+.45f)*side+d*side*1.93f);
@@ -147,7 +193,20 @@ void crossing(Mesh&m,vec3 p,vec3 d,float width,bool signals){
    m.box(q+Y*1.13f,r,.22f,.33f,.2f,0xf5c62a);
    m.light(c+n*.2f,vec3(.55,.025,.02),4.f);
   }
-  m.rect(q+Y*.058f-d*side*1.87f,r*.46f,d*2.96f,{0xe7be38,TACTILE},{0,0},{.5f,3});
+  if(paint){
+   Surface::strip(m,q-d*side*1.87f-d*1.5f,q-d*side*1.87f+d*1.5f,r,.5f,.069f,{0xe7be38,TACTILE});
+   if(signals){
+    // Left-hand traffic. Set the stop bar back from the yellow crossing.
+    auto z=p+d*(side*2.59f);
+    Surface::strip(m,z+r*side*.043f,z+r*side*(width*.5f-.21f),d,.207f,.091f,0xe5e4d7);
+    for(float t=-width*.49f;t<width*.5f;t+=.61f){
+     auto peg=p+r*t+d*(side*1.73f);
+     Surface::strip(m,peg-d*.057f,peg+d*.057f,r,.112f,.09f,0xb7bbb4);
+    }
+   }else{
+    m.tube(q+Y*2.8f,q+Y*3.1f,.165f,.165f,{0xf6c84a,PLAIN,.82f},9);
+   }
+  }
  }
 }
 void streetlight(Mesh&m,vec3 p,vec3 n,bool on){
@@ -163,14 +222,28 @@ void streetlight(Mesh&m,vec3 p,vec3 n,bool on){
 void roadSign(Mesh&m,vec3 p,vec3 r,const string&name){
  if(name.empty())return;
  auto n=out(r);
- m.bar(p,p+Y*2.96f,.057f,.057f,chrome);
- p+=Y*2.59f;
- m.box(p,r,1.89f,.55f,.08f,0xdbe0d9);
+ auto words=split(name,'|');
+ if(words.empty())return;
+ bool both=words.size()>1;
+ // Local street plates have an English top line and a larger Chinese
+ // bottom line. Length follows the actual glyph advances in the atlas.
+ float w=clamp(.24f+max(width(words[0])*(both?.239f:.218f),both?width(words[1])*.184f:0.f),1.3f,2.52f);
+ float h=both?.506f:.354f;
+ m.rod(p,p+Y*2.83f,.042f,chrome,7);
+ m.tube(p,p+Y*.23f,.087f,.081f,0x6a6d68,7);
+ p+=Y*2.55f;
+ m.box(p,r,w,h,.102f,{0x6d7271,METAL});
  for(float s:{-1.f,1.f}){
-  auto q=p+n*.05f*s;
-  m.rect(q,r*s*1.835f,Y*.498f,0x263336);
-  m.rect(q+n*s*.006f,r*s*1.805f,Y*.462f,{0xf2f5ee,PLAIN,.35f});
-  m.sign(q+n*s*.013f,r*s,1.72f,.429f,name,0x161b22,.12f);
+  auto q=p+n*.056f*s,dir=r*s,outward=n*s;
+  m.rect(q,dir*(w-.018f),Y*(h-.012f),0x212726);
+  m.rect(q+outward*.005f,dir*(w-.055f),Y*(h-.048f),{0xf6f5f0,PLAIN,.16f});
+  q+=outward*.014f;
+  Paint ink(0x111618,LABEL,.06f);
+  if(both){
+   m.text(q+Y*.107f,dir,Y,.196f,words[1],ink,w-.163f);
+   m.text(q-Y*.086f,dir,Y,.259f,words[0],ink,w-.163f);
+  }else m.text(q,dir,Y,.262f,words[0],ink,w-.165f);
+  for(float t:{-1.f,1.f})m.circle(q+dir*(t*(w*.5f-.063f)),dir*.014f,Y*.014f,chrome,6);
  }
 }
 void bench(Mesh&m,vec3 p,vec3 r){

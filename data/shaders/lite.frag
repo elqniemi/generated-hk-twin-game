@@ -74,6 +74,11 @@ void main(){
   float frame=border(uv,.067);
   a=mix(C*(.6+.32*t),vec3(.95,.77,.53),lit);
   a*=1.-.24*frame;emit=.084+.86*lit;
+  if(M==45&&abs(n.y)>.9){a=roofOrtho(P.xz,C*.82,landscape);emit=.02;}
+ }else if(M==63){
+  if(E>-.5)a=roofOrtho(P.xz,C*.88,landscape);
+  else a=C*(.761+.36*texture(surfaces,vec3(P.xz*.19,3.)).r);
+  emit=0.;
  }else if(M==46){
   a=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);
   float canopy=clamp((a.g-a.r-.017)*6.8+P.y*.0011,0.,1.);

@@ -12,6 +12,20 @@ template<class T> bool same(const vector<T>& a,const vector<T>& b){
 bool equalMesh(const Mesh& a,const Mesh& b){
  return same(a.v,b.v)&&same(a.idx,b.idx)&&same(a.transparent,b.transparent)&&same(a.boxes,b.boxes)&&same(a.lights,b.lights);
 }
+bool includesBox(const Mesh& mesh,const Instance& expected){
+ return std::any_of(mesh.boxes.begin(),mesh.boxes.end(),[&](const Instance& box){
+  return box.center==expected.center&&box.r==expected.r&&box.u==expected.u&&box.n==expected.n;
+ });
+}
+void shopBounds(const Mesh& inset,float width,float height,float projection=0.f){
+ auto within=[&](vec3 q,vec3 extent){
+  require(q.z+extent.z<projection+.001f&&q.z-extent.z>=-1.731f,"furniture escaped shop depth");
+  require(abs(q.x)+extent.x<=width*.5f+.001f,"trim crossed neighbour");
+  require(q.y+extent.y<=height+.001f,"shop fitting crossed lintel");
+ };
+ for(auto& v:inset.v)within(v.pos,vec3(0));
+ for(auto& box:inset.boxes)within(box.center,(abs(box.r)+abs(box.u)+abs(box.n))*.5f);
+}
 bool finite3(vec3 p){
  return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
 }
@@ -60,7 +74,32 @@ void trades(){
   require(equalMesh(a,b),"changing LOD changed a store");
   require(!a.boxes.empty()&&!a.v.empty(),"empty retail bay");
   valid(a);valid(c);
+  Mesh inset;
+  Shopfront shop(inset,{},X,w,h,k,name,id,2);
+  shop.aged=j%2;shop.gallery=j%4<2;
+  shop.keepInside(j%7==0);
+  shop.build(true);
+  shopBounds(inset,w,h);
+  // An ordinary storefront may carry awnings or a roundel. Keep the
+  // projecting hardware and gallery pilasters inside the tenant's width.
+  Mesh outer;
+  Shopfront street(outer,{},X,w,h,k,"美華|Example",id,2);
+  street.aged=j%2;street.gallery=j%4<2;street.build(false);
+  shopBounds(outer,w,h,street.gallery?.51f:1.78f);
  }
+ pair<string,Dining> restaurants[]={
+  {"萬福茶餐廳",Dining::Local},{"譚仔雲南米線",Dining::Noodles},{"Outback Steakhouse",Dining::Tables},
+  {"Pacific Coffee",Dining::Coffee},{"麥當勞|McDonald's",Dining::Counter}
+ };
+ for(const auto& item:restaurants)for(int j=0;j<20;j++){
+  Mesh inset;
+  float w=2.4f+j*.244f,h=2.88f+.51f*(j%5);
+  Shopfront shop(inset,{},X,w,h,j%2?Diner:Cafe,item.first,hash32(j),2);
+  shop.identify(true);shop.closed=false;
+  require(shop.meal==item.second,"incorrect menu for "+item.first);
+  shop.keepInside(false);shop.build(true);valid(inset);shopBounds(inset,w,h);
+ }
+ require(diningStyle(Diner,"民記雲吞麵|Man Kee Wonton Noodles",false)==Dining::Noodles,"fallback menu contradicts sign");
 }
 Feature testBlock(){
  auto v=db.blocks.load({3,-1});
@@ -105,8 +144,145 @@ void layoutChecks(){
  auto it=index.moved.find(frontage::Overlaps::key(1103117726,11));
  require(it!=index.moved.end()&&!it->second.empty(),"observation lost on merged frontage");
 }
+void elevations(){
+ auto f=testBlock();
+ Architecture t(f);
+ Edge e(f,0,t);
+ Mesh far,near,economy,full;
+ frontage::flats(far,e,t,e.podium,true);
+ frontage::flats(near,e,t,e.podium,false);
+ require(far.v.size()==4&&far.boxes.empty(),"distant apartment wall subdivided");
+ for(int i=0;i<4;i++)require(near.v[i].uv==far.v[i].uv,"room grid changed on approach");
+ vec2 grid=(far.v[1].uv-far.v[3].uv)*4.f;
+ require(grid==vec2(frontage::modules(e,t),e.levels)&&far.v[0].uv.x>=64.f,"residential atlas phase");
+ Mesh upper;
+ float floorHeight=(e.top-e.podium)/e.levels;
+ frontage::upperBay(upper,e,t,at(e.center,e.podium),e.w/frontage::modules(e,t),floorHeight,1,3,.43f,false);
+ require(upper.v.size()>=4&&upper.v[3].uv==far.v[3].uv+vec2(.25f,0)&&
+         upper.v[0].uv==far.v[0].uv+vec2(.25f,-.75f),"upper bay changed grid phase");
+ valid(upper);
+ shell(economy,f,t,false,true);shell(full,f,t,false);
+ require(economy.boxes.size()<full.boxes.size()&&economy.v.size()<full.v.size(),"economy shell grew full trim");
+ valid(far);valid(near);valid(economy);
+ Mesh a,b,alternate;
+ auto build=[&](Mesh& m){
+  Architecture style(f);Edge face(f,0,style);
+  shopRow(m,f,0,face,style,2);detailBays(m,f,0,face,style,2);
+ };
+ u32 original=seed;
+ build(a);seed=182173;build(alternate);seed=original;build(b);
+ require(!equalMesh(a,alternate)&&equalMesh(a,b),"seed did not restore frontage");
+ // Exercise fanlight mounts and compact bays. A support must not extend
+ // below the first residential floor into the fascia or pedestrian space.
+ for(int i=1;i<=128;i++){
+  Mesh m,medium;
+  auto fit=[&](Mesh& mesh,int lod){
+   frontage::fittedCasement(mesh,vec3(0),X,2.52f,2.48f,vec3(.75f),hash32(i),lod,1.f,false,.83f,.33f,chrome,
+                             {i%2?.372f:0.f,true,true,true});
+  };
+  fit(m,2);fit(medium,1);valid(m);valid(medium);
+  // Only the grille and fittings change at a detail boundary. The last
+  // instance on the simpler casement is its compressor housing.
+  const auto& chassis=medium.boxes.back();
+  require(includesBox(m,chassis),"AC moved at LOD transition");
+  for(auto& box:m.boxes){
+   float bottom=box.center.y-(abs(box.r.y)+abs(box.u.y)+abs(box.n.y))*.5f;
+   require(bottom>-.005f,"AC bracket crossed shop lintel");
+  }
+  Mesh services;
+  int columns=2+i%13;
+  frontage::cableRun(services,{},X,2.52f*columns,hash32(i),columns);
+  valid(services);
+  int wires=0;
+  for(auto& box:services.boxes)if(length(box.r)<.03f){
+   auto half=(abs(box.r)+abs(box.u)+abs(box.n))*.5f;
+   require(box.center.y-half.y>.02f&&box.center.y+half.y<.28f,"cable caught a fascia or compressor shelf");
+   ++wires;
+  }
+  require(wires>=10,"missing service wires");
+  Mesh sign,coarse;
+  retail::Shopfront(sign,vec3(0),X,4.f,3.8f,retail::Grocery,"美華|Example",hash32(i),2).fascia(true);
+  retail::Shopfront(coarse,vec3(0),X,4.f,3.8f,retail::Grocery,"美華|Example",hash32(i),1).fascia(true);
+  // The main tray and its mounting plate both survive the LOD transition.
+  int solids=0;
+  for(auto& plate:coarse.boxes)if(plate.center.y>3.81f){
+   ++solids;
+   require(includesBox(sign,plate),"projecting sign moved at LOD transition");
+  }
+  require(solids>=3,"missing sign supports");
+ }
+ // Glass shopping podiums have a separate band-and-mullion generator.
+ // Even on a short level its first AC frame must clear the sign below.
+ {
+  Mesh podium;
+  auto shortWall=e;shortWall.top=e.podium+2.55f;shortWall.levels=1;
+  auto arcade=t;arcade.arcade=true;arcade.ac=1;arcade.spandrel=.29f;
+  frontage::curtainWall(podium,f,shortWall,arcade,1,2);valid(podium);
+  for(auto& box:podium.boxes){
+   auto half=(abs(box.r)+abs(box.u)+abs(box.n))*.5f;
+   require(box.center.y-half.y>=e.podium-.005f,"shopping podium crossed lintel");
+  }
+ }
+ Mesh back;
+ retail::recess(back,vec3(0),X,3.8f,2.7f,1.61f,{retail::Diner,12,23,409,404},vec3(1));
+ valid(back);
+ require(back.idx.size()==30,"missing stock room returns");
+ for(auto& v:back.v){
+  require(v.uv.x>.6666f&&v.uv.x<1&&v.uv.y>.3333f&&v.uv.y<.6667f,"shop image crossed atlas cell");
+  require(v.pos.z<-.9f&&v.pos.z>=-1.62f,"stock room escaped recess");
+ }
+ // These limits are also used by the clearance query in shopRow. Include
+ // the hatch, tie rods, lettering on both faces and the short roof case.
+ for(int j=0;j<128;j++){
+  Mesh blade;
+  float height=1.17f+(j%17)*.337f;
+  retail::mountedBlade(blade,vec3(0),X,j%2?"大藥房":"Restaurant",SignColors{0x232323,0xffeded},
+                        hash32(j),height,1.174f,true,true,false);
+  require(!blade.v.empty()&&!blade.boxes.empty(),"missing mounted blade");
+  shopBounds(blade,.39f,height,4.28f);
+  valid(blade);
+ }
+}
+void clearance(){
+ const auto& zones=frontage::transit();
+ size_t entries=0,stops=0,flights=0;
+ for(int id=0;id<int(db.stations.size());id++){
+  Metro metro;metro.load(id,false);
+  for(auto& t:metro.doorways){
+   require(zones.hit(t.p,t.r,.2f,-.1f,.1f,1.f,true),"unprotected station door");
+   require(zones.hit(t.outer(),t.r,.2f,-.1f,.1f,1.f,true),"unprotected landing");
+   for(float s:{-.5f,.5f}){
+    auto corner=t.outer()+t.r*(s*t.width);
+    require(zones.hit(corner,t.r,.1f,-.05f,.05f,1.f,true),"unprotected landing shoulder");
+   }
+   if(!t.walkway){
+    auto forecourt=t.outer()+t.n*(t.front()-t.run-.12f);
+    require(zones.hit(forecourt,t.r,.1f,-.05f,.05f,1.f),"unprotected station approach");
+   }
+   ++entries;
+  }
+ }
+ for(const auto& item:db.stops.index)for(const auto& stop:db.stops.load(item.first)){
+  auto p=db.floorPoint(stop.p.at(0));
+  require(zones.hit(p,X,.1f,-.1f,.1f,1.f),"unprotected stop");
+  ++stops;
+ }
+ for(const auto& item:db.structures.index)for(const auto& f:db.structures.load(item.first)){
+  if(f.sub!=8&&f.sub!=12)continue;
+  for(size_t j=1;j<f.p.size();j++){
+   auto a=f.p[j-1],b=f.p[j];
+   if(dist(a,b)<.05f||abs(a.y-b.y)<=.25f)continue;
+   if(min(abs(a.y-db.ground(a)),abs(b.y-db.ground(b)))>1.65f)continue;
+   for(auto end:{a,b})require(zones.stair(end,X,.2f,1.f),"unprotected public flight");
+   ++flights;
+  }
+ }
+ require(entries&&stops&&flights,"empty transit index");
+ std::cout<<entries<<" portals, "<<flights<<" public flights and "<<stops<<" stop flags checked\n";
+}
 void scan(){
- size_t blocks=0,rows=0,slots=0,clipped=0,observed=0;
+ size_t blocks=0,rows=0,slots=0,clipped=0,observed=0,touched=0,retained=0,stairs=0;
+ bool plaza=false;
  std::set<string> synthetic;
  for(const auto& tile:db.blocks.index)for(const auto& f:db.blocks.load(tile.first)){
   ++blocks;if(f.sub>=10||f.sub==3)continue;
@@ -118,14 +294,62 @@ void scan(){
    ++rows;
    auto run=retail::run(f,i,e,t);
    auto row=retail::layout(f,i,run,t);
+   if(f.id==1103126784u&&i==0){
+    // At Causeway Bay Plaza 1 a separate public staircase rises beside
+    // station exit B. Its final steps pass behind the normal shop backing.
+    auto pockets=frontage::transit().landings(at(run.center,e.g-.5f),e.r,run.w,e.podium-e.g+.5f);
+    require(std::any_of(pockets.begin(),pockets.end(),[](auto& q){
+     return q.depth>4.f&&q.right-q.left>=2.25f&&abs(q.landing-4.95f)<.03f;
+    }),"Causeway Bay staircase meets solid wall");
+    Mesh plazaWall;shell(plazaWall,f,t,false);shopRow(plazaWall,f,i,e,t,2);valid(plazaWall);
+    plaza=true;
+   }
    std::set<string> seen,mapped;
    for(const auto& s:f.shops)if(s.edge==i)mapped.insert(retail::readableLabel(s.name));
    if(e.transferred)for(const auto& s:*e.transferred)mapped.insert(retail::readableLabel(s.name));
+   if(!mapped.empty()){
+    u32 original=seed;
+    seed=982675;
+    Architecture alternate(f);
+    Edge edge(f,i,alternate);
+    auto other=retail::run(f,i,edge,alternate);
+    auto slots2=retail::layout(f,i,other,alternate);
+    seed=original;
+    require(edge.shop&&run.a==other.a&&run.b==other.b,"seed changed a mapped corner return");
+    for(auto& slot:row)if(mapped.count(slot.name)){
+     require(std::any_of(slots2.begin(),slots2.end(),[&](const retail::Slot& item){
+      return slot.name==item.name&&slot.kind==item.kind&&slot.x==item.x&&slot.w==item.w;
+     }),"seed changed mapped tenant "+slot.name);
+    }
+   }
    float end=0;
    for(auto& slot:row){
     ++slots;
-    if(mapped.count(slot.name))++observed;
-    else if(slot.kind!=retail::Lobby)synthetic.insert(slot.name);
+    vec3 p=db.floorPoint(run.b+run.r*slot.x,.132f);
+    float h=clamp(e.podium-p.y,2.88f,5.08f);
+    p.y=min(p.y,e.podium-h);
+    const auto& zones=frontage::transit();
+    auto span=zones.frontageSpan(p,e.r,slot.w,h);
+    require(span.second>=0&&2.f*abs(span.first)+span.second<=slot.w+.001f,"clipping moved business outside slot");
+    if(span.second<slot.w-.001f){
+     ++touched;
+     if(zones.stair(p,e.r,slot.w,h))++stairs;
+     if(span.second>=2.4f){
+      ++retained;
+      require(!zones.hit(p+e.r*span.first,e.r,span.second,-1.73f,.23f,h,true),"partial shop crosses public entry");
+     }
+    }
+    if(mapped.count(slot.name)){
+     // Stress every mapped sign and trade as a fully fitted, open shop
+     // against the same tight depth limits used alongside bus stops.
+     ++observed;
+     Mesh inset;
+     float w=span.second>=2.4f?span.second:slot.w;
+     retail::Shopfront shop(inset,{},X,w,h,slot.kind,slot.name,slot.id,2);
+     shop.identify(true);shop.closed=false;shop.aged=t.old;shop.gallery=t.gallery;
+     shop.keepInside(false);shop.build(true);
+     shopBounds(inset,w,h);
+    }else if(slot.kind!=retail::Lobby)synthetic.insert(slot.name);
     require(!slot.name.empty()&&retail::readableLabel(slot.name)==slot.name,"unreadable sign on "+to_string(f.id));
     require(seen.insert(slot.name).second,"duplicate shop in row on "+to_string(f.id));
     require(slot.w>2.5f&&abs(slot.x-.5f*slot.w-end)<.01f,"invalid frontage interval");
@@ -135,14 +359,16 @@ void scan(){
    require(abs(end-run.w)<.01f,"row does not cover frontage");
   }
  }
+ require(plaza&&stairs,"Causeway Bay public passage missing");
+ std::cout<<retained<<" trimmed shops from "<<touched<<" entrance overlaps, including "<<stairs<<" with public stairs\n";
  std::cout<<blocks<<" buildings, "<<clipped<<" shared edges, "<<rows<<" retail rows, "<<slots<<" units, "
           <<observed<<" mapped signs, "<<synthetic.size()<<" distinct fallback names\n";
 }
 } // namespace
 int main(int argc,char** argv){
  try{
-  db.init();trades();layoutChecks();
-  if(argc>1&&string(argv[1])=="--scan")scan();
+  db.init();trades();layoutChecks();elevations();
+  if(argc>1&&string(argv[1])=="--scan"){clearance();scan();}
   std::cout<<"Facade checks passed\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

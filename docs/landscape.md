@@ -42,3 +42,11 @@ The image test verifies the archive manifest, checks 45 adjoining sheet pairs fo
 ./build/harbour --at 2401 37 4303 .233 -.18 --drone --weather 4 --fov 56
 ./build/harbour --at 2490 88 4338 -.64 -.58 --drone --weather 1 --fov 57
 ```
+
+## Residential blocks and roof detail
+
+Run `.venv/bin/python tools/roofs.py` from the project root after preparing the building pack and the OpenStreetMap PBF. The tool matches the highest overlap from closed tagged OSM ways to each ground footprint. A roof shape needs at least 55% intersection over union. The output pack adds 34,779 annotations to 2,722 tiles. Houses, terraces and similar low-rise homes receive entrance doors, projecting sills and domestic glazing. The 34,084 matches include 22,728 readable OSM house numbers. The match excludes registered shops.
+
+The building's height constrains the ridge. The generator clips each triangle of the footprint at the roof planes and caps the walls at the eaves. Roof heights and materials come from OSM where supplied. Pitch, local finish, service room, cooling unit and tank choices otherwise come from the shape of the parcel and a stable seed. The 26 solar arrays and five helipads require a mapped outline at least 85% supported by the building footprint. These procedural features are indicative. Layouts are not engineering surveys.
+
+`harbour_roofs` checks observed fixtures, address and coverage counts, levels and projected area for 2,953 non-flat roofs, plus a sample of 4,146 machinery placements. The aerial geometry only streams when the viewer gets above the local ground and the detail preset allows it.

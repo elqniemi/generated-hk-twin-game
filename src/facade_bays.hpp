@@ -1,5 +1,6 @@
 #pragma once
 #include "metro.hpp"
+#include "facade_cloth.hpp"
 
 namespace frontage {
 // Interior curtains, blind slats, reflected towers and lit rooms sampled inside
@@ -45,21 +46,66 @@ void acUnit(Mesh& m,vec3 p,vec3 r,float w,bool near,RNG rng){
    vec3 v=r*cos(a)+Y*sin(a),u=Y*cos(a)-r*sin(a);
    m.tri(fan+n*.006f,fan+v*h*.402f+n*.008f,fan+(v*.16f+u*.247f)*h+n*.009f,0x646e6d);
   }
-  for(int j=-4;j<=4;j++)m.box(fan+Y*h*float(j)*.093f+n*.022f,r,h*.93f,.012f,.02f,chrome);
-  for(float s:{-.203f,.203f})m.box(fan+r*s*h+n*.031f,r,.014f,h*.866f,.019f,tint);
+  // The grille wires are millimetres thick. A single strip is enough per
+  // wire, leaving the budget for real brackets, casing returns and pipework.
+  for(int j=-4;j<=4;j++){
+   float y=h*float(j)*.093f;
+   m.rect(fan+Y*y+n*.022f,r*sqrt(max(.001f,h*h*.84f-4*y*y)),Y*.012f,chrome);
+  }
+  for(float s:{-.203f,.203f})m.rect(fan+r*s*h+n*.031f,r*.014f,Y*h*.83f,tint);
   m.box(front+r*w*.343f,r,w*.252f,h*.948f,.037f,tint);
   m.rect(front+r*w*.341f+n*.029f+Y*h*.282f,r*w*.182f,Y*.054f,0x31516a);
   m.bar(c+r*w*.5f,c+r*(w*.5f+.089f)-Y*.04f,.05f,.046f,rubber);
-  m.bar(c+r*(w*.5f+.089f)-Y*.04f,p+r*(w*.5f+.093f)-Y*.36f,.044f,.039f,chrome);
+  auto elbow=p+r*(w*.5f+.093f)-Y*.356f;
+  m.bar(c+r*(w*.5f+.089f)-Y*.04f,elbow,.044f,.039f,chrome);
+  m.bar(elbow,elbow-n*.253f-Y*.032f,.041f,.039f,rubber);
  }
+ // Louvre cutouts on the return and a folded cover seam on the underside.
+ float side=rng.yes(.5f)?1.f:-1.f;
+ frontage::inset(m,c+r*(side*(w*.5f+.007f)),n*(side*dep*.69f),Y*h*.73f,{226,40,265,80},vec3(.76f));
+ m.rect(c-Y*(h*.5f+.004f),r*w*.938f,n*dep*.81f,{tint.c*.86f,PLASTER});
+ m.rect(c-Y*(h*.5f+.006f)+n*dep*.344f,r*w*.96f,n*.014f,dark);
  // Angle irons are mounted to the wall, not to an imaginary floating plate.
  for(float s:{-.36f,.36f}){
   vec3 b=c+r*w*s-Y*(h*.5f+.025f);
-  m.box(b,r,.036f,.044f,dep+.139f,dark);
-  m.bar(b+n*dep*.39f,b-n*(dep*.5f+.044f)-Y*.237f,.035f,.034f,dark);
+  m.box(b-n*.074f,r,.036f,.044f,dep+.287f,dark);
+  m.bar(b+n*dep*.39f,b-n*(dep*.5f+.214f)-Y*.237f,.035f,.034f,dark);
  }
 }
 namespace frontage {
+// A rail may be on a balcony or bracketed directly below a window head.
+// Keep the line outside the grille. Leave a gap between adjacent garments.
+void drying(Mesh& m,vec3 p,vec3 r,float width,float depth,u32 id){
+ RNG rng(id+11871);vec3 n=out(r);
+ vec3 line=p+n*depth;
+ m.box(line,r,width,.024f,.024f,chrome);
+ for(float s:{-.482f,.482f}){
+  vec3 top=line+r*width*s;
+  m.bar(top,top-n*depth,.026f,.027f,chrome);
+  m.bar(top-n*.126f,top-n*depth-Y*.291f,.018f,.019f,dark);
+ }
+ constexpr u32 cloth[]={0xc9d2d2,0x354455,0xc58b7f,0x628293,0xc7b99d,0x585464,0xedece0,0x777e97,
+                       0xddd7cd,0x596668,0xdee6e4,0xe3b6b2};
+ int count=clamp(int(width/.494f),2,5),last=-1;
+ for(int j=0;j<count;j++){
+  float cell=width/count,w=min(.49f,cell*.86f);
+  vec3 pin=line+r*((j+.5f)*cell-.5f*width);
+  vec3 top=pin-Y*rng.range(.038f,.133f);
+  float len=rng.range(.52f,.91f);
+  vec3 hem=top-Y*len+n*rng.range(.022f,.134f)+r*rng.range(-.045f,.045f);
+  vec3 color=rgb(rng.pick(cloth));
+  int kind=rng.i(4);
+  if(kind==last)kind=(kind+1)%4;
+  last=kind;
+  m.bar(pin,top,.013f,.014f,chrome);
+  if(kind<=1){
+   float span=kind==1?.763f:.642f;
+   m.box(top,r,w*span,.016f,.016f,chrome);
+   for(float end:{-.45f,.45f})m.rect(top+r*(w*span*end)+n*.023f,r*.026f,Y*.056f,0xae8559);
+  }
+  garment(m,top,hem,r,w,color,Cut(kind),kind==3&&((id+j)%3==0)?int((id+j)%4):-1);
+ }
+}
 void balcony(Mesh& m,vec3 p,vec3 r,float width,vec3 wall,bool near,u32 id){
  RNG rng(id+156);vec3 n=out(r);
  vec3 c=p+n*.477f;
@@ -71,54 +117,77 @@ void balcony(Mesh& m,vec3 p,vec3 r,float width,vec3 wall,bool near,u32 id){
   m.box(q+Y*.541f,r,.053f,.943f,.965f,{wall*.86f,CONCRETE});
   m.box(q+Y*1.02f,r,.062f,.037f,.967f,chrome);
  }
- int bars=near?clamp(int(width/.187f),6,17):4;
- for(int j=0;j<bars;j++)m.box(c+n*.457f+r*width*((j+.5f)/bars-.5f)+Y*.784f,r,.023f,.452f,.026f,dark);
- if(!near||!rng.yes(.56f))return;
- vec3 line=c+n*.39f+Y*1.96f;
- m.box(line,r,width*.88f,.022f,.023f,chrome);
- for(float s:{-.434f,.434f})m.bar(line+r*width*s,line+r*width*s-n*.9f,.024f,.024f,chrome);
- constexpr u32 cloth[]={0xc9d2d2,0x384556,0xc58b7f,0x628293,0xc7b99d,0x585464,0xedece0};
- for(int j=0;j<3;j++){
-  auto top=line+r*float(j-1)*width*.226f;
-  float len=rng.range(.57f,1.05f),w=min(.48f,width*.202f);
-  auto color=rgb(rng.pick(cloth));
-  vec3 a=top-r*w*.5f,b=top+r*w*.5f,drop=Y*len+n*rng.range(.035f,.116f);
-  // Two facets give the hanging linen a folded edge.
-  m.quad(a-drop,top-drop+n*.059f,top,a,color*.85f);
-  m.quad(top-drop+n*.059f,b-drop+Y*.039f,b,top,color);
+ int bars=near?clamp(int(width/.16f),6,20):5;
+ for(int j=0;j<bars;j++){
+  auto b=c+n*.457f+r*width*((j+.5f)/bars-.5f)+Y*.784f;
+  m.rect(b,r*.026f,Y*.452f,dark);
  }
+ if(near&&rng.yes(.59f))drying(m,p+Y*2.091f,r,width*.874f,.881f,id);
 }
-void casement(Mesh& m,vec3 p,vec3 r,float w,float h,vec3 wall,u32 sid,int lod,float acRate,bool hasBalcony,float opening,float span,Paint frame){
+struct BayFinish {
+ float depth=0;
+ bool old=false;
+ bool clothes=true;
+ bool first=false;
+};
+void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,int lod,float acRate,bool hasBalcony,float opening,float span,Paint frame,BayFinish finish){
  RNG rng(sid);vec3 n=out(r);
  bool lit=rng.yes(.337f),bars=rng.yes(.29f),box=rng.yes(acRate),near=lod>=2;
  float ww=w*opening,wh=h*(1-span);
+ vec3 p=base+n*finish.depth;
  vec3 c=p+Y*h*.536f;
+ RNG fixtures(sid+1643);
+ float sill=h*.536f-wh*.5f;
+ bool projected=finish.depth>.01f;
+ bool highBox=box&&!hasBalcony&&((sill<.64f&&finish.first)||fixtures.yes(finish.old?.43f:.14f));
+ bool dryingRail=near&&h>2.31f&&!hasBalcony&&finish.clothes&&ww>1.46f&&fixtures.yes(finish.old?.32f:.116f);
+ if(projected){
+  // The head and apron close a projecting bay. Both glazed cheek panes
+  // slope back to the original wall, with a solid return at the sill.
+  float apron=max(.16f,sill-.12f),full=min(w-.029f,ww+.146f);
+  m.box(p+Y*apron*.5f-n*finish.depth*.5f,r,full,apron,finish.depth+.026f,{wall*.94f,FACADE});
+  m.box(c+Y*(wh*.5f+.085f)-n*(finish.depth*.5f-.078f),r,full+.018f,.134f,finish.depth+.284f,{wall*.9f,CONCRETE});
+  for(float s:{-1.f,1.f}){
+   auto v=n*(finish.depth+.082f)-r*s*min(.151f,(w-full)*.46f);
+   auto cheek=c+r*s*(ww*.5f+.06f)+n*.083f-v*.5f;
+   inset(m,cheek,v,Y*wh,fixtures.pick(dayGlass),vec3(.67f,.75f,.79f),.048f);
+   if(near)m.bar(cheek-v*.5f-Y*wh*.5f,cheek-v*.5f+Y*wh*.5f,.052f,.05f,frame);
+  }
+ }
  vec3 glass=c+n*.047f;
  // Dark jambs, marble ledge and powder-coated aluminium perimeter.
  m.rect(c+n*.022f,r*(ww+.166f),Y*(wh+.154f),0x212728);
  if(!near){
   auto crop=lit?rng.pick(warmGlass):rng.pick(dayGlass);
   inset(m,glass,r*ww,Y*wh,crop,vec3(.97f),lit?.37f:.08f);
-  m.box(c+n*.113f,r,.052f,wh,.077f,frame);
-  m.box(c+n*.114f+Y*wh*.247f,r,ww,.047f,.079f,frame);
+  m.rect(c+n*.143f,r*.052f,Y*wh,frame);
+  m.rect(c+n*.151f+Y*wh*.247f,r*ww,Y*.047f,frame);
   m.box(c-Y*(wh*.5f+.081f)+n*.116f,r,ww+.184f,.115f,.287f,{wall*.84f,CONCRETE});
  }else{
   int divisions=ww<1.88f?2:ww<2.61f?3:4;
+  if(finish.old&&ww>1.92f&&fixtures.yes(.41f))divisions++;
   float pane=ww/divisions;
   auto darkPane=rng.pick(dayGlass),warmPane=rng.pick(warmGlass);
   int left=rng.i(divisions);
-  bool shutter=rng.yes(.235f);
+  bool shutter=rng.yes(.235f)&&!dryingRail&&!highBox;
+  bool blinds=!shutter&&!lit&&!bars&&fixtures.yes(.29f);
+  float drop=wh*fixtures.range(.212f,.837f);
+  Paint blind(fixtures.yes(.5f)?0x8c9491:0x75746e,SHUTTER,.057f);
   for(int j=0;j<divisions;j++){
    vec3 center=glass+r*((j+.5f)*pane-ww*.5f);
    bool glow=lit&&(j==left||(j==left+1&&rng.yes(.67f)));
    bool reflective=!glow&&rng.yes(.19f);
    if(reflective){
-    vec3 tint=vec3(.09f,.173f,.21f)*rng.range(.61f,1.18f);
-    m.rect(center,r*pane,Y*wh,{tint,ROOM,.07f});
+    vec3 tint=vec3(.65f,.821f,.934f)*rng.range(.72f,1.05f);
+    inset(m,center,r*pane,Y*wh,j%2?Pane{335,99,463,224}:Pane{714,715,846,817},tint,.103f);
    }else{
     auto crop=glow?warmPane:(rng.yes(.4f)?rng.pick(dayGlass):darkPane);
     vec3 tint=glow?vec3(1,.94f,.87f):vec3(.85f,.95f,1)*rng.range(.74f,1.04f);
     inset(m,center,r*pane,Y*wh,crop,tint,glow?.4f:.06f,(j&1)!=0);
+   }
+   if(blinds&&(j!=0||fixtures.yes(.67f))){
+    m.rect(center+Y*((wh-drop)*.5f)+n*.018f,r*pane,Y*drop,blind,{0,0},{pane*.32f,drop*.77f});
+    m.rect(center+Y*(wh*.5f-drop)+n*.024f,r*pane,Y*.024f,dark);
    }
    if(j)m.box(center-r*pane*.5f+n*.062f,r,.046f,wh,.079f,frame);
   }
@@ -134,25 +203,40 @@ void casement(Mesh& m,vec3 p,vec3 r,float w,float h,vec3 wall,u32 sid,int lod,fl
    m.box(a+d,r,pane,.034f,.038f,frame);
    for(float s:{-.48f,.48f})m.bar(a+r*pane*s,a+r*pane*s+d,.031f,.033f,frame);
   }
-  if(bars){
+  if(bars&&!highBox){
    Paint grille=rng.yes(.4f)?frame:dark;
    vec3 b=c+n*.221f-Y*wh*.126f;
    int count=clamp(int(ww/.194f),5,14);
-   for(int j=1;j<count;j++)m.box(b+r*ww*(float(j)/count-.5f),r,.015f,wh*.744f,.023f,grille);
+   for(int j=1;j<count;j++)m.rect(b+r*ww*(float(j)/count-.5f),r*.018f,Y*(wh*.744f),grille);
    for(float y:{-.257f,.216f})m.box(b+Y*wh*y,r,ww,.022f,.038f,grille);
   }
  }
- if(hasBalcony&&w>2.f)balcony(m,p,r,w-.05f,wall,near,sid);
+ if(hasBalcony&&w>2.f)balcony(m,p,r,w-.05f,wall,near&&finish.clothes&&h>2.31f,sid);
  else if(box){
-  float size=clamp(w*.302f,.559f,.938f);
-  float x=min(ww*.266f,ww*.5f-size*.5f-.06f);
-  float y=wh*.5f+size*.338f+.121f;
-  vec3 unit=c+r*x-Y*y+n*.055f;
-  if(near){
+  // The simplified casement omits blinds and curtains. Give the chassis
+  // its own draw sequence so these omissions never move the compressor.
+  RNG mount(sid+6497);
+  float size=clamp(w*mount.range(.263f,.326f),.53f,.918f);
+  float x=min(ww*.266f,ww*.5f-size*.5f-.06f)*(mount.yes(.31f)?-1.f:1.f);
+  // Keep the entire bracket above the fascia on short tenement storeys.
+  // Some casements have a compressor occupying the upper fanlight.
+  float center=highBox?sill+wh-size*.39f:sill-size*.374f-.143f;
+  center=max(center,size*.37f+(finish.first?.327f:.075f));
+  vec3 unit=p+r*x+Y*center+n*(highBox?.17f:.059f);
+  if(near&&!highBox&&center>.55f){
    inset(m,unit-n*.021f-Y*(size*.344f+.128f),r*(size*.91f),Y*.32f,{1095,254,1191,304},wall*.89f);
   }
+  if(highBox)m.box(unit-n*.044f,r,size+.035f,size*.71f,.192f,dark);
   acUnit(m,unit,r,size,near,RNG(sid+7667));
  }
+ if(dryingRail){
+  float line=sill+wh*(highBox?.59f:.89f);
+  // A fanlight compressor and its angle irons can extend 78 cm from the sash.
+  drying(m,p+Y*line,r,min(ww,2.38f),highBox?.856f:.72f,sid);
+ }
+}
+void casement(Mesh& m,vec3 p,vec3 r,float w,float h,vec3 wall,u32 sid,int lod,float acRate,bool hasBalcony,float opening,float span,Paint frame){
+ fittedCasement(m,p,r,w,h,wall,sid,lod,acRate,hasBalcony,opening,span,frame,{});
 }
 } // namespace frontage
 

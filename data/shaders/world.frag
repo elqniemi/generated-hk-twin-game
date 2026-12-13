@@ -215,12 +215,48 @@ void main(){
   vec3 concrete=C*zone;
   albedo=mix(mix(C*.3,g,.89),concrete,rim*(1.-.49*isGlass));
   albedo+=vec3(.86,.64,.41)*lit*.72*(1.-rim);
-  if(abs(n.y)>.9)albedo=C*.74;
   float service=hash(floor(C.xy*255.)+seed);
   float street=1.-smoothstep(4.,94.+service*58.,P.y);
   float grain=hash(floor(P.xz*.052)+floor(P.y*.104)*.675+seed);
   albedo*=vec3(.94,.955,.988)*(.895+.135*service+.17*grain)*(1.-.42*street);
   emit=.074+lit*1.03*(1.-rim);
+  if(abs(n.y)>.9){
+   albedo=roofOrtho(P.xz,C*.82,landscape);
+   emit=.017;
+  }
+ }else if(M==63){
+  int surface=int(-E+.5);
+  emit=0.;
+  bool tile=surface==4||surface==9;
+  bool alloy=surface==1||surface==6;
+  vec3 aggregate=texture(surfaces,vec3(P.xz*.207,3.)).rgb;
+  float dirt=texture(surfaces,vec3(P.xz*.053,13.)).r;
+  vec3 coating=C*(.52+.64*aggregate+.25*dirt);
+  float detail=1.-smoothstep(27.,122.,dist);
+  if(alloy){
+   float phase=uv.x*5.82;
+   float fade=1.-smoothstep(.2,.8,fwidth(phase));
+   float slope=sin(phase*6.2832)*fade;
+   vec2 alongFace=vec2(dFdx(uv.y),dFdy(uv.y));
+   vec3 tangent=dFdx(P)*alongFace.y-dFdy(P)*alongFace.x;
+   float orientation=sign(dot(vec2(dFdx(phase),-dFdy(phase)),alongFace.yx));
+   n=normalize(n+tangent/max(.000001,length(tangent))*orientation*slope*.173);
+   coating*=1.+.129*slope-.24*seam(vec2(uv.x*1.17,uv.y*.27),.019);
+   rough=.36;shine=.42;
+  }else if(tile){
+   vec2 courses=uv*vec2(3.21,4.1);
+   courses.x+=.45*floor(courses.y);
+   coating*=1.+detail*(.19*hash(floor(courses))-.31*seam(courses,.042)-.14*fract(courses.y));
+   rough=.59;
+  }else if(surface==3){
+   coating=mix(coating,sky(reflect(-v,n)),.54)*(1.-.44*seam(uv*vec2(1.2,.53),.063));
+   shine=.77;rough=.22;
+  }else{
+   coating*=1.-.13*seam(P.xz/4.2,.008)*detail;
+   rough=.74-.32*wet;shine=.23*wet;
+  }
+  albedo=coating;
+  if(surface==0)albedo=mix(coating,roofOrtho(P.xz,coating,landscape),smoothstep(20.,132.,dist));
  }else if(M==46){
   vec2 loc=(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.);
   vec3 image=mapDetail(P.xz,texture(landscape,loc).rgb);

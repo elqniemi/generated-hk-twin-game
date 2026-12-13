@@ -2,57 +2,87 @@
 
 ## Integration
 
-The existing city renderer calls `Architecture`, `Edge`, `shell`, `shopRow` and `detailBays` through `src/facade.hpp`. These entry points and the landmark generator are unchanged at the call site. The display cases and door glass use the shared `Mesh::pane` pass and material 47. The rest uses existing materials, atlas textures and instanced boxes. No new texture unit, runtime dependency or CMake target is required.
+Build the game and the existing `harbour_facade` test against `src/facade.hpp`. The entry points `Architecture`, `Edge`, `shell`, `shopRow`, `detailBays`, `bay`, `store` and `blade` retain their signatures. The additional headers are `facade_clearance.hpp`, `facade_services.hpp`, `facade_cloth.hpp` and `shop_stock.hpp`. The city and terrain callers need no changes. Interior courtyard views can share the residential wall material through `frontage::shellWindows(type)` and the UV grid below.
 
-Include `data/facade_edges.hk` and `data/facade_types.hk` in packaged builds. Both files are optional at runtime. Without them the original nine broad shop categories still work, but coincident podium and tower fronts may overlap and some trades will get generic interiors. Regenerate the files after changes to the corresponding source packs.
+Ship `data/facade.glsl` with the renderer. It uses the existing windows sampler, sky, seed and daylight uniforms. The shop displays and entrance doors use the shared `Mesh::pane` pass and material 47. All other artwork comes from the existing window, shop, poster, lettering and material atlases. There are no new packs, texture units or build dependencies.
 
-- `retail::run(f, i, edge, architecture)` reserves a return at convex shop corners. `retail::layout(f, i, run, architecture)` returns ordered slots. The centre of a slot is `run.b + run.r * slot.x`. Its `kind`, `name`, `w`, `id` and `project` fields are independent of LOD and tile order. Call only for `edge.shop`.
-- Shop observations are assigned in projected order to the nearest available bay and take precedence over generated tenants. The layout merges monolingual aliases, splits unambiguous single-field Chinese and English pairs, and favours bilingual observations on crowded edges. Long names fit the sign, including horizontal blades. Chinese blades use complete glyphs from the shared font. A small name-based heuristic gives selected upscale malls broader, stone-clad bays and suppresses street blades. It only changes the trade mix of unmapped spaces.
-- Near walls have individually modelled sashes, grilles, AC units, drainpipes, hanging laundry, awnings, transoms, roller gates and trade-specific displays. Medium walls keep the main forms. Far walls use floor-aligned atlas strips and a reduced set of curtain-wall bands. Measured heights are retained. The renderer estimates a plausible storey count when the supplied count conflicts with the height.
-- The merchandise, prices, shop opening state, colours and names in empty slots are illustrative. Placement inherits the main pack's street-edge assignment. No claim is made about the floor of a particular indoor business. A shop recess is a street display, independent of walkable interior plans. Slopes, acute corners and partially overlapping footprints can still cause local clipping.
+Keep `data/facade_edges.hk` and `data/facade_types.hk` in packaged builds. Both are optional at runtime. Without them the original nine broad shop categories still work, but coincident podium and tower fronts can overlap and some trades get generic interiors.
 
-## Data and checks
+## Placement and detail
 
-Run from the project root using the existing extracted data and Python environment. The edge builder needs NumPy and Shapely 2.1. The trade builder only uses the Python standard library. Neither changes the building pack.
+- `retail::run(f, i, edge, architecture)` reserves a return at convex shop corners. `retail::layout(f, i, run, architecture)` returns ordered slots on an edge where `edge.shop` is true. The centre of a slot is `run.b + run.r * slot.x`. Its `kind`, `name`, `w`, `id` and `project` fields are independent of detail level and tile order.
+- Mapped observations take precedence over generated tenants. The layout assigns them in projected order, merges monolingual aliases, splits unambiguous single-field Chinese and English pairs and favours bilingual observations on crowded edges. Long names fit the sign. Chinese blades use complete glyphs from the shared font. A small name-based heuristic gives selected upscale malls broader, stone-clad bays and suppresses street blades. It only changes the trade mix of unmapped spaces.
+- The default registration at seed 852 anchors bay widths on mapped rows and preserves their corner returns when an adjacent wall is procedural. This fixes a seed-dependent loss of a narrow tenant. Varying the world seed still changes fittings, window occupancy, paint and procedural shops. At seeds 0, 852, 982675 and 4294967295, the mapped rows now match the original seed 852 registration byte for byte.
+- One seeded profile per elevation sets the opening width, storey rhythm and spandrel depth. The renderer estimates a plausible storey count if the supplied count conflicts with the measured height. Close bays have projecting cheeks, sills, sliding frames, fanlights, grilles, curtain and blind inserts, compressor brackets, pipes and drying rails. Projecting stacks continue above the individually fitted storeys. The middle distance keeps the AC bodies and silhouettes with fewer fittings. Distant and economical apartment walls use one aligned quad per elevation.
+- A service run follows the first floor of older buildings. The cables sag between brackets on masonry piers, below the compressor shelves and above the fascia. Drying rails project further in front of windows with a fanlight compressor. Drainpipes stop at a clear floor band above high stair roofs.
+- Recessed shops wrap the atlas image over the back, floor, ceiling and two returns. Shelves, trays, glass counters, garments, phone stands, menus and furniture are separate geometry. The lettering sits on a framed sign tray. Projecting signs have backplates and brackets, fit below the roof and favour the nearest suitable pier within the tenant's frontage. Old residential entrances can have a glazed vestibule, intercom, mailboxes, a service window and a shuttered vent.
+- Specific name cues distinguish noodle counters, local cafés, coffee shops and takeaway counters. Ambiguous restaurant names get a dining room without a specific menu. Laundry machines, reception desks and teller screens use the same fitting system. Soft contact shadows use the existing transparent shadow material and stay within the shop floor.
+- Business names in empty slots, stock, prices, opening state, window occupants, fittings, material ageing and lighting are illustrative. Placement inherits the street-edge assignment from the building pack. Indoor businesses may occupy another floor in reality. A shop recess is a street display independent of the walkable interior plans. The building solids and retail observations are unchanged.
 
-```sh
-PYTHONPATH=tools .venv/bin/python tools/facade_types.py
-PYTHONPATH=tools .venv/bin/python tools/facade_edges.py
-g++ -std=c++17 -O1 -Ithird_party -Isrc -o raw/facade-check tests/facade.cpp src/images.cpp -lglfw -lGLEW -lGL -lSDL2
-raw/facade-check --scan
-```
+## Transit clearance
 
-The trade index stores a length-salted 32-bit FNV-1a key and one category byte for each unambiguous override in `raw/shops.pickle`. Generation checks for collisions. The edge file derives from `data/blocks.hk`. It clips a shorter, nearly coincident wall to the top of the owning solid and transfers its shop observations with corrected coordinates. The current snapshot has 5,914 trade entries, 2,279 coincident fronts and 92 transferred labels. The files total 55,536 bytes.
+The first frontage query builds a spatial index from the same measured public thresholds and access links used by the station renderer. It reserves the stair or walkway, landing and forecourt, including height, before the corresponding station tile has to be visible. The stop flags reserve a conservative envelope for a pole, bench or shelter because the street renderer chooses orientation from nearby roads. Ground-level covered approaches and stair or escalator segments come from the existing public passages pack. No pointers to streamed meshes are retained.
 
-The standalone checks exercise every shop class, deterministic geometry after LOD changes, valid mesh indices and dimensions, script handling, corner clearances and an Alexandra House overlap. The optional scan checks all street rows for valid widths, contiguous coverage, unique sign text and glyph availability. Specific observation assertions refer to this snapshot.
+A shop next to a protected approach keeps its displays inside the façade. Canopies, projecting signs, projecting gallery trim and return cabinets are omitted where they could intrude. Where an opening intersects a shop, the display uses the longest remaining interval **within its original slot**. If less than 2.4 metres remain beside a station opening, only the inset label and flush infill are built. The existing station opening mask cuts the actual passage.
 
-Sources are the project's Geofabrik Hong Kong extract dated 2026-12-12, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, and the Hong Kong Lands Department building data from CSDI used for the shared blocks pack. Retain the project's attribution and redistribution terms for both. The artwork uses only existing project atlases and procedural geometry.
+An independent public stair has no station mask. The frontage leaves its opening clear, suppressing the fictional tenant where necessary and retaining a mapped name on the fascia. If the stair would hit the standard shop backing, a deeper recess follows the flight towards the measured landing. The recess ends at a glazed entrance and has a maximum depth of 6.3 metres. This is a visual connection. The project still uses its existing walkable paths and collisions. A canopy can occlude a sign. Steep grades, acute corners, overlapping source solids and conflicting rail or canopy geometry can still cause local clipping.
 
 ## Glass shader
 
-The full renderer now loads `data/facade.glsl` after the shared shader definitions and before `world.frag`. Include it when packaging the game. The existing branches for materials 21 and 23 share this call.
+The full renderer loads `data/facade.glsl` after the shared shader definitions and before `world.frag`. Materials 21 and 23 share the existing call.
 
 ```glsl
 facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough);
 ```
 
-This reuses the windows atlas and sky function. Quality zero keeps the separate lightweight material path. Higher qualities project a surrogate opposite façade in world space within 295 metres and group lit rooms into suites. Reflections do not trace the actual street geometry. No other material IDs or samplers are needed.
+Material 21 uses the 4 × 4 window atlas. On residential shells, an integer U offset of at least 64 identifies a floor-aligned grid. Each module spans a quarter repeat. The incoming emission encodes the opening, spandrel and age as a small positive integer in thousandths. The shader decodes these into masonry, a recessed opening, a seeded atlas crop and suite lighting. It replaces the encoded value with the actual light contribution. Individual panes and equipment use their usual atlas coordinates.
+
+Material 23 carries the spandrel fraction in the same field on tower walls. Panel angles perturb the reflected street slightly. Blinds, partitions and ceiling lights follow a suite grid. Reflections within 295 metres use a world-space proxy for the opposite street, so a particular opposite building may differ from its reflection. Quality zero keeps the separate lightweight material path. The integer atlas offset preserves the repeat in that path.
+
+## Data and checks
+
+The two optional indices are already included. Rebuild them only when their inputs change. Run from the project root using the existing extracted data and Python environment. The edge builder needs NumPy and Shapely 2.1. The trade builder only uses the Python standard library. Neither changes the building pack.
+
+```sh
+PYTHONPATH=tools .venv/bin/python tools/facade_types.py
+PYTHONPATH=tools .venv/bin/python tools/facade_edges.py
+```
+
+The trade index stores a length-salted 32-bit FNV-1a key and one category byte for each unambiguous override in `raw/shops.pickle`. Generation checks for collisions. The edge file derives from `data/blocks.hk`. It clips a shorter, nearly coincident wall to the top of the owning solid and transfers shop observations with corrected coordinates. This snapshot contains 5,905 trade entries, 2,282 coincidence records and 92 transferred labels. The files total 55,502 bytes.
+
+```sh
+g++ -std=c++17 -O1 -Isrc -Ithird_party tests/facade.cpp src/images.cpp -lglfw -lGLEW -lGL -lSDL2 -o raw/facade-check
+raw/facade-check --scan
+```
+
+The standalone checks exercise every shop class, ordinary and restricted display bounds, seed restoration, sign and AC mounting across detail changes, cable clearance, roof and lintel clearance, window grid alignment, atlas boundaries, valid mesh indices, corner clearances and an Alexandra House overlap. The optional scan verifies the transit index against active doorways, public flights and stop flags. It checks all street rows for valid widths, contiguous coverage, unique sign text and glyph availability. It builds each mapped shop against restricted depth bounds, compares its registration at two seeds and checks the public stair beside Causeway Bay exit B.
+
+At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,568 retail rows, 201,898 slots and 10,256 mapped shop labels. The transit checks cover 425 portals, 4,655 public flight segments and 10,840 stop flags. Of 635 slots that intersect a public entry, 292 retain space for a narrower display. These counts refer to the current data snapshot.
+
+The project uses the [Geofabrik Hong Kong extract](https://download.geofabrik.de/asia/china/hong-kong.html) dated 12 December 2026, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, and building data from the Hong Kong Lands Department via [CSDI](https://portal.csdi.gov.hk/). See [source credits and terms](sources.md), [station entrances](entrances.md) and [street data](streets.md) for the shared inputs, attribution and redistribution terms. This pass introduces no third-party inputs.
 
 ## Native captures
 
-Use the project's current native executable in place of `raw/facade` if needed. The captures use the shared renderer. The fast example explicitly selects quality zero.
+Use the current executable in place of `raw/facade` if needed. The first three views show the same Mong Kok café and jeweller from the front and from opposite ends of the pavement. Watch the sign brackets, counter returns and tabletop against the interior as the viewpoint changes. High-quality stills use four jittered samples. Pass `--samples 1` for a quick check.
 
 ```sh
-xvfb-run -a raw/facade --no-hud --weather 1 --ground 543 -141 1.53 .29 --capture shots/facade-day.png
-xvfb-run -a raw/facade --no-hud --weather 0 --ground 550 -104 -2.35 .32 --capture shots/facade-night.png
-xvfb-run -a raw/facade --no-hud --weather 1 --ground -214.58 -1406.46 2.787 .192 --capture shots/facade-sham.png
-xvfb-run -a raw/facade --no-hud --weather 1 --ground -642 4164 1.76 .24 --capture shots/facade-central.png
-xvfb-run -a raw/facade --no-hud --weather 2 --ground 543 -141 1.65 .17 --capture shots/facade-midnight.png
-xvfb-run -a raw/facade --no-hud --weather 1 --ground -541.97 4143.65 -2.546 .16 --capture shots/facade-princes.png
-xvfb-run -a raw/facade --no-hud --weather 1 --ground 549.8 -104 3 .089 --quality 0 --capture shots/facade-fast.png
-xvfb-run -a raw/facade --no-hud --weather 1 --ground 549.8 -104 3 .089 --quality 2 --capture shots/facade-street.png
-xvfb-run -a raw/facade --no-hud --weather 2 --ground 549.8 -104 3 .089 --quality 2 --capture shots/facade-street-night.png
-xvfb-run -a raw/facade --no-hud --weather 1 --ground 549.8 -104 3 .089 --quality 2 --size 960 600 --benchmark 18
+export SDL_AUDIODRIVER=dummy
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 543 -141 1.53 .29 --capture shots/facade-day.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 542 -146 2.45 .147 --capture shots/facade-south.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 543.95 -137 .687 .124 --capture shots/facade-north.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 2 --ground 542 -146 2.45 .147 --capture shots/facade-rain.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 2 --ground 549.8 -104 3 .089 --capture shots/facade-night.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground -215 -1407 1.74 .29 --capture shots/facade-sham.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground -541.97 4143.65 -2.546 .16 --capture shots/facade-princes.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 459.312 -529.08 1.073 .149 --capture shots/facade-prince-edward.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --station CAB --street --capture shots/facade-causeway-bay.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 1883.65 4308.2 -.375 .087 --capture shots/facade-stair.png
+xvfb-run -a raw/facade --mute --no-hud --quality 0 --weather 1 --ground 549.8 -104 3 .089 --capture shots/facade-fast.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 549.8 -104 3 .089 --size 960 600 --benchmark 18
+xvfb-run -a raw/facade --mute --no-hud --quality 0 --weather 1 --ground 549.8 -104 3 .089 --size 960 600 --benchmark 18
+xvfb-run -a raw/facade --mute --no-hud --quality 1 --weather 1 --ground 544 -143 2.95 .147 --size 960 600 --benchmark-walk 60
 ```
 
-In the last Mong Kok street comparison, the same integrated renderer drew 324,158 triangles with the new façades at high quality and 354,924 with the original generator. Draw calls increased from 296 to 300. Quality zero drew 139,384 triangles in 149 calls with the new façades and 147,417 in 147 calls with the original generator. These counts describe the full view. Software rendering on llvmpipe showed no consistent frame-time gain. The 30 fps target still needs a hardware GPU test.
+With the rest of the renderer held fixed, the High view in Mong Kok changed from 384,164 triangles and 479 draws to 384,797 triangles and 478 draws. The economical view changed from 52,744 to 52,512 triangles. The walking run started with 308,873 triangles, up from 301,751, and reached the same position in both runs. All six runs reported zero GL errors. Two independent 1600 × 1000 four-sample captures of the first view were byte-identical.
+
+These are short tests on Mesa llvmpipe with a 960 × 600 window and five worker threads. In the final run the revised scene averaged 2.87 fps at High, 23.67 fps on the economical path at 556 × 348 and 4.05 fps while walking at 806 × 503. Software timings vary with system load. Checking the 30 fps target requires a hardware GPU.

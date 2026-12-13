@@ -1,26 +1,79 @@
-"""Small mip level for the skyline beyond the fully-modelled streets.
-Keep the actual tower location, orientation, roof and podium heights.
+"""Generate the distant city directly from the packed, aligned blocks.
+
+The low byte of flags holds surveyed storeys. Bits 8..11 locate the parent
+160 m tile in its 480 m cell, bit 12 identifies low harbourfront massing and
+bit 13 identifies a supporting podium. Every ring retains its source ID.
 """
-from inspect_tile import *
-from collections import defaultdict, Counter
-def make():
-    tiles=defaultdict(bytearray);counts=Counter()
-    models=set(int(s.split('\t')[0]) for s in open('data/landmarks.txt'))
-    for key,features in all_tiles('blocks'):
-        for k,t,flags,idx,a,b,n,p,extra in features:
-            if k!=1:continue
-            if idx in models:counts['models']+=1;continue
-            if b-a<23.5 or b-a>550:continue
-            g=sh.Polygon(p[:,[0,2]])
-            if g.area<60:continue
-            g=g.simplify(2.85,preserve_topology=True)
-            if g.area<50:continue
-            coords=sh.get_coordinates(g)[:-1]
-            if len(coords)>9:
-                coords=sh.get_coordinates(g.minimum_rotated_rectangle)[:-1]
-            if len(coords)<3:continue
-            pts=np.column_stack([coords[:,0],np.zeros(len(coords)),coords[:,1]])
-            tiles[key[0]//3,key[1]//3]+=record(15,idx,pts,t,flags,a,b)
-            counts['blocks']+=1;counts['points']+=len(pts)
-    print(counts);pack('data/skyline.hk',tiles)
-if __name__=='__main__':make()
+import argparse
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+import shapely as sh
+
+from geo import pack, record
+from inspect_tile import all_tiles
+from landmarks_catalog import SITES
+
+
+def ring(g, detailed):
+    # A rectangle around a Y-shaped housing block fills the spaces between
+    # wings. Thin the original outline instead, stopping before a useful
+    # setback would disappear. Do not square off a drum or triangular tower.
+    target = 12 if detailed else 9
+    tolerance = 2.0 if detailed else 3.05
+    reduced = g.simplify(tolerance)
+    while len(reduced.exterior.coords) > target + 1 and tolerance < 12:
+        tolerance *= 1.4
+        trial = g.simplify(tolerance)
+        if abs(trial.area - g.area) > g.area * .14:
+            break
+        reduced = trial
+    return np.asarray(reduced.exterior.coords)[:-1]
+
+
+def make(dest=Path('data')):
+    tiles = defaultdict(bytearray)
+    counts = Counter()
+    models = {int(s.split('\t')[0]) for s in (dest / 'landmarks.txt').read_text().splitlines()}
+    for key, features in all_tiles('blocks'):
+        i, j = key
+        origin = i % 3 + 3 * (j % 3)
+        harbour = -18 <= i <= 33 and 6 <= j <= 29
+        for kind, style, floors, idx, a, b, _, p, _ in features:
+            if kind != 1:
+                continue
+            if idx in SITES:
+                counts['sites'] += 1
+                continue
+            if idx in models:
+                counts['models'] += 1
+                continue
+            h = b - a
+            if h < 6 or h > 550:
+                continue
+            shore = harbour and a < 17
+            support = style == 2 and h >= 9
+            if h < 23.5 and not (shore or support):
+                continue
+            g = sh.Polygon(p[:, [0, 2]])
+            if g.area < (60 if h >= 23.5 else 235 if shore else 900):
+                continue
+            if h < 23.5:
+                counts['low'] += 1
+            coords = ring(g, h > 100 or g.area > 1500)
+            if len(coords) < 3:
+                continue
+            pts = np.column_stack([coords[:, 0], np.zeros(len(coords)), coords[:, 1]])
+            flags = min(floors, 255) | origin << 8 | shore << 12 | support << 13
+            tiles[i // 3, j // 3] += record(15, idx, pts, style, flags, a, b)
+            counts['blocks'] += 1
+            counts['points'] += len(pts)
+    print(counts)
+    pack(dest / 'skyline.hk', tiles)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, default=Path('data'))
+    make(parser.parse_args().output)

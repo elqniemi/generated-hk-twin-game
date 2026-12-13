@@ -1,0 +1,314 @@
+#pragma once
+#include "mesh.hpp"
+
+// Roof details are local to the parcel. The plan shape and the maximum
+// surveyed elevation are retained even on pitched and curved surfaces.
+namespace roofs {
+constexpr int finish=63;
+inline vector<Feature> annotations(Key key){
+ static Pack archive;
+ if(archive.file.empty())archive.open("roofs");
+ return archive.load(key);
+}
+struct Profile {
+ const Feature *tag=nullptr;
+ vector<const Feature*> fixtures;
+ vec3 along=X,across=Z,center{};
+ float halfWidth=0,halfLength=0,rise=0;
+ int shape=0,surface=0;
+ bool house=false;
+ string number;
+ u32 color=0;
+ Profile(const Feature&f,const vector<Feature>&items){
+  for(const auto&v:items){
+   if(v.id!=f.id||v.p.size()<3||dist(v.p[0],f.p[0])>.05f)continue;
+   if(v.k!=80){fixtures.push_back(&v);continue;}
+   tag=&v;
+   shape=v.sub;surface=v.flags&127;house=(v.flags&128)!=0;
+   auto sep=v.name.find('|');
+   if(sep==6)color=u32(std::strtoul(v.name.c_str(),nullptr,16));
+   if(house&&sep!=string::npos)number=v.name.substr(sep+1);
+   if(shape<2||v.a<.12f)continue;
+   rise=min(v.a,max(0.f,f.b-f.a-2.6f));
+   center=at(v.p[1],f.b-rise);
+   along=unit(horiz(v.p[2]));
+   across=out(along);
+   halfWidth=max(.2f,v.p[1].y*.5f);
+   halfLength=max(.2f,v.p[2].y*.5f);
+  }
+ }
+ Paint material(const Feature&f)const{
+  RNG dice(f.id^0x2ccc3de1U);
+  constexpr u32 hues[]={0x96948a,0x939c9d,0x9b9b93,0x567883,0x90503d,0x576842,0x909a96,0x755b49,0x696d6d,0x59636b};
+  u32 tint=color?color:hues[clamp(surface,0,9)];
+  if(!color&&!surface&&shape>=2){
+   constexpr u32 pitches[]={0x8e604e,0x76635c,0x587175,0x949795,0x815345,0x8b6558,0x747f8a};
+   tint=pitches[dice.i(7)];
+  }
+  float mat=float(surface?surface:shape>=2?1:0);
+  // A small negative tag identifies the finish without creating a glow.
+  return {rgb(tint)*dice.range(.83f,1.08f),finish,-mat};
+ }
+ // h(t) is a lower envelope of linear functions. Clip a concave outline
+ // once per face, then raise its vertices. Narrow annexes
+ // retain their outline.
+ struct Plane{vec3 slope;float bias;};
+ vector<Plane> planes()const{
+  vec3 a=across/halfWidth,b=along/halfLength;
+  if(shape==3)return {{a*.5f,.5f}};
+  vector<Plane> p;
+  if(shape==4||shape==7){
+   constexpr int pieces=8;
+   for(int i=1;i<=pieces;i++){
+    float s=(i-1)*PI/pieces,t=i*PI/pieces;
+    float m=(sin(t)-sin(s))/(cos(t)-cos(s));
+    p.push_back({a*m,sin(s)-m*cos(s)});
+   }
+   if(shape==7)for(int j=0;j<8;j++){
+    float u=2*j*PI/8;
+    p.push_back({(cos(u)*a+sin(u)*b)*.67f,1.157f});
+   }
+   return p;
+  }
+  p.push_back({a,1});p.push_back({-a,1});
+  if(shape==5||shape==6){
+   float k=shape==5?max(1.f,halfLength/halfWidth):1.f;
+   p.push_back({b*k,k});p.push_back({-b*k,k});
+  }
+  return p;
+ }
+ void cover(Mesh&m,const Feature&f)const{
+  vector<vec3> outline=f.p;
+  for(auto&v:outline)v.y=f.b;
+  Paint paint=material(f);
+  if(rise<.1f){m.polygon(outline,{},paint);return;}
+  auto faces=planes();
+  vector<vector<array<float,2>>> ring(1);
+  for(auto p:outline)ring[0].push_back({p.x,p.z});
+  auto indices=mapbox::earcut<u32>(ring);
+  for(auto&face:faces){
+   auto lifted=[&](vec3 p){
+    return at(p,center.y+rise*clamp(face.bias+dot(face.slope,p-center),0.f,1.f));
+   };
+   // Clip in the parcel's local plane. Retain the same boundary for both
+   // halves of a ridge, including where it passes right through a corner.
+   auto side=[&](vec3 p,const Plane&o){return dot(p-center,face.slope-o.slope)+face.bias-o.bias;};
+   vector<vec3> input,output;
+   input.reserve(10);output.reserve(10);
+   for(size_t i=0;i<indices.size();i+=3){
+    input={outline[indices[i]],outline[indices[i+1]],outline[indices[i+2]]};
+    for(auto&o:faces){
+     if(&face==&o)continue;
+     output.clear();
+     auto a=input.back();float da=side(a,o);
+     for(auto b:input){
+      float db=side(b,o);
+      if((da<0&&db>0)||(da>0&&db<0))output.push_back(mix(a,b,clamp(da/(da-db),0.f,1.f)));
+      if(db<=0)output.push_back(b);
+      a=b;da=db;
+     }
+     input.swap(output);
+     if(input.size()<3)break;
+    }
+    for(size_t k=2;k<input.size();k++){
+     vec3 a=lifted(input[0]),b=lifted(input[k-1]),c=lifted(input[k]);
+     if(abs(cross(b-a,c-a).y)<.00001f)continue;
+     if(cross(b-a,c-a).y<0)std::swap(b,c);
+     vec3 n=unit(cross(b-a,c-a),Y);
+     for(auto p:{a,b,c}){
+      vec2 uv(dot(p-center,along),dot(p-center,across));
+      m.idx.push_back(m.v.size());m.vertex(p,n,uv,paint);
+     }
+    }
+   }
+   vec3 a=outline.back();
+   for(auto b:outline){
+    float lo=0,hi=1;
+    for(auto&o:faces){
+     float s=side(a,o),t=side(b,o);
+     if(s>0&&t>0){hi=-1;break;}
+     if((s>0)!=(t>0)){
+      float u=s/(s-t);if(s>0)lo=max(lo,u);else hi=min(hi,u);
+     }
+    }
+    if(hi>lo+.00001f){
+     vec3 u=lifted(mix(a,b,lo)),v=lifted(mix(a,b,hi));
+     if(max(u.y,v.y)>center.y+.004f){
+      // A gable end is masonry. Vertical cladding finishes below a thin
+      // fascia which closes the edge of the roof sheet.
+      m.quad(at(u,center.y-.032f),at(v,center.y-.032f),v,u,
+             {0xa39d90,PLASTER},{0,0},{dist(u,v)*.41f,rise*.52f});
+      if(dist(u,v)>.09f)m.bar(u,v,.085f,.096f,{0x666360,METAL});
+     }
+    }
+    a=b;
+   }
+  }
+ }
+ void equipment(Mesh&m)const{
+  for(const auto*ptr:fixtures){
+   const auto&f=*ptr;
+   vec3 d=unit(horiz(f.p[2])),r=out(d),p=f.p[1]+Y*.121f;
+   if(f.k==81){
+    // Individual tilted photovoltaic rows with support rails. The rows
+    // are constrained by the observed array rather than the roof extent.
+    int rows=clamp(int(round(f.a/1.76f)),1,29);
+    int panels=clamp(int(round(f.b/1.14f)),1,89);
+    float step=f.a/rows;
+    for(int k=0;k<rows;k++){
+     vec3 c=p+r*((k+.5f)*step-f.a*.5f)+Y*.29f;
+     vec3 slope=r*step*.94f+Y*.29f;
+     m.box3(c,d*f.b,slope,unit(cross(d,slope))*.069f,{0x1f3848,METAL});
+     for(int j=0;j<=panels;j++){
+      auto base=c+d*(f.b*(float(j)/panels-.5f))+Y*.044f;
+      m.bar(base-slope*.5f,base+slope*.5f,.03f,.031f,{0x99a9b0,METAL});
+     }
+     for(float side:{-.39f,.39f})
+      m.box(c+slope*side-Y*.192f,d,f.b,.38f,.067f,0x565c5f);
+    }
+   }else if(f.k==82){
+    float radius=.47f*min(f.a,f.b);
+    m.circle(p,d*radius,r*radius,0x496a59,36);
+    p.y+=.052f;
+    for(int j=0;j<28;j++){
+     auto pt=[&](float i){float a=i*PI/14;return p+(d*cos(a)+r*sin(a))*radius*.89f;};
+     m.bar(pt(j),pt(j+1),.29f,.055f,0xf5edbd);
+    }
+    m.box(p,d,radius*.63f,.067f,radius*.115f,0xfaf5e2);
+    for(float side:{-.28f,.28f})m.box(p+d*radius*side,r,radius,.066f,radius*.115f,0xfaf5e2);
+   }
+  }
+ }
+};
+
+// Inscribe the machinery in the roof boundary. A mean vertex or bounding
+// box centre may be over the street for L- and U-shaped blocks.
+struct Pad{vec3 p{};float space=0;};
+inline float clearance(const vector<vec3>&polygon,vec3 p){
+ bool inside=false;float d=1e8f;
+ auto a=polygon.back();
+ for(const auto&b:polygon){
+  if((a.z>p.z)!=(b.z>p.z)&&p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z)+a.x)inside=!inside;
+  d=min(d,len2(horiz(p-foot(p,a,b))));
+  a=b;
+ }
+ return inside?sqrt(d):0.f;
+}
+struct Plant{
+ vec3 r,d;
+ vector<Pad> pads;
+ explicit Plant(const Feature&f){
+  vec3 low=f.p[0],high=f.p[0],a=f.p.back();
+  float longest=0;
+  r=X;
+  for(vec3 b:f.p){
+   low=min(low,b);high=max(high,b);
+   float length=dist(a,b);if(length>longest){r=unit(horiz(b-a));longest=length;}
+   a=b;
+  }
+  d=out(r);
+  if(min(high.x-low.x,high.z-low.z)<4.4f)return;
+  vector<Pad> possible;
+  int cells=f.p.size()<7?3:5;
+  for(int j=0;j<cells;j++)for(int k=0;k<cells;k++){
+   auto point=at(mix(low,high,vec3((j+.5f)/cells,0,(k+.5f)/cells)),f.b);
+   float radius=clearance(f.p,point)-.24f;
+   if(radius>=2.15f)possible.push_back({point,min(7.7f,radius)});
+  }
+  std::stable_sort(possible.begin(),possible.end(),[](auto&a,auto&b){return a.space>b.space;});
+  for(auto&candidate:possible){
+   bool free=true;
+   for(auto&a:pads)if(dist(a.p,candidate.p)<a.space+candidate.space+.23f)free=false;
+   if(free)pads.push_back(candidate);
+   if(pads.size()>=4)break;
+  }
+ }
+ void liftRoom(Mesh&m,Pad pad,vec3 tint,bool close)const{
+  auto p=pad.p;
+  float w=min(5.52f,pad.space*1.38f),z=min(4.44f,pad.space*1.14f),h=2.74f;
+  m.box(p+Y*h*.5f,r,w,h,z,{tint,CONCRETE});
+  m.box(p+Y*(h+.092f),r,w+.154f,.184f,z+.144f,{0x888d8a,SLAB});
+  vec3 door=p+d*(z*.5f+.051f)-r*(w*.175f);
+  m.box(door+Y*1.046f,r,1.08f,2.11f,.137f,{0x424e50,METAL});
+  m.box(door+Y*2.166f+d*.187f,r,1.51f,.094f,.58f,{0xa5aaa0,CONCRETE});
+  vec3 vent=p-d*(z*.5f+.062f)+Y*1.72f;
+  m.box(vent,r,w*.65f,.91f,.156f,{0x494e4e,METAL});
+  if(!close)return;
+  for(int i=0;i<7;i++)m.box(vent-Y*(.334f-i*.108f)-d*.116f,r,w*.67f,.055f,.138f,{0x929d9d,METAL});
+  vec3 foot=p+r*(w*.5f+.139f);
+  for(float sign:{-1.f,1.f})m.bar(foot+d*sign*.23f,foot+d*sign*.23f+Y*3.13f,.043f,.043f,{0x495554,METAL});
+  for(int i=0;i<10;i++)m.box(foot+Y*(.196f+i*.29f),d,.51f,.033f,.052f,{0x7d8c91,METAL});
+ }
+ void tank(Mesh&m,Pad pad,bool close)const{
+  auto p=pad.p;
+  float size=min(pad.space*.55f,1.58f),h=size*1.67f;
+  Paint alloy(0x9ca7a9,METAL),dark(0x535f64,METAL);
+  for(float t:{-.67f,.67f})m.box(p+d*size*t+Y*.23f,r,size*1.84f,.47f,.33f,0x69716e);
+  vec3 base=p+Y*.42f,cap=base+Y*h;
+  m.tube(base,cap,size,size,alloy,close?16:10);
+  m.tube(cap,cap+Y*.19f,size,.27f*size,alloy,close?16:10);
+  if(!close)return;
+  for(float t:{.046f,.28f,.51f,.74f,.97f}){
+   auto q=base+Y*(h*t);
+   m.tube(q,q+Y*.054f,size+.026f,size+.026f,dark,16,false);
+  }
+  vec3 neck=cap+r*(size+.167f)+Y*.42f;
+  m.bar(p+r*(size+.167f),neck,.069f,.069f,alloy);
+  m.bar(neck,cap+Y*.42f,.069f,.069f,alloy);
+  m.bar(cap,cap+Y*.43f,.079f,.079f,dark);
+ }
+ void condenser(Mesh&m,Pad pad,bool close)const{
+  vec3 c=pad.p;
+  int units=clamp(int(pad.space*.78f),1,4);
+  Paint casing(0x949e9e,METAL),iron(0x333e40,METAL);
+  m.box(c+Y*.12f,r,units*1.92f,.27f,2.58f,0x706f69);
+  for(int i=0;i<units;i++){
+   vec3 p=c+r*((i-(units-1)*.5f)*1.92f);
+   m.box(p+Y*.985f,r,1.65f,1.51f,2.23f,casing);
+   for(float sign:{-1.f,1.f}){
+    m.box(p+Y*.977f+d*sign*1.126f,r,1.48f,1.17f,.062f,iron);
+    if(close)for(int j=0;j<5;j++)m.box(p+Y*(.5f+.221f*j)+d*(1.17f*sign),r,1.53f,.065f,.052f,casing);
+   }
+   for(float side:{-.51f,.51f}){
+    vec3 hub=p+d*side+Y*1.756f;
+    m.circle(hub,r*.426f,d*.426f,0x272d2c,12);
+    if(!close)continue;
+    for(int k=0;k<6;k++){
+     vec3 axis=forward(k*PI/3+.31f*i);
+     m.box(hub+axis*.218f+Y*.026f,axis,.34f,.019f,.103f,{0x4b5657,METAL});
+    }
+    m.circle(hub+Y*.061f,r*.117f,d*.117f,0x738387,8);
+   }
+  }
+  auto q=c-d*1.18f+Y*.77f;
+  m.box(q-d*.166f,r,units*1.87f,.52f,.52f,casing);
+  m.box(q-d*.624f-Y*.267f,r,.55f,1.02f,.531f,casing);
+ }
+ void detail(Mesh&m,const Feature&f,vec3 tint,bool office,bool close)const{
+  if(pads.empty())return;
+  RNG rng(f.id^0x7a693074U);
+  auto a=at(f.p.back(),f.b);
+  for(auto q:f.p){
+   auto b=at(q,f.b);
+   if(dist(a,b)>.38f){
+    m.bar(a+Y*.349f,b+Y*.349f,.175f,.706f,{tint,CONCRETE});
+    if(close)m.bar(a+Y*.73f,b+Y*.73f,.23f,.077f,{0x828684,STONE});
+   }
+   a=b;
+  }
+  for(size_t i=0;i<pads.size();i++){
+   auto pad=pads[i];
+   if(i==0&&f.b-f.a>10){
+    liftRoom(m,pad,tint,close);
+    if(!office&&rng.yes(.62f))tank(m,{pad.p+Y*2.93f,min(2.36f,pad.space)},close);
+    if(office||rng.yes(.39f)){
+     vec3 root=pad.p+r*1.13f+Y*2.88f,top=root+Y*rng.range(3.2f,6.1f);
+     m.bar(root,top,.072f,.072f,{0x707c7d,METAL});
+     if(close)for(int k=0;k<5;k++)m.box(top-Y*(k*.272f+.12f),r,.85f-.11f*k,.037f,.045f,{0x6a7579,METAL});
+    }
+   }else if(!office&&rng.yes(.51f))tank(m,pad,close);
+   else condenser(m,pad,close);
+  }
+ }
+};
+}

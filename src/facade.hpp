@@ -1,11 +1,25 @@
 #pragma once
 #include "shop_display.hpp"
+#include "houses.hpp"
 #include "facade_bays.hpp"
 #include "facade_edges.hpp"
+#include "facade_services.hpp"
+
+namespace retail {
+// Preserve the original default survey layout when the world seed changes.
+// The state is local to this row. Style, stock and unmapped shop streams
+// still use the player's seed, and no global seed needs to be exchanged.
+RNG registeredLayout(u32 id){
+ constexpr u32 surveySeed=852;
+ RNG rng(id);
+ rng.s=hash32(id^hash32(surveySeed));
+ return rng;
+}
+}
 
 struct Architecture {
  vec3 paint,accent;int mat,style;float ac,bayWidth,balcony,retail;int floors;
- bool curtain,arcade,old,publicUse,gallery;
+ bool curtain,arcade,old,publicUse,gallery,house=false;
  float opening,spandrel;
  explicit Architecture(const Feature& f){
   RNG rng(f.id);
@@ -58,7 +72,7 @@ struct Edge {
   a=f.p[i];b=f.p[(i+1)%f.p.size()];cls=int(a.y);
   a.y=b.y=0;center=(a+b)*.5f;w=length(a-b);r=unit(a-b);n=out(r);
   base=f.a;top=f.b;g=db.ground(center);
-  id=hash32(f.id^hash32(i+174));RNG rng(id);
+  id=hash32(f.id^hash32(i+174));
   podium=f.a+t.retail;levels=t.floors;
   if(cls<=0||w<2.6f||t.style==3)return;
   auto& aliases=frontage::overlaps();
@@ -75,7 +89,16 @@ struct Edge {
   if(t.retail<=0||f.b-g<=3.06f||f.a-g>=4.5f||g-f.a>12.f)return;
   bool mapped=std::any_of(f.shops.begin(),f.shops.end(),[i](const Shop& s){return s.edge==i;});
   float rate=t.arcade?.96f:cls==6?.28f:f.b-f.a>16?.91f:cls<=4?.48f:.19f;
-  shop=mapped||transferred||(!t.publicUse&&cls!=1&&rng.yes(rate));
+  shop=mapped||transferred;
+  if(!shop&&!t.publicUse&&!t.house&&cls!=1){
+   // A changing shop on the adjacent wall would change the return width
+   // of a measured corner, sometimes removing its narrowest tenant.
+   int edges=int(f.p.size()),prev=(i+edges-1)%edges,next=(i+1)%edges;
+   bool corner=std::any_of(f.shops.begin(),f.shops.end(),[&](const Shop& s){return s.edge==prev||s.edge==next;})||
+               aliases.moved.count(frontage::Overlaps::key(f.id,u16(prev)))||
+               aliases.moved.count(frontage::Overlaps::key(f.id,u16(next)));
+   shop=(corner?retail::registeredLayout(id):RNG(id)).yes(rate);
+  }
   if(!shop)return;
   // Survey base height is shared by the whole polygon. On a slope, lift the
   // lintel at this edge and consume buried windows. Never move the roof.
@@ -154,7 +177,7 @@ void tower(Mesh& m,const Edge& e,const Architecture& t,float base,bool far){
  vec2 uv=phase(e.id);
  vec3 c=at(e.center,base);
  vec3 glass=t.curtain?t.paint:mix(t.accent,vec3(.17f,.28f,.36f),.63f);
- m.rect(c+Y*(h*.5f),e.r*e.w,Y*h,{glass,TOWER},uv,uv+vec2(cols,e.levels));
+ m.rect(c+Y*(h*.5f),e.r*e.w,Y*h,{glass,TOWER,t.spandrel},uv,uv+vec2(cols,e.levels));
  if(e.w<3.6f||h<5)return;
  // Bands and fins remain aligned to the same module centres at both LODs.
  // Thin far members are single quads, the near system has solid profiles.
@@ -175,30 +198,69 @@ void tower(Mesh& m,const Edge& e,const Architecture& t,float base,bool far){
   m.rect(p,e.r*width,Y*h,{mix(t.paint,vec3(.86f),ribs?.45f:.24f),METAL});
  }
 }
+Paint shellWindows(const Architecture& t){
+ int width=clamp(int(round((t.opening-.72f)*18)),0,3);
+ int span=clamp(int(round((t.spandrel-.28f)*21)),0,3);
+ return {t.paint,WINDOWS,.001f*(1+width+4*span+(t.old?16:0))};
+}
 void flats(Mesh& m,const Edge& e,const Architecture& t,float base,bool far){
- float h=e.top-base,fh=h/e.levels;
+ float h=e.top-base;
  int columns=modules(e,t);
  vec3 c=at(e.center,base);
- // Rephase the four-by-four source grid at floor boundaries only. In particular
- // never restart every block at the same lit corner flat.
- // At most four strips for a distant street wall. Keep a single quad on
- // distant party walls and alleys, where the atlas rarely spans many pixels.
- int group=far?(e.cls?max(4,4*((e.levels+15)/16)):e.levels):4;
- for(int k=0;k<e.levels;k+=group){
-  int n=min(group,e.levels-k);
-  u32 bits=hash32(e.id+u32(k)*6299u);
-  vec2 start=vec2(bits%4,(bits>>6)%4)*.25f;
-  vec2 end=start+vec2(columns,n)*.25f;
-  if(bits&32)std::swap(start.x,end.x);
-  vec3 tint=t.paint*(1.105f+.025f*((bits>>10)&3));
-  m.rect(c+Y*((k+n*.5f)*fh),e.r*e.w,Y*(n*fh),{tint,WINDOWS},start,end);
+ // One continuous grid per elevation. The integer atlas offset survives
+ // GL_REPEAT in the lite renderer. Full quality uses it as a stable cell
+ // address and varies the crops without breaking the floor datum.
+ vec2 start=phase(e.id)+vec2(64,0);
+ m.rect(c+Y*(h*.5f),e.r*e.w,Y*h,shellWindows(t),start,start+vec2(columns,e.levels)*.25f);
+ if(far||e.w<4||e.levels<4)return;
+ // The same pier interval used by detailBays. Keep it inside the
+ // lower solid profiles, with a folded return for oblique street views.
+ int stride=3+(e.id%3);
+ float bw=e.w/columns;
+ float width=clamp((1.f-t.opening)*bw*.65f,.113f,.46f);
+ for(int j=0;j<columns;j+=stride){
+  auto p=c+e.r*(j*bw-e.w*.5f+width*.5f)+Y*h*.5f;
+  float depth=e.cls?.179f:.044f;
+  m.rect(p+e.n*depth,e.r*width,Y*h,{mix(t.paint,t.accent,.68f),PLASTER},{0,0},{width*.27f,h*.27f});
+  for(float k:{-.5f,.5f})m.rect(p+e.r*width*k+e.n*depth*.5f,e.n*depth,Y*h,{t.accent*.71f,CONCRETE});
  }
- if(!far&&e.w>4&&e.levels>3){
-  for(int j=0;j<columns;j+=3+(e.id%3)){
-   float width=e.w/columns*(t.old?.093f:.138f);
-   auto p=c+e.r*(e.w*(float(j)/columns-.5f)+width*.5f)+Y*h*.5f;
-   m.rect(p+e.n*.029f,e.r*width,Y*h,{t.accent,PLASTER},{0,0},{width*.27f,h*.27f});
+ if(e.cls&&e.levels>=7){
+  float fh=h/e.levels;
+  int interval=max(3,int(e.levels/6));
+  for(int k=interval;k<e.levels;k+=interval){
+   auto p=c+Y*(fh*k+.107f);
+   m.rect(p+e.n*.178f,e.r*e.w,Y*.121f,{t.accent,CONCRETE});
+   m.rect(p+e.n*.089f-Y*.06f,e.r*e.w,e.n*.178f,{t.paint*.56f,SLAB});
   }
+ }
+
+}
+// Continue an occupied stack above the individually fitted storeys.
+// Four faces cover the whole rise. The front shares the exact upper wall
+// UV grid, so no apartment changes occupant as the close mesh streams in.
+void upperBay(Mesh& m,const Edge& e,const Architecture& t,vec3 q,float bw,float fh,
+              int column,int high,float depth,bool balcony){
+ int levels=e.levels-high;
+ if(!e.cls||levels<=0||bw<2.f||(!balcony&&depth<=0))return;
+ auto r=e.r,n=e.n;
+ float width=bw*(balcony?.952f:t.opening+.053f);
+ float reach=balcony?.68f:depth+.093f;
+ vec3 bottom=q+Y*(fh*high)-n*.064f,front=bottom+n*(reach+.064f),rise=Y*(levels*fh);
+ vec2 uv=phase(e.id)+vec2(64+column*.25f,0);
+ m.rect(front+rise*.5f,r*width,rise,shellWindows(t),uv,uv+vec2(1,levels)*.25f);
+ for(float s:{-.5f,.5f}){
+  vec3 a=front+r*width*s,b=bottom+r*bw*s;
+  m.quad(a,b,b+rise,a+rise,{t.paint*.73f,FACADE},{0,0},{reach*.32f,rise.y*.32f});
+ }
+ for(float roof:{0.f,1.f}){
+  auto a=bottom+rise*roof,b=front+rise*roof;
+  m.quad(a-r*bw*.5f,a+r*bw*.5f,b+r*width*.5f,b-r*width*.5f,{t.paint*.76f,SLAB});
+ }
+ if(balcony&&levels<=17)for(int j=0;j<levels;j++){
+  vec3 ledge=front+Y*(j*fh);
+  m.rect(ledge+n*.203f+Y*.224f,r*width,Y*.448f,{t.paint*.86f,CONCRETE});
+  m.rect(ledge+n*.102f,r*width,n*.205f,{t.paint*.72f,SLAB});
+  m.rect(ledge+n*.204f+Y*.431f,r*width,Y*.041f,{t.accent,METAL});
  }
 }
 } // namespace frontage
@@ -235,11 +297,15 @@ void corner(Mesh& m,vec3 a,vec3 b,vec3 r,float low,float top,const Architecture&
  m.box(at(p,top-.159f)+n*.116f,r,w,.254f,.196f,{t.accent,METAL});
 }
 } // namespace retail
-void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economical=false){
+void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economical=false,
+           const roofs::Profile*profile=nullptr,const Feature*survey=nullptr,
+           const roofs::Front*front=nullptr){
  if(f.sub>=10){landmark(m,f);return;}
- auto roof=f.p;
- for(auto& p:roof)p.y=f.b;
- m.polygon(roof,{},{0x979b99,SLAB});
+ if(profile)profile->cover(m,survey?*survey:f);
+ else{
+  auto top=f.p;for(auto&v:top)v.y=f.b;
+  m.polygon(top,{},{0x979b99,SLAB});
+ }
  for(size_t i=0;i<f.p.size();i++){
   Edge e(f,i,t);if(e.w<.04f)continue;
   vec3 a=e.b,b=e.a;
@@ -257,11 +323,12 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economic
    m.quad(at(a,low),at(a,low)-depth,at(a,floorH)-depth,at(a,floorH),material);
    m.quad(at(b,low),at(b,low)-depth,at(b,floorH)-depth,at(b,floorH),material);
    m.quad(at(a,floorH),at(b,floorH),at(b,floorH)-depth,at(a,floorH)-depth,dark);
-   m.quad(at(a,low)-depth,at(b,low)-depth,at(b,floorH)-depth,at(a,floorH)-depth,{0x4e514c,GLASS});
+   frontage::backing(m,a,b,e.r,low,floorH,material,economical);
   }else if(floorH>low){
    m.quad(at(a,low),at(b,low),at(b,floorH),at(a,floorH),e.shop?Paint(0x456169,TOWER):material,
           {0,0},e.shop?vec2(max(1.f,round(e.w*.46f)),1):vec2(e.w*.24f,(floorH-low)*.24f));
   }
+  if(front&&!far)front->lower(m,int(i),e,t,false);
   if(f.b<=floorH+.01f)continue;
   if(t.style==3||e.w<1.6f){
    m.quad(at(a,floorH),at(b,floorH),at(b,f.b),at(a,f.b),material,{0,0},{e.w*.28f,(f.b-floorH)*.28f});
@@ -269,12 +336,7 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economic
   else frontage::flats(m,e,t,floorH,far||economical);
   if(!far&&!economical&&e.w>4)m.box(at(e.center,f.b-.135f),e.r,e.w,.34f,.34f,{t.paint,CONCRETE});
  }
- if(!far&&!economical&&f.b-f.a>20){
-  RNG rng(f.id+3);vec3 c(0);for(auto p:roof)c+=p;c/=float(roof.size());
-  m.block(c+Y*1.32f,4.6f,2.64f,4.4f,{0x989d9a,CONCRETE});
-  if(rng.yes(.68f))m.tube(c+Y*2.7f,c+Y*4.9f,1.36f,1.36f,chrome,10);
-  if(rng.yes(.3f))m.bar(c,c+Y*8.f,.092f,.092f,dark);
- }
+
 }
 namespace retail {
 struct Slot {
@@ -285,7 +347,6 @@ struct Slot {
  bool project;
 };
 vector<Slot> layout(const Feature& f,int i,const Edge& e,const Architecture& t){
- RNG rng(e.id);
  vector<Shop> shops;
  std::set<string> names;
  auto add=[&](const Shop& s){
@@ -310,6 +371,7 @@ vector<Slot> layout(const Feature& f,int i,const Edge& e,const Architecture& t){
  };
  for(const auto& s:f.shops)add(s);
  if(e.transferred)for(const auto& s:*e.transferred)add(s);
+ RNG rng=shops.empty()?RNG(e.id):registeredLayout(e.id);
  bool modern=t.style==1||t.style==2;
  int capacity=max(1,int(e.w/2.57f));
  if(int(shops.size())>capacity){
@@ -373,42 +435,119 @@ vector<Slot> layout(const Feature& f,int i,const Edge& e,const Architecture& t){
 }
 } // namespace retail
 
+namespace frontage {
+// A public stair can rise through a retail edge without the station
+// renderer's shaft mask. Keep this part of the reveal open to the rear of
+// the recess. The canopy and steps themselves belong to the passage mesh.
+void stairBay(Mesh& m,vec3 p,vec3 r,float width,float height,vec3 paint){
+ vec3 n=out(r);
+ float cap=min(.87f,max(.093f,height-3.13f));
+ vec3 soffit=p+Y*(height-cap);
+ m.rect(soffit+Y*cap*.5f-n*.031f,r*width,Y*cap,{paint,FACADE},{0,0},{width*.41f,cap*.31f});
+ m.rect(soffit-n*.861f,r*width,n*1.67f,{0xb7b6ac,PLATE});
+ if(width>.52f){
+  m.box(soffit-n*.471f-Y*.045f,r,width-.17f,.076f,.137f,{0x4c5051,METAL});
+  m.rect(soffit-n*.471f-Y*.086f,r*(width-.23f),n*.095f,{0xffedcd,PLAIN,1.108f});
+ }
+}
+}
+
 void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,int lod){
  auto run=retail::run(f,i,e,t);
+ float previous=-100.f;
+ int previousKind=-1,previousVariant=-1;
+ std::set<string> observed;
+ for(const auto& s:f.shops)if(s.edge==i)observed.insert(retail::readableLabel(s.name));
+ if(e.transferred)for(const auto& s:*e.transferred)observed.insert(retail::readableLabel(s.name));
+ int count=frontage::modules(e,t);
+ float module=e.w/count;
  for(const auto& slot:retail::layout(f,i,run,t)){
-  vec3 p=db.floorPoint(run.b+run.r*slot.x,.015f);
+  vec3 p=db.floorPoint(run.b+run.r*slot.x,.132f);
+  // Survey terrain is sometimes above the nominal shop lintel on the
+  // uphill end of a long wall. Never lift a fascia through the flats above.
   float total=e.podium-p.y;
   float h=clamp(total,2.88f,5.08f);
   if(total>h)m.rect(p+Y*((total+h)*.5f),e.r*slot.w,Y*(total-h),{t.paint,FACADE});
+  if(total<h)p.y=e.podium-h;
+  const auto& zones=frontage::transit();
+  auto free=zones.frontageSpan(p,e.r,slot.w,h);
+  bool trimmed=free.second<slot.w-.001f;
+  bool stair=trimmed&&zones.stair(p,e.r,slot.w,h);
+  float width=slot.w;
+  if(trimmed&&free.second>=2.4f){
+   // Clad only the strip behind the portal. The station mask cuts the
+   // actual opening at its own angle, independent of this presentation.
+   for(float side:{-1.f,1.f}){
+    float gap=.5f*(slot.w-free.second)-free.first*side;
+    if(gap<=.01f)continue;
+    auto center=p+e.r*side*((slot.w-gap)*.5f);
+    if(stair&&zones.stair(center,e.r,gap,h))frontage::stairBay(m,center,e.r,gap,h,t.paint);
+    else m.rect(center+Y*h*.5f-e.n*.017f,e.r*gap,Y*h,{t.paint,FACADE});
+   }
+   p+=e.r*free.first;width=free.second;
+  }
+  retail::Shopfront bay(m,p,e.r,width,h,slot.kind,slot.name,slot.id,lod);
+  bay.aged=t.old;
+  if(slot.kind==previousKind&&bay.variant==previousVariant)bay.variant=(bay.variant+1)%3;
+  bay.identify(observed.count(slot.name)>0);
+  previousKind=slot.kind;previousVariant=bay.variant;
+  bay.above=e.top-p.y-h;
+  if(trimmed||total<2.65f||zones.hit(p,e.r,width,0,1.78f,h))
+   bay.keepInside(free.second<2.4f);
+  bool project=slot.project&&!bay.restricted;
+  if(project){
+   // Anchor to the closest pier inside this tenant's boundary. A secondary
+   // blade may be omitted where two neighbours need the same bracket.
+   float center=dot(p-e.b,e.r),x=round((center+bay.mountX)/module)*module;
+   float limit=width*.5f-.191f;
+   if(abs(x-center)>limit)x+=x<center?module:-module;
+   if(abs(x-center)<=limit)bay.mountX=x-center;
+   float axis=center+bay.mountX;
+   bay.setback=t.curtain?.49f:t.arcade?.84f:1.174f;
+   if(axis-previous<1.17f||zones.hit(p+e.r*bay.mountX,e.r,.39f,0,4.28f,h+6.6f))project=false;
+   else previous=axis;
+  }
   if(t.gallery){
-   retail::Shopfront bay(m,p,e.r,slot.w,h,slot.kind,slot.name,slot.id,lod);
    bay.gallery=true;
    bay.closed=slot.kind==retail::Workshop;
    bay.frame={0x332f2c,METAL};bay.trim={0xb19773,METAL};
    bay.color=slot.id%3==0?SignColors{0xd5cdbb,0x231e19}:SignColors{0x242221,0xffedce};
-   if(lod==0)bay.fascia(false);else bay.build(false);
-  }else store(m,p,e.r,slot.w,h,slot.kind,slot.name,slot.id,lod,slot.project);
+  }
+  if(bay.entrance&&stair){
+   if(bay.observed)bay.fascia(false);
+   else frontage::stairBay(m,p,e.r,width,h,t.paint);
+  }else if(lod==0)bay.fascia(project);else bay.build(project);
  }
 }
 namespace frontage {
 void plinth(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,int lod){
  if(!e.cls||e.shop||e.clipped||t.retail<2.8f||e.w<2.46f||e.podium-e.g<2.51f||abs(e.g-f.a)>3.f)return;
+ if(transit().hit(at(e.center,e.g),e.r,e.w,0,.65f,max(4.f,e.podium-e.g)))return;
  RNG rng(e.id+4179);
  vec3 r=e.r,n=e.n;
  float w=min(e.w-.3f,t.curtain?4.6f:3.72f);
  float x=(e.w-w)*rng.range(-.36f,.36f);
  vec3 p=db.floorPoint(e.center+r*x,.04f)+n*.064f;
+ if(e.podium-p.y<2.46f)return;
  float h=clamp(e.podium-p.y-.15f,2.38f,3.54f);
  bool gate=!t.publicUse&&!t.curtain&&rng.yes(.44f);
+ bool residential=!t.publicUse&&!t.curtain&&!t.arcade;
+ bool lobby=residential&&lod>=2&&!gate;
  Paint frame(t.accent,METAL);
  m.box(p+Y*h*.5f,r,w,h,.134f,frame);
- m.rect(p+n*.081f+Y*h*.5f,r*(w-.158f),Y*(h-.189f),gate?Paint(0x9ca5a1,SHUTTER):Paint(0x334444,GLASS),{0,0},{w*.34f,h*.43f});
+ if(lobby)vestibule(m,p,r,w,h,frame,e.id);
+ else m.rect(p+n*.081f+Y*h*.5f,r*(w-.158f),Y*(h-.189f),gate?Paint(0x9ca5a1,SHUTTER):Paint(0x334444,GLASS),{0,0},{w*.34f,h*.43f});
  m.box(p+Y*h+n*.188f,r,w+.157f,.123f,.704f,{t.paint,CONCRETE});
  m.box(p+Y*.081f+n*.104f,r,w,.153f,.232f,frame);
  if(!gate){
-  for(float k:{-.5f,0.f,.5f})m.box(p+r*k*(w*.473f)+Y*h*.5f+n*.103f,r,.047f,h,.072f,chrome);
-  m.box(p+Y*2.166f+n*.119f,r,w,.063f,.097f,frame);
-  if(lod>=2)for(float s:{-.094f,.094f})m.box(p+r*s+Y*1.14f+n*.193f,r,.034f,.65f,.083f,chrome);
+  float z=lobby?.201f:.103f;
+  for(float k:{-.5f,0.f,.5f})m.box(p+r*k*(w*.473f)+Y*min(h,2.17f)*.5f+n*z,r,.047f,min(h,2.17f),.072f,chrome);
+  m.box(p+Y*2.166f+n*(z+.016f),r,w,.063f,.097f,frame);
+  if(lod>=2)for(float s:{-.094f,.094f}){
+   auto q=p+r*s+Y*1.14f+n*(z+.09f);
+   m.box(q,r,.034f,.65f,.041f,chrome);
+   for(float end:{-.282f,.282f})m.box(q+Y*end-n*.058f,r,.034f,.033f,.122f,chrome);
+  }
   string label=retail::readableLabel(f.name);
   if(!label.empty()&&h>2.65f){
    vec3 sign=p+Y*((2.17f+h)*.5f)+n*.161f;
@@ -422,10 +561,15 @@ void plinth(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,int lod
  for(float side:{-1.f,1.f}){
   float available=e.w*.5f-w*.5f-side*x-.43f;
   if(available<1.6f)continue;
-  vec3 c=p+r*side*(w*.5f+available*.5f+.21f)+Y*1.69f;
+  vec3 c=p+r*side*(w*.5f+available*.5f+.21f)+Y*min(1.69f,e.podium-p.y-.938f);
   m.box(c,r,available,1.66f,.11f,frame);
-  if(!t.curtain&&gate)m.rect(c+n*.067f,r*(available-.12f),Y*1.53f,{0x565853,SHUTTER},{0,0},{available*.31f,.8f});
-  else m.rect(c+n*.067f,r*(available-.12f),Y*1.53f,{t.accent,TOWER},{0,0},{max(1.f,round(available/1.53f)),1});
+  u32 id=e.id+(side>0?7117:3011);
+  if(residential)serviceWindows(m,c,r,available,e.podium,t.paint,frame,id,gate,lod>=2,t.old);
+  else if(!t.curtain&&gate)m.rect(c+n*.067f,r*(available-.12f),Y*1.53f,{0x565853,SHUTTER},{0,0},{available*.31f,.8f});
+  else{
+   auto uv=phase(id);
+   m.rect(c+n*.067f,r*(available-.12f),Y*1.53f,{mix(t.accent,vec3(.21f,.31f,.34f),.61f),TOWER},uv,uv+vec2(max(1.f,round(available/1.53f)),1));
+  }
   m.box(c-Y*.876f+n*.063f,r,available+.081f,.083f,.28f,{t.paint,CONCRETE});
  }
 }
@@ -459,7 +603,7 @@ void curtainWall(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,in
   for(int k=0;k<high;k++){
    auto center=q+Y*(k*fh+(fh+bandH)*.5f)+n*.107f;
    float wh=fh-bandH-.055f;
-   if(t.arcade||local.yes(.43f)){
+   if(t.arcade&&!t.gallery){
     // Secondary layer behind the aluminium grid. Roller blinds lowered by
     // different amounts, occasional interior lighting left on in one suite.
     bool lit=local.yes(.34f);
@@ -470,8 +614,18 @@ void curtainWall(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,in
      m.rect(center+Y*((wh-drop)*.5f)+n*.014f,r*(bw-.067f),Y*drop,{lit?0xc1b599u:0x5d7073u,SHUTTER,lit?.29f:.035f},{0,0},{bw*.29f,drop*.47f});
     }
    }
+   if(t.gallery&&lod>=2){
+    // Wide shopping centres retain their upper glazed returns, without
+    // using the domestic curtain and security grille atlas crops.
+    for(float side:{-.313f,.313f})
+     m.box(center+r*(side*bw)+n*.043f,r,.027f,wh,.109f,mullion);
+    m.box(center+Y*wh*.332f+n*.094f,r,bw-.062f,.061f,.204f,mullion);
+   }
    if(t.arcade&&local.yes(t.ac)){
-    acUnit(m,q+r*bw*.291f+Y*(fh*k+bandH*.52f)+n*.24f,r,min(.91f,bw*.339f),lod>=2&&k<3,local);
+    float width=min(.91f,bw*.339f),y=k?bandH*.52f:max(bandH*.52f,.327f+width*.37f);
+    auto unit=q+r*bw*.291f+Y*(fh*k+y)+n*.24f;
+    if(k||!transit().hit(unit-Y*.65f,r,width+.24f,-.21f,.631f,1.14f))
+     acUnit(m,unit,r,width,lod>=2&&k<3,local);
    }
   }
  }
@@ -491,47 +645,84 @@ void curtainWall(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,in
 void services(Mesh& m,vec3 p,vec3 r,float w,float h,float fh,int high,int lod,u32 key){
  RNG rng(key);
  vec3 n=out(r);
- Paint pipe(rng.yes(.55f)?0x72695e:0xa7a699,METAL);
- m.rect(p+Y*h*.5f+n*.017f,r*.119f,Y*h,0x353837);
+ constexpr u32 pvc[]={0x857a66,0xb6b8a7,0x897f73,0x655e52,0xa5aa9b};
+ Paint pipe(rng.pick(pvc),METAL);
+ m.rect(p+Y*h*.5f+n*.167f,r*.144f,Y*h,{0x483e30,STAINS},{0,0},{.064f,h*.28f});
  if(lod<2){
   m.box(p+Y*h*.5f+n*.241f,r,.09f,h,.096f,pipe);
   return;
  }
- vec3 start=p+n*.241f;
- m.rod(start,start+Y*h,.048f,pipe,7);
- bool pair=rng.yes(.4f)&&w>2.f;
+ vec3 start=p+n*.267f;
+ m.rod(start,start+Y*h,.052f,pipe,7);
+ bool pair=rng.yes(.62f)&&w>2.f;
  if(pair){
-  auto second=p+n*.227f-r*.11f;
-  m.rod(second,second+Y*h,.028f,pipe,6);
+  auto second=p+n*.244f-r*.11f;
+  m.rod(second,second+Y*h,.03f,{0x857969,METAL},6);
  }
  for(int k=0;k<high;k++){
-  vec3 q=p+Y*(k*fh+.316f)+n*.241f;
-  m.box(q,r,.124f,.094f,.132f,pipe);
+  vec3 q=start+Y*(k*fh+.316f);
+  m.box(q-n*.043f,r,pair?.24f:.134f,.091f,.213f,pipe);
+  if(k>=5)continue;
+  m.rect(q+n*.069f,r*.137f,Y*.019f,dark);
   if(pair&&k%2==0)m.bar(q-r*.11f,q-r*.25f-Y*.175f-n*.218f,.047f,.045f,pipe);
+  if(rng.yes(.57f)){
+   vec3 elbow=q+Y*(fh*.34f);
+   m.bar(elbow,elbow+r*.226f+Y*.212f,.061f,.063f,pipe);
+   m.bar(elbow+r*.226f+Y*.212f,elbow+r*.226f+Y*.212f-n*.287f,.064f,.061f,pipe);
+  }
  }
 }
-void cables(Mesh& m,vec3 p,vec3 r,float w,u32 id){
+void cableRun(Mesh& m,vec3 p,vec3 r,float w,u32 id,int columns){
  RNG rng(id+511);
  vec3 n=out(r);
- int spans=clamp(int(ceil(w/7.f)),1,16);
- float span=w/spans;
- for(int i=0;i<spans;i++){
-  vec3 start=p+r*(i*span-w*.5f)+n*.417f+Y*.321f;
-  float sag=rng.range(.072f,.251f);
-  m.box(start,r,.047f,.25f,.2f,chrome);
-  for(int wire=0;wire<2;wire++){
-   vec3 last=start+Y*(wire*.074f);
+ // Match the brackets to the masonry piers. Keep the highest wire below
+ // the first AC shelf, even for a four-wire run on a compact storey.
+ int spans=clamp(int(ceil(w/6.1f)),1,min(columns,16));
+ auto anchor=[&](int i){
+  float x=w*(round(float(i*columns)/spans)/columns-.5f);
+  return clamp(x,.14f-w*.5f,w*.5f-.14f);
+ };
+ int wires=2+rng.i(3);
+ float elevation=rng.range(.171f,.208f);
+ for(int i=0;i<=spans;i++){
+  vec3 start=p+r*anchor(i)+n*.572f+Y*elevation;
+  m.box(start-n*.284f,r,.046f,.207f,.608f,chrome);
+  m.box(start+n*.027f,r,.073f,.289f,.054f,dark);
+  if(i==spans)break;
+  float span=anchor(i+1)-anchor(i);
+  if(rng.yes(.64f)){
+   auto c=start+r*.179f-n*.154f-Y*.022f;
+   m.box(c,r,.244f,.233f,.324f,{0x787970,METAL});
+   m.rect(c+n*.171f,r*.221f,Y*.199f,{0xb7b8ab,PLATE});
+   m.rect(c+n*.178f+Y*.049f,r*.142f,Y*.036f,0xebc259);
+   m.bar(c+Y*.104f,c+Y*.363f-n*.252f-r*.147f,.033f,.037f,rubber);
+  }
+  for(int wire=0;wire<wires;wire++){
+   float sag=rng.range(.053f,elevation-.047f);
+   float up=wire*.021f;
+   float gauge=wire?.014f:.027f;
+   vec3 last=start+Y*up;
    for(int k=1;k<=5;k++){
     float s=k/5.f;
-    vec3 q=start+r*(span*s)+Y*(wire*.074f-4*s*(1-s)*sag);
-    m.bar(last,q,.017f,.018f,rubber);last=q;
+    vec3 q=start+r*(span*s)+Y*(up-4*s*(1-s)*sag)+n*(.107f*s*(1-s));
+    m.bar(last,q,gauge,gauge,rubber);last=q;
    }
   }
  }
 }
+void cables(Mesh& m,vec3 p,vec3 r,float w,u32 id){
+ cableRun(m,p,r,w,id,max(1,int(round(w/2.97f))));
+}
 } // namespace frontage
-void detailBays(Mesh& m,const Feature& f,int,const Edge& e,const Architecture& t,int lod){
- frontage::plinth(m,f,e,t,lod);
+void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,int lod){
+ if(lod>=2&&t.old&&e.shop){
+  auto run=retail::run(f,i,e,t);
+  frontage::utilityReturn(m,e.b,run.b,e.r,e.podium,e.id);
+  frontage::utilityReturn(m,run.a,e.a,e.r,e.podium,e.id+9551);
+ }
+ if(lod>=2&&!e.cls&&!e.clipped&&t.old&&e.w>3.64f&&t.retail>2.6f)
+  frontage::passage(m,at(e.center,e.g),e.r,e.w,e.podium,t.paint,t.accent,e.id);
+ if(!t.house)frontage::plinth(m,f,e,t,lod);
  float low=e.podium,height=f.b-low;
  if(height<1.65f||e.w<1.55f||f.sub>=10||t.style==3)return;
  vec3 r=e.r,n=e.n;
@@ -544,6 +735,8 @@ void detailBays(Mesh& m,const Feature& f,int,const Edge& e,const Architecture& t
  if(t.curtain||t.arcade){
   frontage::curtainWall(m,f,e,t,high,level);return;
  }
+ // Avoid a thin strip of flat windows on the last few residential floors.
+ if(level>1&&e.levels-high<=3)high=e.levels;
  int count=frontage::modules(e,t);
  float bw=e.w/count,h=high*fh;
  vec3 p=at(e.center,low)+n*.059f;
@@ -562,18 +755,32 @@ void detailBays(Mesh& m,const Feature& f,int,const Edge& e,const Architecture& t
   vec3 q=p+r*((j+.5f)*bw-e.w*.5f);
   RNG local(hash32(e.id+u32(j)*17431u));
   bool balcony=local.yes(t.balcony);
+  RNG profile(hash32(e.id+u32(j)*8191u));
+  float depth=!balcony&&e.cls&&bw>2.f&&profile.yes(t.old?.39f:.67f)?profile.range(.219f,.493f):0.f;
+  frontage::upperBay(m,e,t,q,bw,fh,j,high,depth,balcony);
   float pier=clamp((1.f-t.opening)*bw*.65f,.113f,.46f);
   vec3 pierColor=local.yes(.24f)?t.accent:t.paint;
   m.box(q-r*((bw-pier)*.5f)+Y*h*.5f+n*.067f,r,pier,h,.18f,{pierColor,FACADE});
-  if(local.yes(t.old?.36f:.19f)){
+  if(local.yes(t.old?.41f:.211f)||(t.old&&j==count-1&&e.cls)){
    auto pipe=q+r*(bw*.5f-.085f);
-   frontage::services(m,pipe,r,bw,h,fh,high,level,e.id+u32(j)*42677u);
+   // Terminate on a clear floor band above high canopies or stair roofs.
+   int start=0;
+   while(start<high&&frontage::transit().hit(pipe+Y*(fh*start),r,.593f,-.044f,.352f,fh))++start;
+   if(start<high)frontage::services(m,pipe+Y*(fh*start),r,bw,(high-start)*fh,fh,high-start,level,e.id+u32(j)*42677u);
   }
   for(int k=0;k<high;k++){
    u32 id=hash32(e.id^u32(j+4)*0x9e3779b9u^u32(k+1)*17171u);
    int detail=level>=2&&k<5?2:1;
-   frontage::casement(m,q+Y*(fh*k),r,bw,fh,t.paint,id,detail,t.ac,balcony,t.opening,t.spandrel,frame);
+   auto ground=q+Y*(fh*k);
+   bool clearance=k<2&&frontage::transit().hit(ground-Y*.13f,r,bw,0,1.47f,fh);
+   if(clearance&&frontage::transit().hit(ground-Y*.13f,r,bw,0,1.47f,fh,true))continue;
+   frontage::BayFinish finish{depth,t.old,!t.publicUse,k==0};
+   // A high bus flag can reach a low residential apron. Retain the window
+   // and omit projecting fittings where the roof or flag needs the space.
+   if(clearance){finish.depth=0;finish.clothes=false;}
+   frontage::fittedCasement(m,ground,r,bw,fh,t.paint,id,detail,clearance?0.f:t.ac,balcony&&!clearance,t.opening,t.spandrel,frame,finish);
   }
  }
- if(level>=2&&e.w>3.9f&&t.old)frontage::cables(m,p,r,e.w,e.id);
+ if(level>=2&&e.w>3.9f&&t.old&&!frontage::transit().hit(p,r,e.w,0,.68f,.95f))
+  frontage::cableRun(m,p,r,e.w,e.id,count);
 }

@@ -10,11 +10,35 @@
 #include "concourse_mask.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
- Groups shells,ground,fixtures,roadsGeo,nearby; Passages bridges;
+ Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
  streets::Map survey;
+ bool topsBuilt=false;
+ unordered_map<size_t,roofs::Front> fronts;
+ const roofs::Front* facade(const Feature&f)const{
+  if(fronts.empty())return nullptr;
+  auto it=fronts.find(size_t(&f-buildings.data()));
+  return it==fronts.end()?nullptr:&it->second;
+ }
+ void dressRoofs(int quality){
+  if(topsBuilt||!quality||lod<1)return;
+  topsBuilt=true;
+  const auto tags=roofs::annotations(k);
+  for(auto&f:buildings){
+   if(skyline.has(f.id)||f.sub>=10||f.sub==3||f.b-f.a<6.4f)continue;
+   roofs::Profile profile(f,tags);
+   if(profile.rise>.09f||!profile.fixtures.empty())continue;
+   roofs::Plant plant(f);
+   if(plant.pads.empty())continue;
+   Architecture t(f);
+   auto&g=rooftop.get(at(f.p[0],round(f.b/28.f)*3.f),57.f);
+   plant.detail(g,f,mix(t.paint,vec3(.53f),.42f),t.curtain,lod==2&&quality==2);
+  }
+  rooftop.bake();
+ }
  void init(Key kk,int level,int quality=2){
   k=kk;lod=level;
   const auto amenities=parks::block(k);
+  const auto roofTags=roofs::annotations(k);
   parks::Grove grove{amenities};
   buildings=db.blocks.load(k);
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),natureOpenBay),buildings.end());
@@ -24,7 +48,15 @@ struct Tile{
    if(skyline.has(f.id))continue;
    if(level==0&&f.b-f.a<13)continue;
    Architecture t(f);
-   shell(shells.get(at(f.p[0],0),lod>=2?38.f:96.f),f,t,lod<2,quality==0);
+   auto&g=shells.get(at(f.p[0],0),lod>=2?38.f:96.f);
+   roofs::Profile profile(f,roofTags);
+   if((profile.rise>.09f||profile.house)&&f.sub<10){
+    auto&front=fronts.try_emplace(size_t(&f-buildings.data()),f,profile).first->second;
+    t=Architecture(front.wall);
+    front.style(t);
+    shell(g,front.wall,t,lod<2,quality==0,&profile,&f,&front);
+   }else shell(g,f,t,lod<2,quality==0,&profile);
+   if(f.sub<10&&profile.rise<.1f)profile.equipment(g);
   }
   auto&g=ground.get(center(k),160.f);
   Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod);
@@ -172,11 +204,23 @@ struct City{
    if(!full&&made++>1){streaming=true;break;}
    auto tile=std::make_unique<Tile>();tile->init(a,l,quality);tiles[a]=std::move(tile);
   }
+  if(quality>0&&eye.y>db.ground(eye)+6.f){
+   for(auto [d,a]:pending){
+    if(d>(quality==2?352.f:292.f))break;
+    auto it=tiles.find(a);if(it==tiles.end())continue;
+    auto&tile=*it->second;
+    if(tile.topsBuilt||tile.lod<1)continue;
+    if(!full&&made++>2){streaming=true;break;}
+    tile.dressRoofs(quality);
+   }
+  }
   const float range=quality==2?112:quality==1?85:44;
   for(auto&[key,tile]:tiles)if(tile->lod==2&&dist(center(key),eye)<280){
-   for(auto&f:tile->buildings){
+   for(auto&survey:tile->buildings){
+    auto front=tile->facade(survey);
+    auto&f=front?front->wall:survey;
     if(skyline.has(f.id)||f.b<eye.y-8||f.a>eye.y+40||f.sub>=10||f.sub==3)continue;
-    Architecture type(f);
+    Architecture type(f);if(front)front->style(type);
     for(int i=0;i<int(f.p.size());i++){
      vec3 a=f.p[i],b=f.p[(i+1)%f.p.size()];
      float d=dist(foot(eye,a,b),eye);if(d>range||dist(a,b)<1.9f)continue;
@@ -193,6 +237,7 @@ struct City{
      auto&face=faces[index];face.seen=revision;face.a=e.a;face.b=e.b;face.level=lod;
      auto&m=face.geo.m;
      if(e.shop)shopRow(m,f,i,e,type,max(1,lod));
+     if(front&&lod>=1)front->lower(m,i,e,type,true);
      if(lod>=1)detailBays(m,f,i,e,type,lod);
      face.geo.bake();
     }
@@ -360,17 +405,22 @@ struct City{
     }
    }
   }
+  bool aerial=quality>0&&focus.y>db.ground(focus)+6.f;
   r.sunlight.prepare(r.world,r.fbo,r.w,r.h,c.eye,c.interior<.99f,r.weather,quality,streaming,[&](auto add){
    auto groups=[&](Groups&g){for(auto&[key,part]:g.parts)add(part.lo,part.hi,part.gpu);};
    for(auto&[key,t]:tiles){
+    if(aerial&&dist(center(key),focus)<=(quality==2?352.f:292.f))groups(t->rooftop);
     groups(t->shells);groups(t->ground);groups(t->roadsGeo);groups(t->fixtures);groups(t->bridges.elevated);
    }
    for(auto&[key,f]:faces)add(f.geo.lo,f.geo.hi,f.geo.gpu);
    for(auto&m:stations)groups(m->street);
    glActiveTexture(GL_TEXTURE11);
    for(auto&[i,s]:skyline.landmarks)if(distance(c.eye,clamp(c.eye,s.lo,s.hi))<468){
-    int lod=distance(focus,clamp(focus,s.lo,s.hi))<420?1:0;
-    if(s.lod!=lod)s.load(skyline.models,lod);
+    float proximity=distance(focus,clamp(focus,s.lo,s.hi));
+    int lod=proximity<420?1:0;
+    bool close=lod&&((s.layer==28&&proximity<78)||
+                       (s.layer==10&&distance(focus,vec3(946,8,3844))<107));
+    if(s.lod!=lod||s.close!=close)s.load(skyline.models,lod,close);
     add(s.lo,s.hi,s.mesh);
    }
   });
@@ -418,20 +468,23 @@ struct City{
   std::stable_sort(order.begin(),order.end(),[](auto&a,auto&b){return a.first<b.first;});
   auto submit=[&](Groups Tile::*member,float distance,const char*stage){
    draws.clear();
-   for(auto&[d,t]:order)(t->*member).select(c,distance,draws,lights,1200);
+   for(auto&[d,t]:order){
+    if(member==&Tile::rooftop&&dist(center(t->k),focus)>(quality==2?352.f:292.f))continue;
+    (t->*member).select(c,distance,draws,lights,1200);
+   }
    for(auto g:draws)r.draw(*g);
    r.mark(stage);
   };
+  if(aerial)submit(&Tile::rooftop,quality==2?301:197,"roofs");
   submit(&Tile::shells,quality==0?264:quality==1?590:900,"blocks");
   submit(&Tile::roadsGeo,quality==0?88:quality==1?241:430,"streets");
   submit(&Tile::ground,quality==0?286:quality==1?505:900,"surface");
   r.mark("bulk");
   bool cached=PacketList::enabled&&!std::getenv("HARBOUR_NO_DISTANT")&&
       c.interior<.01f&&abs(c.dir.y)<.958f&&c.fov<95.f&&abs(c.roll)<.071f;
-  if(cached)for(auto&[id,s]:skyline.landmarks)
-   if(len2(c.eye-clamp(c.eye,s.lo,s.hi))<sq(113.f)&&c.intersects(s.lo,s.hi)){cached=false;break;}
   if(cached){
-   distant.draw(r,origin,[&]{skyline.draw(r);r.draw(far);});r.skyPending=false;
+   skyline.drawNear(r,origin);
+   distant.draw(r,origin,[&]{skyline.drawFar(r,origin);r.draw(far);});r.skyPending=false;
    // The distant pass clears local light uniforms on a cache miss. Restore
    // them on every frame so a still camera and a returning one agree.
    r.environment(false,lights);

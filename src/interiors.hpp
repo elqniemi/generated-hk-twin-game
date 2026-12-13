@@ -1,5 +1,6 @@
 #pragma once
 #include "interior_render.hpp"
+#include "interior_towers.hpp"
 
 // Call init after the shared atlas. All CPU work (including interaction,
 // collision and floor changes) works without GL. Uploads happen only in draw.
@@ -7,6 +8,7 @@ struct Interiors{
  Pack data;
  std::unique_ptr<Feature> building;
  indoor::Survey survey;
+ indoor::Towers towers;
  indoor::Plan plan;
  indoor::Scene scene;
  std::unique_ptr<indoor::Plan::Grid> guidance;
@@ -21,15 +23,17 @@ struct Interiors{
  }
  bool active()const{return bool(building);}
  void reset(){
-  scene={};plan={};survey={};building.reset();guidance.reset();exitHint.clear();room=-1;
+  scene={};plan={};survey={};towers={};building.reset();guidance.reset();exitHint.clear();room=-1;
  }
  struct Target{const Feature*f=nullptr;Key key{};vec3 p{},normal{};};
  Target near(const City&city,const Walker&w)const{
   Target result;if(w.flying||w.mode>=0||w.mode==-2)return result;
   vec3 direction=forward(w.yaw);
-  float best=4.4f;
+  float best=1e6f;
   for(auto&[k,t]:city.tiles){
-   if(t->lod<1||dist(center(k),w.p)>384)continue;
+   // Even a distant tile can own the entrance edge of a long podium.
+   // Test the loaded footprint itself instead of the tile centre.
+   if(t->lod<0)continue;
    for(auto&f:t->buildings){
     if(f.p.size()<3||f.b<w.p.y+.38f||f.a>w.p.y+3.1f)continue;
     for(size_t j=0;j<f.p.size();j++){
@@ -51,7 +55,13 @@ struct Interiors{
  }
  string title()const{
   if(!active())return {};
-  return indoor::english(survey.name)+"   /   "+indoor::floorName(plan.level);
+  return indoor::english(currentSurvey().name)+"   /   "+indoor::floorName(plan.level);
+ }
+ const indoor::Survey&currentSurvey()const{
+  return towers.current>=0?towers.parts[towers.current].survey:survey;
+ }
+ const Feature&currentBuilding()const{
+  return towers.current>=0?towers.parts[towers.current].building:*building;
  }
  string subtitle()const{
   if(!active())return {};
@@ -61,15 +71,32 @@ struct Interiors{
   return place;
  }
  bool atExit(vec3 p)const{
-  return plan.exit.valid&&dist(p,plan.exit.p)<1.78f&&dot(p-plan.exit.p,plan.exit.n)>-.08f;
+  auto&g=plan.exit;
+  if(!g.valid||dist(p,g.p)>=1.78f||(g.wall&&dot(p-g.p,g.n)<=-.08f))return false;
+  return plan.segment(p,g.wall?g.p+g.n*.43f:g.spawn(),.077f)||dist(p,g.spawn())<.35f;
  }
- bool atLift(vec3 p)const{
-  if(!plan.multi)return false;
-  if(plan.lift.valid&&dist(p,plan.lift.p)<1.89f&&dot(p-plan.lift.p,plan.lift.n)>-.08f)return true;
-  for(auto q:plan.lifts)if(dist(p,q)<1.66f)return true;
-  return false;
+ const indoor::Gate* landing(vec3 p)const{
+  const indoor::Gate* result=nullptr;
+  float best=1.89f;
+  for(auto&g:plan.landings){
+   float d=dist(p,g.p);
+   if((d>=best&&dist(g.spawn(),p)>=.061f)||(g.wall&&dot(p-g.p,g.n)<=-.08f))continue;
+   if(!plan.segment(p,g.button(),.081f))continue;
+   // Closely spaced stairs can face the same lift lobby. Standing where
+   // the lift just delivered the player must keep its own control usable.
+   if(dist(g.spawn(),p)<.061f)return &g;
+   best=d;result=&g;
+  }
+  return result;
  }
- int nextFloor()const{return plan.level<survey.high?plan.level+1:survey.low;}
+ bool atLift(vec3 p)const{auto g=landing(p);return g&&!g->stairs;}
+ int destination(const indoor::Gate&g,vec3 p)const{
+  if(g.tower>=0)return towers.parts[g.tower].survey.first;
+  if(!g.stairs)return nextFloor();
+  bool down=plan.level==currentSurvey().high||(plan.level>survey.low&&dot(p-g.p,g.n)<0);
+  return plan.level+(down?-1:1);
+ }
+ int nextFloor()const{return plan.level<currentSurvey().high?plan.level+1:survey.low;}
  string prompt(City&city,Walker&w)const{
   if(!active()){
    auto t=near(city,w);if(!t.f)return {};
@@ -79,7 +106,10 @@ struct Interiors{
    return "E    Enter "+name;
   }
   if(atExit(w.p))return "E    Exit to street";
-  if(atLift(w.p))return "E    Lift to "+indoor::floorName(nextFloor());
+  if(auto g=landing(w.p)){
+   if(g->tower>=0)return "E    Lift to "+indoor::english(plan.towerNames[g->tower]);
+   return string(g->stairs?"E    Stairs to ":"E    Lift to ")+indoor::floorName(destination(*g,w.p));
+  }
   return {};
  }
  void join(const City&city,const Feature&f){
@@ -107,28 +137,52 @@ struct Interiors{
    }
   }
  }
- bool loadFloor(Walker&w,int level,bool fromLift){
+ bool loadFloor(Walker&w,int level,bool fromLift,indoor::Gate from={}){
   indoor::Plan next;
-  next.build(*building,survey,level,entry);
+  int wing=towers.wing(level,from.tower);
+  if(wing>=0){
+   auto&upper=towers.parts[wing];
+   next.build(upper.building,upper.survey,level,entry);
+  }else{
+   // A separately named tower can start above the last labelled podium
+   // level. Come back to the highest available floor below that slab.
+   if(towers.current>=0)level=min(level,survey.high);
+   next.build(*building,survey,level,entry);
+   towers.links(next);
+  }
   if(!next.exit.valid)return false;
+  bool partChanged=towers.current!=wing;
+  towers.current=wing;
+  if(partChanged&&scene.viewSite)scene.backdrop(currentBuilding());
   plan=std::move(next);builtSeed=seed;room=-1;guidance.reset();exitHint.clear();
   scene.cells.clear();scene.walls.parts.clear();scene.shell.reset();
   auto gate=fromLift&&plan.lift.valid?plan.lift:plan.exit;
+  if(from.valid){
+   // Stay at the same core when the next survey contains a matching
+   // landing. Page Up / Down elsewhere still targets the primary lift.
+   float best=4.5f;
+   for(auto&g:plan.landings)if(g.tower<0&&g.stairs==from.stairs&&dist(g.p,from.p)<best){
+    gate=g;best=dist(g.p,from.p);
+   }
+  }
   w.place(gate.spawn(),yawOf(plan.look(gate)));
   w.pitch=-.04f;return true;
  }
  bool enter(City&city,Walker&w,Target t){
   if(active()||!t.f)return false;
   street=w;entry=t.p;outward=t.normal;building=std::make_unique<Feature>(*t.f);
-  survey.read(data,t.key,*building);join(city,*building);
-  int level=w.mode==-3?clamp(int(round((w.p.y-building->a)/survey.pitch(*building))),0,survey.high):0;
+  survey.read(data,t.key,*building);join(city,*building);towers.read(city,data,*building,survey);
+  int level=(w.mode==-3||w.mode==-4)?clamp(int(round((w.p.y-building->a)/survey.pitch(*building))),0,survey.high):0;
   if(!loadFloor(w,level,false)){reset();return false;}
-  scene.crowd=&city.crowd;scene.backdrop(city,*building);return true;
+  scene.crowd=&city.crowd;scene.backdrop(city,currentBuilding());return true;
  }
  void floor(City&,Walker&w,int delta){
   if(!active())return;
-  int level=clamp(plan.level+delta,survey.low,survey.high);
-  if(level!=plan.level)loadFloor(w,level,true);
+  int level=clamp(plan.level+delta,survey.low,currentSurvey().high);
+  if(level!=plan.level){
+   auto g=landing(w.p);
+   loadFloor(w,level,true,g?*g:indoor::Gate{});
+  }
  }
  void leave(City&,Walker&w){
   if(!active())return;
@@ -138,7 +192,7 @@ struct Interiors{
  bool interact(City&city,Walker&w){
   if(!active())return enter(city,w,near(city,w));
   if(atExit(w.p)){leave(city,w);return true;}
-  if(atLift(w.p))return loadFloor(w,nextFloor(),true);
+  if(auto g=landing(w.p))return loadFloor(w,destination(*g,w.p),true,*g);
   return false;
  }
  // Reverse the flood once per visited floor. Aiming at the next visible
@@ -154,7 +208,7 @@ struct Interiors{
    vector<int>todo{goal};g.cells[goal]=1;
    for(size_t j=0;j<todo.size();j++){
     int a=todo[j];
-    for(int b:{a-1,a+1,a-g.nx,a+g.nx})if(g.cells[b]<0){
+    for(int b:{a-1,a+1,a-g.nx,a+g.nx})if(g.cells[b]<0&&g.linked(a,b)){
      g.cells[b]=g.cells[a]+1;todo.push_back(b);
     }
    }
@@ -170,7 +224,7 @@ struct Interiors{
    while(g.cells[a]>1&&n<int(path.size())){
     int best=a;
     for(int b:{a-1,a+1,a-g.nx,a+g.nx})
-     if(g.cells[b]==g.cells[a]-1&&(best==a||b-a==a-previous))best=b;
+     if(g.cells[b]==g.cells[a]-1&&g.linked(a,b)&&(best==a||b-a==a-previous))best=b;
     if(best==a)break;
     previous=a;a=best;path[n++]=a;
    }
@@ -184,11 +238,14 @@ struct Interiors{
   if(facing<-.814f)return "Exit behind";
   return dot(dir,forward(w.yaw+PI*.5f))>0?"Exit right":"Exit left";
  }
- void update(City&,Walker&w){
+ void update(City&city,Walker&w){
   if(!active())return;
-  if(builtSeed!=seed)loadFloor(w,plan.level,false);
+  if(builtSeed!=seed&&loadFloor(w,plan.level,false))scene.backdrop(city,currentBuilding());
   room=-1;
-  for(int j=0;j<int(plan.units.size());j++)if(insidePoly(plan.units[j].p,w.p)){room=j;break;}
+  for(int j=0;j<int(plan.units.size());j++){
+   const auto&u=plan.units[j];
+   if((room<0||u.ensuite)&&insidePoly(u.p,w.p))room=j;
+  }
   exitHint=directions(w);
  }
  void tick(City&city,Walker&w,Controls in,float dt){

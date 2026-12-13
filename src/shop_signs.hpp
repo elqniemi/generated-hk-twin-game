@@ -155,8 +155,18 @@ SignColors scheme(int type,const string& name,RNG& rng){
  if(has("Mannings")||has("萬寧"))return {0xeb621a,0xfff9ef};
  if(has("Watsons")||has("屈臣氏"))return {0x00747b,0xfaeded};
  if(has("HSBC")||has("滙豐")||has("中國銀行"))return {0xecebe6,0x9c131d};
+ if(has("恒生銀行")||has("Hang Seng Bank"))return {0x135e48,0xfffcf4};
+ if(has("渣打銀行")||has("Standard Chartered"))return {0x12467f,0xf5f2e7};
+ if(has("東亞銀行")||has("Bank of East Asia"))return {0x982032,0xf5f0e2};
  if(has("Circle K")||has("OK便利店"))return {0xae1917,0xfffbec};
+ if(has("惠康")||has("Wellcome"))return {0xab1816,0xffde55};
+ if(has("百佳")||has("PARKnSHOP"))return {0x174c8b,0xfff8e9};
  if(has("McDonald")||has("麥當勞"))return {0x351e1c,0xffcd48};
+ if(has("肯德基")||has("KFC")||has("Pizza Hut"))return {0xae1727,0xfff9f1};
+ if(has("大家樂")||has("Café de Coral"))return {0xc45518,0xfff9e6};
+ if(has("大快活")||has("Fairwood"))return {0xd56a14,0xfff8ea};
+ if(has("太平洋咖啡")||has("Pacific Coffee"))return {0x71201e,0xffeed9};
+ if(has("CSL")||has("csl."))return {0x103f84,0xffffff};
  if(has("周大福"))return {0x821529,0xffebb2};
  // Branches of a mapped chain share a visual identity across the city.
  if(type==Mobile)type=Electronics;
@@ -174,14 +184,24 @@ void outline(Mesh& m,vec3 p,vec3 r,float w,float h,float thickness,Paint color){
 void signText(Mesh& m,vec3 p,vec3 r,float w,float h,const string& name,Paint ink){
  auto line=split(name,'|');
  if(line.empty())return;
- // Bound both axes, including for single-line restaurant names and English-only brands.
- auto print=[&](vec3 at,const string& s,float height){
-  m.text(at,r,Y,min(height,w/max(.01f,width(s))),s,ink,w);
+ // Mesh::text centres a square glyph over each advance. Account for the
+ // overhang at both ends of a Latin line as well as the visible ink.
+ auto fit=[&](const string& s,float height){
+  auto chars=utf8(s);
+  if(chars.empty())return 0.f;
+  float span=0,margin=0;
+  for(auto ch:chars){
+   auto it=db.glyphs.find(ch);
+   float step=it==db.glyphs.end()?.58f:it->second.width;
+   span+=step;
+   if(ch==chars.front()||ch==chars.back())margin=max(margin,1.f-step);
+  }
+  return min(height,w/max(.01f,span+margin));
  };
- if(line.size()==1||line[1].empty()){print(p,line[0],h*.97f);return;}
- float a=min(h*.68f,w/max(.01f,width(line[0]))),b=min(h*.33f,w/max(.01f,width(line[1])));
- print(p+Y*b*.51f,line[0],a);
- print(p-Y*a*.47f,line[1],b);
+ if(line.size()==1||line[1].empty()){m.text(p,r,Y,fit(line[0],h*.97f),line[0],ink,w);return;}
+ float a=fit(line[0],h*.68f),b=fit(line[1],h*.33f);
+ m.text(p+Y*b*.5f,r,Y,a,line[0],ink,w);
+ m.text(p-Y*a*.5f,r,Y,b,line[1],ink,w);
 }
 } // namespace retail
 
@@ -189,41 +209,96 @@ string inventedShop(RNG& rng,int type){
  return retail::nameFor(rng.i(std::size(retail::families)),type,rng);
 }
 
-void blade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32 key){
- using namespace retail;
+namespace retail {
+// Age enamel under a rain lip without baking lettering into the background.
+// The coating follows the board, including both faces of a perpendicular sign.
+void enamel(Mesh& m,vec3 p,vec3 r,float w,float h,u32 tint,float emit,u32 key,bool aged){
+ RNG rng(key+931);
+ vec2 uv(rng.f(),rng.f());
+ vec3 color=rgb(tint);
+ int mat=aged?PLASTER:PLAIN;
+ float fade=aged?rng.range(.67f,.81f):.89f;
+ float scale=aged?1.12f:1.f;
+ vec3 n=out(r);
+ // The frame occludes the edges of a recessed acrylic diffuser.
+ u32 base=m.v.size();
+ for(int j=0;j<=4;j++){
+  float t=float(j)*.25f;
+  float brightness=(j==0?fade:j==4?fade+.043f:1.f)*scale;
+  vec3 c=p+Y*(h*(t-.5f));
+  for(float x:{-.5f,.5f})
+   m.vertex(c+r*w*x,n,uv+vec2(x*w*.245f,(1-t)*h*.28f),{color*brightness,mat,emit});
+  if(j){
+   u32 b=base+(j-1)*2;
+   m.idx.insert(m.idx.end(),{b,b+1,b+3,b,b+3,b+2});
+  }
+ }
+}
+void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32 key,
+                  float headroom,float setback,bool aged,bool near,bool closed){
  RNG rng(key);
- auto names=split(name,'|');if(names.empty())return;
+ auto names=split(name,'|');if(names.empty()||headroom<1.17f)return;
  auto cs=utf8(names.front());
- bool vertical=cs.size()>=2&&cs.size()<=7&&rng.yes(.76f);
+ bool vertical=cs.size()>=2&&cs.size()<=7&&rng.yes(.76f)&&headroom>.56f*cs.size()+.41f;
  for(auto c:cs)if(c<0x3400||c>0x9fff||!db.glyphs.count(c))vertical=false;
- float w=vertical?rng.range(.72f,1.21f):rng.range(1.65f,3.35f);
- float h=vertical?min(5.5f,w*(cs.size()+.44f)):rng.range(.8f,1.41f);
- float gap=rng.range(.39f,.82f),depth=rng.range(.148f,.29f);
+ float w=vertical?rng.range(.71f,1.08f):rng.range(1.46f,2.77f);
+ float h=min(headroom-.23f,vertical?min(5.14f,w*(cs.size()+.51f)):rng.range(.73f,1.26f));
+ float gap=setback+rng.range(.02f,.21f),depth=rng.range(.14f,.238f);
  vec3 n=out(r),c=p+n*(w*.5f+gap)+Y*h*.5f;
+ Paint bracket(aged?0x554937:0x555e61,METAL),rim(aged?0x91806b:0x909a9a,METAL);
+ // A bolted backplate, two outriggers and triangular braces remain visible
+ // from below. Keep the struts within the measured roof height.
+ m.box(p+n*.124f+Y*h*.5f,r,.158f,h*.81f,.283f,bracket);
  for(float s:{-.36f,.36f}){
   vec3 b=c+Y*h*s-n*w*.5f;
-  m.box(b-n*gap*.5f,r,.105f,.097f,gap+.19f,dark);
-  m.bar(b,b-n*gap+Y*.53f,.042f,.048f,chrome);
+  m.box(b-n*gap*.5f,r,.109f,.089f,gap+.16f,bracket);
+  m.bar(b-n*.064f,b-n*(gap-.184f)-Y*sign(s)*min(.51f,h*.295f),.048f,.047f,rim);
+  if(near){
+   m.box(b-n*(gap-.209f),r,.226f,.217f,.131f,rim);
+   m.box(b-n*.074f,r,depth+.029f,.169f,.102f,bracket);
+  }
  }
- if(!vertical)m.bar(c+n*w*.39f+Y*h*.51f,p+Y*(h+1.25f),.039f,.041f,dark);
- bool neon=!pale(colors.bg)&&rng.yes(.57f);
- Paint ink(colors.ink,LABEL,neon?1.38f:pale(colors.bg)?.13f:1.04f);
- m.box(c,n,w+.08f,h+.08f,depth,dark);
- m.box(c,n,w-.02f,h-.02f,depth+.025f,{colors.bg,PLAIN,neon?.16f:.49f});
+ if(!vertical){
+  auto stay=c+n*w*.373f+Y*(h*.5f+.026f);
+  m.bar(stay,p+Y*(h+min(.93f,headroom-h-.058f)),.029f,.028f,bracket);
+ }
+ bool neon=!closed&&!pale(colors.bg)&&rng.yes(.52f);
+ Paint ink(colors.ink,LABEL,closed?.064f:neon?.974f:pale(colors.bg)?.082f:.67f);
+ m.box(c,n,w+.076f,h+.081f,depth,bracket);
+ m.box(c,n,w-.014f,h-.015f,depth+.024f,dark);
+ bool cells=vertical&&aged&&key%3==1;
  for(float side:{1.f,-1.f}){
   vec3 dir=-n*side,base=c+r*(depth*.5f+.026f)*side;
-  if(neon||key%3==0)outline(m,base,dir,w-.1f,h-.1f,.024f,{colors.ink,PLAIN,neon?1.43f:.28f});
+  vec3 face=r*side;
+  enamel(m,base,dir,w-.065f,h-.067f,colors.bg,closed?.023f:neon?.097f:.29f,key,aged);
+  base+=face*.009f;
+  if(neon||key%3==0)outline(m,base,dir,w-.13f,h-.133f,.019f,{colors.ink,PLAIN,neon?.81f:.18f});
   if(vertical){
-   float step=min(w*.94f,(h-.18f)/cs.size()),size=min(w-.14f,step);
+   float step=min(w*.968f,(h-.197f)/cs.size()),size=min(w-.156f,step*(cells?.91f:.985f));
    for(size_t j=0;j<cs.size();j++){
     auto uv=db.glyphs.at(cs[j]).uv;
     vec3 pos=base+Y*(step*((cs.size()-1)*.5f-j));
-    m.rect(pos,dir*size,Y*size,ink,uv,uv+db.glyphSize);
+    if(cells&&j)m.rect(pos+Y*step*.5f,dir*(w-.139f),Y*.023f,bracket);
+    if(near)m.rect(pos+face*.007f-Y*.018f-dir*.014f,dir*size,Y*size,{0x211c16,LABEL},uv,uv+db.glyphSize);
+    m.rect(pos+face*.022f,dir*size,Y*size,ink,uv,uv+db.glyphSize);
    }
-  }else signText(m,base,dir,w-.25f,h-.16f,name,ink);
+  }else{
+   if(near)signText(m,base+face*.009f-Y*.018f-dir*.014f,dir,w-.28f,h-.21f,name,{0x211c18,LABEL});
+   signText(m,base+face*.023f,dir,w-.28f,h-.21f,name,ink);
+  }
+ }
+ if(near){
+  // Access hatch, lock strip and power feed on the visible edge.
+  m.box(c+n*(w*.5f+.047f),r,depth*.81f,h*.83f,.027f,rim);
+  for(float t:{-.387f,.387f})m.box(c+n*(w*.5f+.066f)+Y*h*t,r,depth*.96f,.057f,.038f,bracket);
+  m.bar(p+n*.27f+Y*(h*.21f),p+n*gap+Y*(h*.164f),.026f,.027f,rubber);
  }
  if(neon){
-  for(float s:{-.5f,.5f})m.box(c+r*depth*s+n*(w*.5f+.045f),r,.025f,h,.026f,{colors.ink,PLAIN,1.17f});
+  for(float s:{-.5f,.5f})m.box(c+r*depth*s+n*(w*.5f+.045f),r,.019f,h,.021f,{colors.ink,PLAIN,.84f});
  }
- m.light(c-Y*h*.34f,rgb(colors.bg)*.82f+rgb(colors.ink)*.21f,5.7f);
+ if(!closed)m.light(c-Y*h*.34f,rgb(colors.bg)*.43f+rgb(colors.ink)*.128f,4.76f);
+}
+} // namespace retail
+void blade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32 key){
+ retail::mountedBlade(m,p,r,name,colors,key,7.f,.82f,false,true,false);
 }

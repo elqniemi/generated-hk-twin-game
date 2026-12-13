@@ -42,15 +42,19 @@ struct Distant{
   float ratio=float(r.sw)/r.sh;
   // Limit angular bins on telephoto and narrow portrait lenses. Quantize yaw
   // and pitch separately to preserve the horizon, even looking straight up.
-  int slots=int(ceil(360.f/clamp(c.fov*min(1.f,ratio)*.085f,1.3f,6.f)));
+  // The lens widens by up to nine degrees at a run. Keep the 66–75°
+  // range within one overscanned view. Only the backdrop lens is stepped.
+  // The final projection below uses the true, continuously moving camera.
+  float newAngle=4.f+12.f*ceil((c.fov-4.f)/12.f);
+  int slots=int(ceil(360.f/clamp(newAngle*min(1.f,ratio)*.085f,1.3f,6.f)));
   float step=2.f*PI/slots;
   float yaw=round(atan2(c.dir.x,-c.dir.z)/step)*step;
   float pitch=clamp(round(asin(clamp(c.dir.y,-1.f,1.f))/step)*step,-1.566f,1.566f);
   vec3 newDirection(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
   int w=max(128,r.w),h=max(96,r.h);
-  if(!target||w!=width||h!=height||angle!=c.fov||aspect!=ratio||nearPlane!=c.nearPlane||sight!=newDirection||
+  if(!target||w!=width||h!=height||angle!=newAngle||aspect!=ratio||nearPlane!=c.nearPlane||sight!=newDirection||
      signature!=seed||sky!=r.weather||anchor!=newAnchor||tile!=horizonTile){
-   signature=seed;sky=r.weather;angle=c.fov;aspect=ratio;tile=horizonTile;nearPlane=c.nearPlane;
+   signature=seed;sky=r.weather;angle=newAngle;aspect=ratio;tile=horizonTile;nearPlane=c.nearPlane;
    sight=newDirection;anchor=newAnchor;
    allocate(w,h);
    auto saved=c;

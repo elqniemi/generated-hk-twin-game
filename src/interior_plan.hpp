@@ -9,7 +9,30 @@ enum Observation {Building=50,Room,Tenant,Pathway,Hall,Opening,Lift,Wall,Level};
 enum Space {Pharmacy,Market,Takeaway,Jeweller,Electronics,Cafe,Produce,Fashion,Bakery,
  Work,Class,Meeting,Living,Bed,Washroom,Elevator,Stairs,Library,Reception,Storage,Unspecified,Kitchen,Clinic,Lounge};
 enum Object {Shelf,Counter,Table,Desk,Conference,Sofa,Television,Bedstead,Cabinet,
- Kitchenette,Plant,Display,Rack,Vanity,Books,SchoolDesk,Screen,ReceptionDesk,Crates,Seat,Island,Machine};
+ Kitchenette,Plant,Display,Rack,Vanity,Books,SchoolDesk,Screen,ReceptionDesk,Crates,Seat,Island,Machine,
+ Fridge,Wardrobe,Shower,WC,Copier,Pantry,Dresser,Sideboard,Booth,PastryCase,GuestChair,Luggage,ExamCouch,
+ CashMachine,WasherDryer,SalonChair,BellCart};
+enum Service {General,Coffee,Tea,Noodles,Roast,Pastry,Guest,FastFood,Branch,Laundry,Salon,Bookshop};
+inline bool meals(int kind){return kind==Takeaway||kind==Cafe||kind==Bakery;}
+inline bool specialist(int service){return service>=Branch;}
+// Interpret the shop's existing label without changing its surveyed name,
+// polygon, door or broad trade code. The resulting fit-out is a game detail.
+inline int business(const string&name,int trade){
+ if(name.empty()||trade>Bakery)return General;
+ string label=name;
+ for(char&c:label)if(c>='a'&&c<='z')c-='a'-'A';
+ auto has=[&](const char*s){return label.find(s)!=string::npos;};
+ if(has("BANK OF ")||has("銀行")||has("HSBC")||has(" ATM")||has("找換")||has("MONEY EXCHANGE"))return Branch;
+ if(has("洗衣")||has("洗熨")||has("LAUNDR")||has("DRY CLEAN"))return Laundry;
+ if(has("髮型")||has("理髮")||has("HAIR SALON")||has("HAIRCUT")||has("BARBER"))return Salon;
+ if(has("書店")||has("書局")||has("書城")||has("BOOKSHOP")||has("BOOKSTORE")||has("ESLITE"))return Bookshop;
+ if((trade==Cafe||trade==Takeaway)&&(has("BURGER")||has("MCDONALD")||has("麥當勞")||has("KFC")||has("肯德基")))return FastFood;
+#if __has_include("shop_signs.hpp")
+ int known=retail::kindFor(name,retail::General);
+ if(known==retail::Bank||known==retail::Exchange)return Branch;
+#endif
+ return General;
+}
 inline u32 pick(u32 id,u32 slot){return hash32(id^hash32(slot)^hash32(seed));}
 inline float fraction(u32 id,u32 slot){return float(pick(id,slot)>>8)/16777216.f;}
 inline string floorName(int l){return l<0?"B"+to_string(-l):l?to_string(l)+"/F":"G/F";}
@@ -51,6 +74,10 @@ inline vec3 mean(const vector<vec3>&p){
 }
 struct Survey {
  int use=Unknown,low=0,high=0;
+ // Optional position in an assembled podium/tower. Records stay indexed
+ // in the source part's own level numbers throughout.
+ int first=0;
+ float storey=0;
  string name;
  map<int,vector<Feature>> observations;
  int infer(const Feature&f)const{
@@ -88,16 +115,22 @@ struct Survey {
   if(name.empty()&&f.shops.size()==1&&use==Store)name=f.shops.front().name;
   if(name.empty())name=useName(use);
  }
- float pitch(const Feature&f)const{return clamp((f.b-f.a)/(high+1),2.85f,5.25f);}
+ float pitch(const Feature&f)const{return storey>0?storey:clamp((f.b-f.a)/(high+1),2.85f,5.25f);}
 };
 struct Unit{
  vector<vec3> p;
- int front=0,kind=Unspecified;
+ int front=0,kind=Unspecified,number=0,service=General;
  vec3 door{},r{},n{};
  float w=0,d=0,gap=0;
  u32 id=0;
- bool mapped=false,open=false;
+ int suite=0;
+ float bathSide=0;
+ bool mapped=false,open=false,privateRoom=false,ensuite=false,studio=false;
  string name;
+ string address(int level)const{
+  int ref=suite?suite:number;
+  return (level<0?"B"+to_string(-level)+"-":level?to_string(level):"G")+(ref<10?"0":ref>=100?"-":"")+to_string(ref);
+ }
  vec3 local(float x,float depth)const{return door+r*x-n*depth;}
 };
 struct Solid{
@@ -108,9 +141,23 @@ struct Solid{
  }
  bool hits(vec3 q,float radius)const{return len2(horiz(q-closest(q)))<radius*radius;}
 };
-struct Partition{vec3 a,b;int unit;bool front;};
-struct Fixture{vec3 p,r;float w,d;int type,kind;u32 id;};
-struct Gate{vec3 p{},n{};bool valid=false;vec3 spawn()const{return p+n*1.05f;}};
+struct Partition{vec3 a,b;int unit;bool front,principal=false;};
+struct Fixture{
+ vec3 p,r;
+ float w,d;
+ int type,kind;
+ u32 id;
+ u32 owner=0;
+ int service=General;
+};
+struct Gate{
+ vec3 p{},n{};
+ bool valid=false,wall=true,stairs=false;
+ float setback=1.05f;
+ int tower=-1;
+ vec3 spawn()const{return p+n*setback;}
+ vec3 button()const{return wall?p+n*.38f:p+n*min(.18f,setback);}
+};
 struct Plan{
  int level=0,use=Home,mapped=0,tenants=0;
  bool multi=false;
@@ -125,6 +172,8 @@ struct Plan{
  vector<Solid> solids,walks;
  vector<vector<vec3>> halls;
  vector<vec3> lifts;
+ vector<Gate> connectors,landings; // mapped anchors, then tested approaches
+ vector<string> towerNames;
  vector<vec3> openings;
  map<Key,vector<int>> grid;
  Gate exit,lift;
@@ -144,6 +193,12 @@ struct Plan{
  }
  bool free(vec3 p,float rad=radius)const{return !collision(p,rad)&&insidePoly(shell,p);}
  bool advance(vec3&p,vec3 delta)const{
+  // Test along the path even when a caller submits a large displacement.
+  if(len2(delta)>.011f){
+   int steps=int(ceil(length(delta)/.093f));bool moved=false;
+   for(int i=0;i<steps;i++)moved=advance(p,delta/float(steps))||moved;
+   return moved;
+  }
   // Resolve each surface in its own frame, including diagonal shop fronts.
   vec3 q=p+delta;
   for(int pass=0;pass<3;pass++){
@@ -185,7 +240,9 @@ struct Plan{
    if(f.p.empty())continue;
    auto p=f.p;for(auto&v:p)v.y=y;
    if(f.k==Opening)openings.push_back(p[0]);
-   if(f.k==Lift)lifts.push_back(p[0]);
+   if(f.k==Lift){
+    lifts.push_back(p[0]);connectors.push_back({p[0],{},true,false,f.sub==Stairs});
+   }
    if(f.k==Hall)halls.push_back(p);
    if(f.k==Wall||f.k==Pathway)for(size_t i=1;i<p.size();i++){
     vec3 a=p[i-1],b=p[i];
@@ -204,7 +261,9 @@ struct Plan{
    }
    if(u.name=="elevator room")u.kind=Elevator;
    if(u.name.find("KITCHEN")==0)u.kind=Kitchen;
-   if(u.kind==Elevator||u.kind==Stairs)lifts.push_back(u.door);
+   if(u.kind==Elevator||u.kind==Stairs){
+    lifts.push_back(u.door);connectors.push_back({u.door,u.n,true,true,u.kind==Stairs});
+   }
    units.push_back(std::move(u));mapped++;
   }
  }
@@ -295,6 +354,110 @@ struct Plan{
    u.w=w;u.d=d;u.door=origin+u.n*d*.5f;units.push_back(std::move(u));
   }
  }
+ // Adjacent generated bays in the same row can share a single front door.
+ // Keep surveyed and tenant-assigned units separate. Wide gaps remain public
+ // cross-aisles, and a compact orphan bay keeps its independent entrance.
+ struct InternalDoor {vec3 p,r;float depth;};
+ vector<InternalDoor> internal;
+ void flats(){
+  if(use!=Home||mapped||units.size()<2)return;
+  auto eligible=[](const Unit&u){
+   return !u.open&&u.w>3.32f&&u.d>3.98f&&u.kind==Unspecified&&u.name.empty();
+  };
+  auto adjacent=[&](const Unit&a,const Unit&b){
+   if(!eligible(a)||!eligible(b)||dot(a.r,b.r)<.998f||abs(dot(a.door-b.door,a.n))>.029f)return false;
+   float gap=dist(a.door,b.door)-(a.w+b.w)*.5f;
+   if(gap<.13f||gap>.59f)return false;
+   vec3 q=mix(a.door,b.door,a.w/(a.w+b.w));
+   return free(q-a.n*.462f,.13f)&&free(q-a.n*1.738f,.13f);
+  };
+  for(int j=0;j+1<int(units.size());){
+   if(!adjacent(units[j],units[j+1])){j++;continue;}
+   int count=j+2<int(units.size())&&adjacent(units[j+1],units[j+2])?3:2;
+   int entry=count==3?j+1:j;
+   for(int k=j;k<j+count;k++){
+    Unit&u=units[k];
+    u.suite=entry+1;
+    u.privateRoom=k!=entry;
+    u.kind=k==entry?Living:k==j+2?(pick(u.id,443)%2?Washroom:Kitchen):Bed;
+    if(k==j)continue;
+    auto&prev=units[k-1];
+    vec3 along=unit(u.door-prev.door);
+    vec3 a=prev.local(0,1.044f)+along*(prev.w*.5f),b=u.local(0,1.044f)-along*(u.w*.5f);
+    vec3 q=(a+b)*.5f;
+    cuts.push_back({q,u.n,1.092f});
+    internal.push_back({q,u.n,dist(a,b)+.172f});
+   }
+   j+=count;
+  }
+ }
+ // A compact en-suite off the vestibule of a generated hotel bedroom.
+ // Its door faces the private entry aisle. The original guest room retains
+ // its single public entrance. Never subdivide a surveyed accommodation.
+ void bathrooms(){
+  if(use!=Hotel||mapped||level<=0)return;
+  int original=int(units.size());
+  for(int j=0;j<original;j++){
+   auto&bed=units[j];
+   if(bed.kind!=Bed||bed.open||bed.w<5.12f||bed.d<4.783f)continue;
+   float side=pick(bed.id,7)%2?1.f:-1.f;
+   Unit bath;
+   bath.privateRoom=true;bath.ensuite=true;bath.kind=Washroom;bath.service=Guest;
+   bath.id=pick(bed.id,903);bath.name=spaceName(Washroom);bath.suite=bed.number;
+   bath.w=min(2.81f,bed.d-2.664f);bath.d=min(2.23f,bed.w*.5f-.824f);
+   float a=bath.w*.5f;
+   // Connection doors belong to the floor, so fit the private bathroom
+   // after them. Try the other side before giving up a room's shower.
+   for(float sign:{side,-side}){
+    bath.r=rightOf(bed.r*sign);bath.n=bed.r*sign;
+    bath.door=bed.local(-sign*(bed.w*.5f-bath.d-.136f),a+.136f);
+    Solid bounds{bath.local(0,bath.d*.5f),bath.r,a,bath.d*.5f};
+    bool blocks=false;
+    for(auto&gap:cuts)if(bounds.hits(gap.p,gap.width*.5f+.385f)){blocks=true;break;}
+    if(!blocks){bed.bathSide=sign;break;}
+   }
+   if(!bed.bathSide)continue;
+   bath.p={bath.local(a,0),bath.local(-a,0),bath.local(-a,bath.d),bath.local(a,bath.d)};
+   bath.gap=.959f;
+   int index=int(units.size());
+   for(int k=1;k<4;k++)wall(bath.p[k],bath.p[(k+1)%4],index);
+   wall(bath.p[0],bath.door+bath.r*(bath.gap*.5f),index,true);
+   wall(bath.door-bath.r*(bath.gap*.5f),bath.p[1],index,true);
+   internal.push_back({bath.door,bath.r,.156f});
+   units.push_back(std::move(bath));
+  }
+ }
+ // Select one public reception close to the hotel frontage. This is a
+ // property of the building, independent of the side used to enter it.
+ void hotelLobby(){
+  if(use!=Hotel||level)return;
+  for(auto&u:units)if(u.kind==Reception)return;
+  vec3 front=origin;
+  for(size_t j=0;j<shell.size();j++){
+   vec3 a=shell[j],b=shell[(j+1)%shell.size()];
+   if(dist(a,b)>2.43f){front=(a+b)*.5f;break;}
+  }
+  float score=1e9f;Unit* reception=nullptr;
+  for(auto&u:units){
+   if(u.mapped||u.kind!=Unspecified||!u.name.empty())continue;
+   float value=dist(u.door,front);
+   for(vec3 entry:openings)if(dist(entry,u.door)<value)value=dist(entry,u.door);
+   if(u.w<4.27f||u.d<3.86f)value+=35;
+   if(value<score){reception=&u;score=value;}
+  }
+  if(!reception)return;
+  reception->kind=Reception;
+  for(auto&u:units){
+   if(u.mapped||u.kind!=Unspecified||!u.name.empty())continue;
+   float distance=dist(u.door,reception->door);
+   if(distance<8.93f){u.kind=Lounge;u.name="Guest lounge";continue;}
+   constexpr int spaces[]={Lounge,Meeting,Meeting,Work,Washroom,Lounge,Kitchen,Meeting,Work,Storage,Lounge,Cafe};
+   u.kind=spaces[pick(u.id,778)%std::size(spaces)];
+   if(u.kind==Lounge)u.name="Guest lounge";
+   if(u.kind==Work)u.name="Business centre";
+   if(u.kind==Cafe)u.name="Dining room";
+  }
+ }
  void assign(const Feature&f,const vector<Feature>&obs){
   auto tenant=[&](vec3 p,int kind,const string&name,bool source){
    float best=1e7;int target=-1;
@@ -312,37 +475,111 @@ struct Plan{
   for(auto&item:obs)if(item.k==Tenant&&!item.p.empty())tenant(item.p[0],item.sub,item.name,true);
   if(level==0)for(auto&s:f.shops)if(s.edge<f.p.size())
    tenant(mix(f.p[s.edge],f.p[(s.edge+1)%f.p.size()],s.t),s.type,s.name,false);
+  flats();hotelLobby();
   int slot=0;
   for(auto&u:units){
-   int i=slot++;u32 random=pick(u.id,18);
+   int i=slot++;u.number=slot;u32 random=pick(u.id,18);
    if(u.kind==Unspecified){
     if(use==Mall||use==Store)u.kind=int(random%9);
-    else if(use==Home){constexpr int rooms[]={Living,Bed,Kitchen,Washroom,Bed,Living};u.kind=rooms[i%6];}
+    else if(use==Home){
+     // Unpaired bays need a whole household behind one front door. Never
+     // assign a standalone kitchen or washroom to a generated apartment.
+     u.studio=!u.mapped&&u.name.empty();u.kind=Living;
+    }
     else if(use==Office){constexpr int rooms[]={Work,Meeting,Work,Lounge,Reception,Work};u.kind=rooms[i%6];}
     else if(use==School)u.kind=i%5==1?Library:i%5==3?Work:Class;
-    else if(use==Hotel)u.kind=level?Bed:i%3==0?Reception:i%3==1?Lounge:Cafe;
+    else if(use==Hotel)u.kind=level?Bed:Lounge;
     else if(use==Medical)u.kind=i%4==0?Reception:i%4==2?Pharmacy:Clinic;
     else u.kind=i%5==2?Work:Storage;
    }
-   if(u.mapped&&u.kind<=Bakery&&u.name.size()<=6&&u.name.find_first_of("0123456789")!=string::npos){
-    u.name+="  "+spaceName(u.kind);
-   }
    if(u.name.empty()){
     if(u.kind<=Bakery)u.name=shopTitle(u.id,u.kind);
-    else if(use==Hotel&&u.kind==Bed)u.name="Room "+to_string(level*100+i+1);
+    else if(u.studio)u.name="Studio flat";
+    else if(use==Hotel&&u.kind==Bed)u.name="Room "+u.address(level);
+    else if(use==Hotel&&u.kind==Meeting)u.name="Meeting room "+u.address(level);
     else u.name=spaceName(u.kind);
+   }
+   if(use==Hotel&&u.kind>Bakery)u.service=Guest;
+   else u.service=business(u.name,u.kind);
+   if(meals(u.kind)&&u.service==General){
+    auto has=[&](const char*word){return u.name.find(word)!=string::npos;};
+    if(u.kind==Bakery)u.service=Pastry;
+    else if(has("臻茶")||has("Tea")||has("奶茶")||has("茶飲"))u.service=Tea;
+    else if(has("麵")||has("Noodle")||has("粥"))u.service=Noodles;
+    else if(has("燒")||has("BBQ")||has("Roast"))u.service=Roast;
+    else if(u.kind==Takeaway)u.service=random%2?Roast:Noodles;
+    else u.service=Coffee;
    }
    bool shop=u.kind<=Bakery;
    u.gap=min(u.w-.12f,shop?clamp(u.w*.49f,1.45f,3.4f):1.23f);
+   if(use==Hotel&&!level&&!u.mapped&&(u.kind==Reception||u.kind==Lounge))
+    u.gap=min(u.w-.24f,clamp(u.w*.718f,1.23f,4.59f));
    u.gap=max(.55f,u.gap);
    if(u.open)continue;
-   if(u.kind==Elevator||u.kind==Stairs)u.gap=0;
+   if(u.kind==Elevator||u.kind==Stairs||u.privateRoom)u.gap=0;
    for(int j=0;j<int(u.p.size());j++){
     vec3 a=u.p[j],b=u.p[(j+1)%u.p.size()];
     if(j==u.front&&u.gap>0){
      if(dist(a,u.door)>u.gap*.5f)wall(a,u.door+u.r*u.gap*.5f,i,true);
      if(dist(b,u.door)>u.gap*.5f)wall(u.door-u.r*u.gap*.5f,b,i,true);
-    }else wall(a,b,i,false);
+    }else wall(a,b,i,u.privateRoom&&j==u.front);
+   }
+  }
+ }
+ bool install(const Unit&u,int type,vec3 pos,vec3 axis,float width,float depth,u32 slot){
+  if(width<.28f||depth<.22f)return false;
+  Solid box{pos,axis,width*.5f,depth*.5f};
+  vec3 dir=out(axis);
+  if(u.service==Guest&&u.kind==Bed)
+   for(auto&v:units)if(v.ensuite&&v.suite==u.number&&insidePoly(v.p,pos))return false;
+  if(u.ensuite){
+   if(box.hits(u.local(0,.52f),.294f)||box.hits(u.door,.388f))return false;
+  }else if(!u.open&&box.hits(u.local(0,.41f),.597f))return false;
+  for(float x:{-box.w,box.w})for(float z:{-box.d,box.d}){
+   vec3 q=pos+axis*x+dir*z;
+   if(!insidePoly(u.p,q)||(u.open&&reserved(q,.34f)))return false;
+  }
+  // Separating axes catch long shelves crossing angled party walls, even
+  // when both ends of a narrow partition fall between the sample points.
+  vec3 ext=abs(axis)*box.w+abs(dir)*box.d;
+  auto a=cell(pos-ext),b=cell(pos+ext);
+  for(int x=a.first;x<=b.first;x++)for(int z=a.second;z<=b.second;z++){
+   auto it=grid.find({x,z});if(it==grid.end())continue;
+   for(int index:it->second){
+    auto&s=solids[index];
+    vec3 other=out(s.r),v=s.p-pos;
+    float c=abs(dot(axis,s.r)),sn=abs(dot(axis,other));
+    if(abs(dot(axis,v))<box.w+s.w*c+s.d*sn+.08f&&abs(dot(dir,v))<box.d+s.w*sn+s.d*c+.08f&&
+       abs(dot(s.r,v))<s.w+box.w*c+box.d*sn+.08f&&abs(dot(other,v))<s.d+box.w*sn+box.d*c+.08f)return false;
+   }
+  }
+  for(auto&c:cuts)if(box.hits(c.p,.88f))return false;
+  props.push_back({pos,axis,width,depth,type,u.kind,pick(u.id,slot),u.id,u.service});
+  add(pos,axis,width,depth);return true;
+ }
+ // A surveyed door can be far off centre, with only a sliver of usable
+ // width in its symmetric bay. Continue the fit-out along the actual walls.
+ void returns(const Unit&u){
+  if(!u.mapped||u.kind>Bakery||specialist(u.service)||u.p.size()<3||area(u.p)<8)return;
+  int placed=0;
+  bool cafe=u.kind==Cafe||u.kind==Takeaway;
+  for(int j=0;j<int(u.p.size())&&placed<16;j++){
+   if(j==u.front)continue;
+   vec3 a=u.p[j],b=u.p[(j+1)%u.p.size()];
+   float w=dist(a,b);if(w<1.46f)continue;
+   vec3 axis=unit(b-a),dir=out(axis);
+   int bays=clamp(int(round(w/2.39f)),1,16);
+   float step=w/bays;
+   for(int i=0;i<bays&&placed<16;i++){
+    vec3 pt=a+axis*(step*(i+.5f));
+    u32 slot=600+j*20+i;
+    int type=cafe?Booth:u.kind==Bakery?PastryCase:u.kind==Fashion?Rack:Shelf;
+    float depth=cafe?1.091f:.537f;
+    float width=cafe?1.754f:min(step-.322f,2.38f);
+    if(cafe&&step<1.92f)continue;
+    vec3 pos=pt+dir*(.194f+depth*.5f);
+    if(!free(pos+dir*(depth*.5f+.54f),.38f)||!insidePoly(u.p,pos+dir*(depth*.5f+.54f)))continue;
+    if(install(u,type,pos,axis,width,depth,slot))placed++;
    }
   }
  }
@@ -353,36 +590,58 @@ struct Plan{
   // footprint, not just its centre, before putting furniture in a mapped unit.
   auto put=[&](int type,float x,float depth,float width,float dep,int turn,u32 slot){
    vec3 axis=turn==0?u.r:turn==1?u.n:turn==2?-u.r:-u.n;
-   vec3 pos=u.local(x,depth);
-   if(width<.28f||dep<.22f)return false;
    float xw=(turn%2?dep:width)*.5f,zd=(turn%2?width:dep)*.5f;
-   if(depth-zd<.92f&&abs(x)-xw<.65f)return false;
-   for(float dx:{-xw,0.f,xw})for(float dz:{-zd,0.f,zd}){
-    vec3 p=pos+u.r*dx-u.n*dz;
-    if(!insidePoly(u.p,p)||collision(p,.085f))return false;
-    if(u.open&&reserved(p,.35f))return false;
-   }
-   Solid fixture{pos,axis,width*.5f,dep*.5f};
-   for(auto&c:cuts)if(fixture.hits(c.p,.88f))return false;
-   props.push_back({pos,axis,width,dep,type,u.kind,pick(u.id,slot)});
-   add(pos,axis,width,dep);return true;
+   if(!u.ensuite&&depth-zd<.92f&&abs(x)-xw<.65f)return false;
+   return install(u,type,u.local(x,depth),axis,width,dep,slot);
   };
-  float side=pick(u.id,7)%2?1.f:-1.f;
+  float side=u.bathSide?u.bathSide:pick(u.id,7)%2?1.f:-1.f;
   int turn=side>0?1:3;
   float back=min(3.2f,u.w-.53f);
-  if(u.kind<=Bakery){
-   bool dining=u.kind==Cafe||u.kind==Takeaway||u.kind==Bakery;
+  if(specialist(u.service)){
+   bool bank=u.service==Branch,books=u.service==Bookshop,laundry=u.service==Laundry;
+   if(bank){
+    if(b>3.74f&&a>1.49f){
+     put(ReceptionDesk,0,b-1.566f,min(2.518f,back),.711f,0,221);
+     put(Screen,0,b-.318f,min(1.68f,back),.248f,0,222);
+     put(CashMachine,side*(a-.551f),1.236f,1.128f,.748f,turn,223);
+     put(GuestChair,-side*(a-.619f),1.233f,.634f,.681f,4-turn,224);
+    }else put(CashMachine,0,b-.557f,min(1.207f,back),.729f,0,225);
+   }else{
+    int wallFit=books?Books:laundry?WasherDryer:SalonChair;
+    float depth=books?.413f:laundry?.768f:1.518f;
+    float offset=.184f+depth*.5f;
+    if(books||laundry)put(wallFit,0,b-offset,back,depth,0,231);
+    else if(b>2.65f)put(Counter,0,b-.812f,min(back,1.732f),.561f,0,232);
+    float width=books?2.034f:laundry?1.574f:1.241f;
+    int rows=clamp(int((b-1.022f)/(width+.203f)),0,5);
+    for(int s:{-1,1})for(int row=0;row<rows;row++){
+     float z=.384f+width*.5f+row*(width+.203f);
+     if(laundry&&s==side&&row==0)put(Rack,s*(a-.527f),z,width,.526f,s>0?1:3,233);
+     else put(wallFit,s*(a-offset),z,width,depth,s>0?1:3,241+row*4+s);
+    }
+    if(books&&b>4.18f)put(Counter,0,b-2.021f,min(back,1.867f),.561f,0,269);
+    if(books&&b>6.682f&&u.w>4.7f)put(Display,0,1.976f,1.486f,.925f,1,270);
+   }
+  }else if(u.kind<=Bakery){
+   bool dining=meals(u.kind);
    if(b>2.65f){
-    put(Shelf,0,b-.41f,back,.45f,0,1);
+    if(!put(Shelf,0,b-.41f,back,.45f,0,1)&&back>1.59f)
+     put(Shelf,0,b-.65f,back*.705f,.46f,0,5);
     float counter=b-min(2.05f,b*.49f);
     if(!put(Counter,0,counter,min(2.45f,back),.65f,0,2))
      put(Counter,0,counter,min(1.34f,back*.73f),.52f,0,3);
-   }else put(Counter,0,b-.55f,back,.6f,0,3);
+   }else if(!put(Counter,0,b-.55f,back,.6f,0,3)&&b>1.407f)
+    put(Counter,0,b-.366f,min(back,1.52f),.374f,0,4);
    if(a>1.8f&&b>2.9f)for(int s:{-1,1}){
     float size=min(2.48f,b-.82f);
     if(dining&&a>2.25f&&b>4){
-     for(int j=0;j<min(3,int((b-1.6f)/2.35f));j++)
-      put(Table,(a-1.04f)*s,1.56f+j*2.35f,1.8f,1.18f,s>0?1:3,81+s+4*j);
+     for(int j=0;j<min(4,int((b-1.416f)/2.18f));j++){
+      bool casework=u.kind==Bakery&&(s==side||j==0);
+      bool booth=!casework&&(u.service==Noodles||pick(u.id,128+s)%3!=0);
+      int type=casework?PastryCase:booth?Booth:Table;
+      float offset=casework?.598f:booth?.829f:1.04f;
+      put(type,(a-offset)*s,1.48f+j*2.18f,1.832f,casework?.746f:1.18f,s>0?1:3,81+s+4*j);
+     }
     }else{
      put(u.kind==Fashion?Rack:Shelf,(a-.53f)*s,size*.5f+.45f,size,.58f,s>0?1:3,20+s);
      if(b>6.2f)put(Shelf,(a-.5f)*s,4.35f,2.1f,.56f,s>0?1:3,55+s);
@@ -390,10 +649,31 @@ struct Plan{
     if(a>3.1f&&!dining)put(Display,1.59f*s,1.27f,1.05f,.75f,0,46+s);
    }
    if(u.kind==Takeaway&&b<4.2f&&a>.85f)
-    put(Screen,0,b-.28f,back,.182f,0,112);
+    put(Screen,0,b-.28f,back,.231f,0,112);
    if(a>2.2f&&b>3.4f)put(Plant,side*(a-.5f),b-.61f,.5f,.5f,0,45);
+   if(u.mapped&&a>3.8f&&b>6.48f){
+    for(int row=0;row<min(3,int((b-3.68f)/2.42f));row++)
+     for(int s:{-1,1})put(dining?Table:Display,s*1.781f,2.261f+row*2.42f,1.817f,1.045f,s>0?1:3,181+4*row+s);
+   }
   }else if(u.kind==Work||u.kind==Class||u.kind==Clinic){
    put(u.kind==Class?Screen:Books,0,b-.39f,back,.42f,0,8);
+   bool privateOffice=u.kind==Work&&u.w>4.41f&&b>4.94f&&u.number>1&&pick(u.id,913)%4==0;
+   if(privateOffice){
+    // A quieter interview or manager's office with two visitor chairs.
+    put(Desk,0,b-1.833f,min(2.137f,back),1.494f,2,91);
+    for(int s:{-1,1})put(GuestChair,s*.608f,b-3.308f,.611f,.653f,2,94+s);
+    put(Cabinet,side*(a-.497f),b*.47f,min(1.86f,b*.483f),.563f,turn,96);
+    put(Plant,-side*(a-.598f),b-.661f,.643f,.643f,0,97);
+    put(Copier,-side*(a-.749f),1.115f,.767f,.732f,4-turn,98);
+    return;
+   }
+   if(u.kind==Clinic&&u.w>3.78f&&b>3.81f){
+    put(Desk,side*(a-1.251f),b-1.788f,1.576f,1.445f,2,91);
+    put(GuestChair,side*(a-1.156f),b-3.046f,.586f,.652f,2,94);
+    put(ExamCouch,-side*(a-.748f),b*.469f,1.957f,.896f,4-turn,95);
+    put(Cabinet,side*(a-.487f),1.15f,1.357f,.549f,turn,96);
+    return;
+   }
    int rows=max(1,int((b-.68f)/1.95f));
    int count=max(1,int((u.w-.4f)/2.f));
    float width=min(1.7f,(u.w-.5f)/count-.16f);
@@ -404,36 +684,162 @@ struct Plan{
     put(u.kind==Class?SchoolDesk:Desk,x,z,width,1.47f,u.kind==Class?0:(j%2?2:0),100+10*j+i);
    }
    if(b>3)put(Plant,side*(a-.5f),.65f,.52f,.52f,0,9);
+   if(u.kind==Work&&b>4){
+    put(Copier,-side*(a-.646f),.78f,.774f,.724f,4-turn,11);
+    if(u.w>4.72f)put(Cabinet,side*(a-.643f),b-.482f,.864f,.494f,0,15);
+   }
   }else if(u.kind==Meeting){
    put(Screen,0,b-.28f,back,.23f,0,12);
    put(Conference,0,b*.53f,min(4.f,b-1.48f),min(2.36f,u.w-.73f),1,13);
    put(Plant,side*(a-.48f),b-.64f,.52f,.52f,0,14);
+   if(a>2.219f)put(Cabinet,-side*(a-.519f),b*.61f,min(2.07f,b-.985f),.59f,4-turn,16);
+  }else if(u.studio){
+   // Sleep across the short end of a shallow bay. Deeper flats can fit
+   // a window bed and a separate galley along the opposite party wall.
+   float size=clamp(u.w*.314f,.952f,1.486f);
+   bool longBed=b>3.34f&&put(Bedstead,-side*(a-.214f-size*.5f),b-1.223f,size,2.07f,0,131);
+   if(!longBed&&u.w>2.42f&&b>2.38f)
+    put(Bedstead,side*(a-1.222f),b-.734f,1.021f,2.07f,turn,132);
+   float run=min(2.435f,b-(longBed?.714f:1.824f));
+   bool galley=run>1.514f&&put(Kitchenette,side*(a-.521f),.267f+run*.5f,run,.674f,turn,134);
+   if(!galley&&u.w>3.38f)
+    put(Pantry,side*(a-.493f),1.04f,1.437f,.582f,turn,135);
+   if(longBed){
+    if(b>4.55f)put(Wardrobe,-side*(a-.494f),1.128f,1.588f,.602f,4-turn,136);
+    else put(Sideboard,-side*(a-.409f),.801f,.846f,.432f,4-turn,137);
+    if(b>4.424f)put(Fridge,side*(a-.56f),b-.611f,.762f,.722f,0,138);
+    if(b>5.625f)put(Dresser,side*(a-.443f),b-1.985f,1.432f,.519f,turn,139);
+    if(u.w>4.283f)put(Television,side*.267f,b-.421f,1.18f,.45f,0,140);
+   }
   }else if(u.kind==Living||u.kind==Lounge){
-   float width=min(2.54f,b-.64f);
-   put(Sofa,side*(a-.64f),b*.5f,width,.91f,turn,20);
-   put(Television,-side*(a-.42f),b*.5f,min(2.22f,width),.49f,4-turn,21);
-   if(a>1.6f)put(Island,side*.18f,b*.53f,min(1.23f,width),.54f,turn,22);
-   if(u.open&&u.w>3.65f&&b>3.28f)put(Kitchenette,0,b-.54f,min(2.7f,u.w-1.62f),.68f,0,23);
+   bool kitchenette=u.suite&&u.w>3.52f&&b>4.023f;
+   if(kitchenette)for(auto&v:units)if(v.suite==u.suite&&v.kind==Kitchen){kitchenette=false;break;}
+   float width=min(2.54f,b-(u.suite?3.103f:.64f));
+   float centre=u.suite?b*.5f+.416f:b*.5f;
+   put(Sofa,side*(a-.64f),centre,width,.91f,turn,20);
+   put(Television,-side*(a-.42f),centre,min(2.22f,width),.49f,4-turn,21);
+   if(a>1.6f)put(Island,side*.18f,centre,min(1.23f,width),.54f,turn,22);
+   if(kitchenette)put(Kitchenette,0,b-.54f,min(2.37f,u.w-1.42f),.68f,0,23);
    else put(Cabinet,0,b-.43f,min(1.78f,u.w-1.62f),.52f,0,24);
    put(Plant,side*(a-.51f),b-.51f,.48f,.48f,0,25);
+   if(!u.suite&&u.kind==Living&&a>1.59f&&b>3.8f)put(Sideboard,-side*(a-.384f),.75f,.898f,.412f,4-turn,27);
+   if(u.kind==Lounge&&use==Office){
+    put(Fridge,-side*(a-.598f),b-.604f,.768f,.738f,0,28);
+    put(Pantry,side*(a-.483f),1.061f,1.519f,.567f,turn,29);
+   }
    if(u.open&&b>6.15f)put(Table,0,1.52f,1.82f,1.15f,0,26);
   }else if(u.kind==Bed){
    float width=min(1.87f,u.w-1.15f);
-   put(Bedstead,0,b-1.22f,width,2.07f,0,30);
-   for(int s:{-1,1})put(Cabinet,s*(width*.5f+.38f),b-.51f,.54f,.56f,0,33+s);
-   if(a>1.66f)put(Desk,side*(a-.91f),1.2f,1.52f,1.43f,turn,37);
+   bool twin=use==Hotel&&u.w>5.09f&&pick(u.id,941)%3==1;
+   bool placed=false;
+   if(twin){
+    for(int s:{-1,1})if(put(Bedstead,s*.986f,b-1.22f,1.263f,2.07f,0,31+s))placed=true;
+    if(placed)put(Cabinet,0,b-.51f,.539f,.56f,0,35);
+   }else if(width>.91f&&put(Bedstead,0,b-1.22f,width,2.07f,0,30)){
+    placed=true;
+    for(int s:{-1,1})put(Cabinet,s*(width*.5f+.38f),b-.51f,.54f,.56f,0,33+s);
+   }
+   if(!placed){
+    // Crosswise singles in a shallow guest room. If the centre of the
+    // back wall is a connecting door, keep its approach open on one side.
+    for(float s:{side,-side}){
+     float size=clamp(b-1.273f,.846f,1.31f);
+     int orientation=s>0?1:3;
+     float x=s*(a-1.211f),depth=b-.171f-size*.5f;
+     if(put(Bedstead,x,depth,size,2.062f,orientation,145)){
+      put(Cabinet,-s*(a-.463f),b-.479f,.528f,.532f,0,146);
+      placed=true;break;
+     }
+     if(put(Bedstead,s*(a-.716f),b-1.204f,1.066f,2.06f,0,147)){
+      put(Cabinet,s*(a-1.694f),b-.472f,.536f,.526f,0,148);
+      placed=true;break;
+     }
+    }
+    if(!placed&&u.open)for(size_t j=0;j<u.p.size();j++){
+     vec3 a=u.p[j],b=u.p[(j+1)%u.p.size()];
+     if(dist(a,b)<2.57f)continue;
+     vec3 axis=unit(b-a),dir=out(axis);
+     if(install(u,Bedstead,(a+b)*.5f+dir*.729f,dir,1.082f,2.063f,149)){placed=true;break;}
+    }
+   }
+   if(!placed)return;
+   if(b>3.62f&&a>1.47f){
+    bool wardrobe=put(Wardrobe,-side*(a-.468f),1.257f,1.826f,.591f,4-turn,31);
+    if(!wardrobe&&use!=Hotel)put(Wardrobe,side*(a-.468f),1.257f,1.826f,.591f,turn,32);
+    if(use==Hotel){
+     put(Dresser,side*(a-.437f),1.627f,1.569f,.537f,turn,37);
+     if(!twin)put(Luggage,side*.091f,b-2.728f,min(1.45f,width),.552f,0,41);
+     else put(Luggage,side*(a-.454f),b-1.369f,1.253f,.511f,turn,41);
+    }
+    else if(!put(Desk,side*(a-.913f),1.821f,1.536f,1.43f,turn,37))
+     put(Dresser,side*(a-.437f),1.482f,1.411f,.537f,turn,39);
+   }
    put(Plant,-side*(a-.53f),.61f,.48f,.48f,0,38);
-  }else if(u.kind==Kitchen||u.kind==Washroom){
-   put(u.kind==Kitchen?Kitchenette:Vanity,0,b-.55f,back,.72f,0,40);
-   if(u.kind==Kitchen&&a>1.72f)put(Table,side*(a-1.02f),1.35f,1.85f,1.28f,turn,41);
-   if(u.kind==Washroom&&b>3)put(Machine,side*(a-.59f),.91f,.86f,.76f,turn,42);
+  }else if(u.kind==Kitchen){
+   put(Kitchenette,0,b-.55f,back,.72f,0,40);
+   if(b>2.91f&&a>1.21f){
+    put(Fridge,-side*(a-.543f),b-1.498f,.765f,.723f,4-turn,41);
+    put(Pantry,-side*(a-.465f),b-2.793f,1.518f,.582f,4-turn,42);
+    if(!put(Table,side*(a-.902f),b*.537f,1.824f,1.285f,turn,43))
+     put(Sideboard,side*(a-.407f),b*.554f,1.218f,.421f,turn,44);
+   }
+  }else if(u.ensuite){
+   // Let smaller rooms trade a few centimetres of shower tray for knee
+   // room. The centre of the sliding doorway must remain walkable.
+   float sw=min(.876f,a-.354f),sd=min(.871f,b-1.035f);
+   float wc=min(.725f,a-.409f);
+   put(Shower,a-.151f-sw*.5f,b-.151f-sd*.5f,sw,sd,0,40);
+   put(WC,-a+.151f+wc*.5f,b-.532f,wc,.762f,0,41);
+   float width=min(.718f,u.w-sw-wc-.498f);
+   if(width<.456f||!put(Vanity,(wc-sw)*.5f,b-.373f,width,.431f,0,42))
+    install(u,Vanity,u.local(-a+.311f,.374f),-u.n,.443f,.316f,42);
+  }else if(u.kind==Washroom){
+   float run=min(1.82f,back);
+   put(Vanity,a>1.62f?-side*(a-.211f-run*.5f):0,b-.55f,run,.72f,0,40);
+   if(!put(Shower,side*(a-.772f),b-.818f,1.168f,1.286f,0,41))
+    put(Shower,side*(a-.751f),b-1.768f,1.068f,1.147f,turn,44);
+   if(b>2.59f){
+    put(WC,-side*(a-.572f),b-1.627f,.826f,.797f,4-turn,43);
+    put(Machine,side*(a-.59f),1.186f,.86f,.76f,turn,42);
+   }
   }else if(u.kind==Reception){
    put(ReceptionDesk,0,b*.59f,back,.78f,0,50);
    put(Screen,0,b-.31f,min(1.84f,back),.28f,0,51);
    for(int s:{1,-1})put(Plant,s*(a-.6f),b-.73f,.6f,.6f,0,54+s);
+   if(b>4.49f&&a>2.43f){
+    put(Sofa,side*(a-.67f),1.524f,2.129f,.892f,turn,56);
+    if(use==Hotel)put(BellCart,-side*(a-.584f),1.331f,1.158f,.701f,4-turn,57);
+    else put(Cabinet,-side*(a-.459f),1.543f,1.889f,.526f,4-turn,57);
+   }
   }else{
    put(u.kind==Library?Books:Crates,0,b-.69f,back,.91f,0,61);
    for(int s:{-1,1})if(b>3.2f)put(u.kind==Library?Books:Crates,s*(a-.67f),b*.4f,b*.64f,.79f,s>0?1:3,65+s);
+  }
+ }
+ void windowSeats(){
+  if(use!=Office&&use!=Hotel&&use!=Medical&&use!=School)return;
+  for(size_t j=0;j<shell.size();j++){
+   vec3 a=shell[j],b=shell[(j+1)%shell.size()];
+   float width=dist(a,b);if(width<7.6f)continue;
+   vec3 axis=unit(b-a),dir=out(axis);
+   int bays=clamp(int(width/8.4f),1,19);
+   for(int k=0;k<bays;k++){
+    u32 key=pick(id,32940+j*32+k);
+    vec3 q=mix(a,b,(k+.5f)/bays)+dir*.548f;
+    if(inRoom(q)||reserved(q,1.08f))continue;
+    bool ok=true;
+    for(float side:{-1.f,0.f,1.f}){
+     vec3 c=q+axis*(side*1.014f);
+     if(!free(c,.426f)||!free(c+dir*1.01f,.723f))ok=false;
+    }
+    for(vec3 pt:openings)if(dist(pt,q)<2.78f)ok=false;
+    for(auto&u:units)if(dist(u.door,q)<2.86f)ok=false;
+    if(!ok)continue;
+    int type=key%3?Seat:Plant;
+    float span=type==Seat?1.982f:.732f;
+    props.push_back({q,axis,span,.693f,type,Lounge,key});
+    add(q,axis,span,.693f);
+   }
   }
  }
  // Keep benches, planted islands and food-court seating off mapped public
@@ -442,20 +848,30 @@ struct Plan{
   if((use!=Mall&&use!=Office&&use!=Hotel)||w*d<165)return;
   int food=0;for(auto&u:units)if(u.kind==Takeaway)food++;
   bool court=food>=9;
-  float step=court?4.15f:6.4f;
+  float step=court?3.42f:6.4f;
   step=max(step,sqrt(w*d/1200.f));
   int nx=int(w/step),nz=int(d/step);
   for(int j=0;j<nz;j++)for(int i=0;i<nx;i++){
    vec3 c=origin+r*(step*(i-(nx-1)*.5f))+n*(step*(j-(nz-1)*.5f));
    u32 key=pick(id,30000+u32(j*nx+i));
-   if((!court&&key%3==0)||!free(c,.51f)||reserved(c,1.3f)||inRoom(c))continue;
+   if((!court&&key%3==0)||!free(c,.51f)||inRoom(c))continue;
+   if(!court&&reserved(c,1.3f))continue;
+   // Large mapped dining halls may contain tables. Keep the centre lines,
+   // entrances and approaches to all vertical circulation free.
+   if(court){
+    bool path=false;
+    for(auto&line:walks)if(line.hits(c,1.323f))path=true;
+    for(auto q:lifts)if(dist(c,q)<2.57f)path=true;
+    for(auto q:openings)if(dist(c,q)<2.35f)path=true;
+    if(path)continue;
+   }
    bool clear=true;
    for(int k=0;k<16;k++){
     vec3 dir=forward(k*PI/8);
     if(collision(c+dir*1.65f,.52f)||collision(c+dir*.82f,.52f)){clear=false;break;}
    }
    if(!clear)continue;
-   int type=court?Table:key%5==1?Plant:Seat;
+   int type=court?(key%9?Table:Seat):key%5==1?Plant:Seat;
    float width=type==Plant?.71f:1.88f,depth=type==Table?1.19f:type==Plant?.71f:.79f;
    props.push_back({c,r,width,depth,type,Cafe,key});add(c,r,width,depth);
   }
@@ -475,7 +891,7 @@ struct Plan{
    for(float s:{1.f,-1.f})if(collision(pos+axis*(width*.5f*s),.253f))clear=false;
    for(auto&gap:cuts)if(dist(gap.p,pos)<1.34f)clear=false;
    if(!clear)continue;
-   props.push_back({pos,axis,width,.424f,u.kind<=Bakery?Counter:Cabinet,u.kind,pick(u.id,184)});
+   props.push_back({pos,axis,width,.424f,u.kind<=Bakery?Counter:Cabinet,u.kind,pick(u.id,184),u.id,u.service});
    add(pos,axis,width,.424f);return;
   }
   if(u.open&&insidePoly(shell,c)&&!collision(c,.51f)&&!reserved(c,.55f)&&w>2.5f&&d>2.45f){
@@ -508,13 +924,25 @@ struct Plan{
   float step;
   vec3 start,r,n;
   vector<int> cells,sizes;
+  // Bits mark the positive horizontal and vertical edges of each cell.
+  // On large sites a whole partition can fit between adjacent samples.
+  vector<u8> barriers;
+  bool linked(int a,int b)const{
+   return barriers.empty()||!(barriers[min(a,b)]&(abs(a-b)==1?1:2));
+  }
   int largest=0;
   explicit Grid(const Plan&p){
    r=p.r;n=p.n;
-   step=max(.298f,max(max(p.w,p.d)/2200.f,sqrt(p.w*p.d/440000.f)));
+   // Compact hotel vestibules need two or more samples across the short
+   // return from the doorway. Keep the same memory cap for big footprints.
+   // Allow finer sampling at large surveyed malls. Narrow shop doors can
+   // otherwise disappear between rows of a 700 m podium's route grid.
+   float cap=p.mapped?1450000.f:440000.f;
+   step=max(p.use==Hotel&&p.level>0?.171f:.298f,max(max(p.w,p.d)/3150.f,sqrt(p.w*p.d/cap)));
    nx=int(ceil(p.w/step))+7;nz=int(ceil(p.d/step))+7;
    start=p.origin-r*(step*(nx-1)*.5f)-n*(step*(nz-1)*.5f);
    cells.resize(size_t(nx)*nz);
+   if(step>.34f)barriers.resize(cells.size());
    // Scanline crossings retain voids and concavities at very low cost.
    vector<float> xs;
    for(int j=0;j<nz;j++){
@@ -531,11 +959,21 @@ struct Plan{
    for(auto&s:p.solids){
     float x=dot(s.p-start,r),z=dot(s.p-start,n),c=dot(s.r,r),sn=dot(s.r,n);
     float hw=s.w*abs(c)+s.d*abs(sn)+.28f,hd=s.d*abs(c)+s.w*abs(sn)+.28f;
+    float ew=s.w+.242f,ed=s.d+.242f,half=step*.5f;
+    float mx=ew*abs(c)+ed*abs(sn),mz=ed*abs(c)+ew*abs(sn);
+    if(!barriers.empty()){hw=max(hw,mx);hd=max(hd,mz);}
     int x0=max(1,int((x-hw)/step)),x1=min(nx-2,int((x+hw)/step));
     int z0=max(1,int((z-hd)/step)),z1=min(nz-2,int((z+hd)/step));
     for(int j=z0;j<=z1;j++)for(int i=x0;i<=x1;i++){
      float a=i*step-x,b=j*step-z;
      if(abs(a*c+b*sn)<s.w+.264f&&abs(b*c-a*sn)<s.d+.264f)cells[j*nx+i]=0;
+     if(barriers.empty())continue;
+     // Segment against the expanded solid on all three separating axes.
+     // Reuse the mask for component labelling, routes and live directions.
+     if(abs(b)<mz&&abs((a+half)*c+b*sn)<ew+half*abs(c)&&
+        abs(b*c-(a+half)*sn)<ed+half*abs(sn))barriers[j*nx+i]|=1;
+     if(abs(a)<mx&&abs(a*c+(b+half)*sn)<ew+half*abs(sn)&&
+        abs((b+half)*c-a*sn)<ed+half*abs(c))barriers[j*nx+i]|=2;
     }
    }
    vector<int>todo;sizes.push_back(0);
@@ -543,7 +981,7 @@ struct Plan{
     int label=sizes.size();todo.clear();todo.push_back(i);cells[i]=label;
     for(size_t k=0;k<todo.size();k++){
      int a=todo[k];
-     for(int b:{a-1,a+1,a-nx,a+nx})if(cells[b]<0){cells[b]=label;todo.push_back(b);}
+     for(int b:{a-1,a+1,a-nx,a+nx})if(cells[b]<0&&linked(a,b)){cells[b]=label;todo.push_back(b);}
     }
     sizes.push_back(int(todo.size()));if(sizes[label]>sizes[largest])largest=label;
    }
@@ -629,7 +1067,7 @@ struct Plan{
   vector<int> prev(g.cells.size(),-1),todo{start};prev[start]=start;
   for(size_t j=0;j<todo.size()&&prev[goal]<0;j++){
    int a=todo[j];
-   for(int b:{a-1,a+1,a-g.nx,a+g.nx})if(g.cells[b]&&prev[b]<0){
+   for(int b:{a-1,a+1,a-g.nx,a+g.nx})if(g.cells[b]&&prev[b]<0&&g.linked(a,b)){
     prev[b]=a;todo.push_back(b);
    }
   }
@@ -667,14 +1105,14 @@ struct Plan{
   // the public hall on the bare plan. Remove only objects along that route.
   vector<vec3> targets;
   for(auto&u:units)if(u.kind!=Stairs&&u.kind!=Elevator&&!u.open&&
-    nav.component(u.local(0,.5f))!=nav.largest)targets.push_back(u.local(0,.5f));
+    nav.component(u.local(0,.52f))!=nav.largest)targets.push_back(u.local(0,.52f));
   if(targets.empty()||!nav.largest)return;
   auto fitted=std::move(props);props.clear();rebuild();Grid bare(*this);
   vector<int> previous(nav.cells.size(),-1),todo;
   for(int i=0;i<int(nav.cells.size());i++)if(nav.cells[i]==nav.largest){previous[i]=i;todo.push_back(i);}
   for(size_t j=0;j<todo.size();j++){
    int a=todo[j];
-   for(int b:{a-1,a+1,a-nav.nx,a+nav.nx})if(bare.cells[b]&&previous[b]<0){previous[b]=a;todo.push_back(b);}
+   for(int b:{a-1,a+1,a-nav.nx,a+nav.nx})if(bare.cells[b]&&previous[b]<0&&bare.linked(a,b)){previous[b]=a;todo.push_back(b);}
   }
   vector<vec3> keep;
   for(vec3 q:targets){
@@ -709,7 +1147,7 @@ struct Plan{
   for(int j=0;j<int(g.cells.size());j++)if(g.cells[j]==g.largest){previous[j]=j;todo.push_back(j);}
   for(size_t j=0;j<todo.size();j++){
    int a=todo[j];
-   for(int b:{a-1,a+1,a-g.nx,a+g.nx})if(empty.cells[b]&&previous[b]<0){previous[b]=a;todo.push_back(b);}
+   for(int b:{a-1,a+1,a-g.nx,a+g.nx})if(empty.cells[b]&&previous[b]<0&&empty.linked(a,b)){previous[b]=a;todo.push_back(b);}
   }
   for(auto q:targets){
    int i=empty.nearest(q);
@@ -752,33 +1190,55 @@ struct Plan{
    // Concave structures with short perimeter edges, or a wholly mapped
    // floor, can still land in the aisle in front of an actual unit.
    for(auto&u:units){
-    Gate g{u.door,u.n,true};
+    Gate g{u.door,u.n,true,false};
     if(nav.component(g.spawn())==nav.largest&&free(g.spawn(),.35f)&&dist(g.p,hint)<best){best=dist(g.p,hint);exit=g;}
    }
   }
   if(!exit.valid&&nav.largest){
    for(int j=0;j<int(nav.cells.size());j++)if(nav.cells[j]==nav.largest){
-    vec3 q=nav.pos(j);if(free(q)){exit={q-n*1.05f,n,true};break;}
+    vec3 q=nav.pos(j);if(free(q)){exit={q,n,true,false,false,0};break;}
    }
   }
   if(!exit.valid){
    for(float step:{1.f,.25f})for(float x=-w*.5f+step*.5f;x<w*.5f&&!exit.valid;x+=step)
     for(float z=-d*.5f+step*.5f;z<d*.5f;z+=step){
      vec3 q=origin+r*x+n*z;
-     if(free(q)){exit={q-n*1.05f,n,true};break;}
+     if(free(q)){exit={q,n,true,false,false,0};break;}
     }
   }
   if(!multi||!exit.valid)return;
   best=1e9;
-  auto consider=[&](Gate g,float cost){
+  int component=nav.component(exit.spawn());
+  auto reachable=[&](Gate g){
    vec3 q=g.spawn();
-   if(nav.component(q)!=nav.component(exit.spawn())||dist(q,exit.spawn())<2.8f||!free(q,.35f)||inRoom(q))return;
-   float score=cost+dist(g.p,exit.p)-min(6.f,sight(q,g.n,6))*.3f;
+   return nav.component(q)==component&&dist(q,exit.spawn())>2.8f&&free(q,.35f)&&
+          !inRoom(q)&&segment(q,g.button(),.105f);
+  };
+  auto consider=[&](Gate g,float cost){
+   if(!reachable(g))return;
+   float score=cost+dist(g.p,exit.p)-min(6.f,sight(g.spawn(),g.n,6))*.3f;
    if(score<best){best=score;lift=g;}
   };
-  for(auto&u:units)if(u.kind==Elevator||u.kind==Stairs)consider({u.door,u.n,true},-80.f);
-  for(auto q:lifts)for(vec3 v:{n,-n,r,-r})consider({q,v,true},-54.f);
-  for(size_t j=0;j<shell.size();j++){
+  // An IMDF lift or stair point is a location, not a closed shaft wall.
+  // Choose a clear, connected landing on the public side, keep that anchor
+  // intact and give it a suspended sign rather than an impassable fake door.
+  for(Gate g:connectors){
+   if(!g.wall){
+    float score=-1;
+    for(vec3 dir:{n,-n,r,-r,unit(r+n),unit(r-n),unit(n-r),unit(-n-r)}){
+     Gate candidate=g;candidate.n=dir;
+     if(!reachable(candidate))continue;
+     float value=sight(candidate.spawn(),dir,7);
+     if(value>score){g=candidate;score=value;}
+    }
+    if(score<0)continue;
+   }else if(!reachable(g))continue;
+   if(!g.stairs)consider(g,g.wall?-80.f:-54.f);
+   landings.push_back(g);
+  }
+  // Where a real, reachable lift is recorded, keep it as the primary
+  // transfer even if the nearest external wall is several shops closer.
+  if(!lift.valid)for(size_t j=0;j<shell.size();j++){
    vec3 a=shell[j],b=shell[(j+1)%shell.size()];int count=int(dist(a,b)/1.84f);
    if(!count)continue;
    vec3 in=out(unit(b-a));
@@ -787,6 +1247,77 @@ struct Plan{
     if(!collision(p+in*.49f,.31f))consider({p,in,true},0);
    }
   }
+  // The wide, coarse wall samples can miss a narrow corridor at an
+  // uneven number of bays. Retry along the perimeter before using a
+  // partition, then a point landing in a clear aisle as a last resort.
+  if(!lift.valid)for(size_t j=0;j<shell.size();j++){
+   vec3 a=shell[j],b=shell[(j+1)%shell.size()];
+   float width=dist(a,b);if(width<1.53f)continue;
+   vec3 axis=unit(b-a),dir=out(axis);
+   for(float t=.756f;t<width-.731f;t+=.27f){
+    vec3 pt=a+axis*t;
+    if(!collision(pt+dir*.49f,.31f))consider({pt,dir,true},0);
+   }
+  }
+  if(!lift.valid)for(auto&s:partitions)if(!s.front&&s.unit>=0&&dist(s.a,s.b)>2.1f){
+   vec3 in=out(unit(s.a-s.b));
+   consider({(s.a+s.b)*.5f,in,true},0);
+  }
+  if(!lift.valid&&component&&nav.cells.size()<45000){
+   vec3 threshold=exit.spawn();
+   float best=-1;
+   for(size_t j=0;j<nav.cells.size();j++)if(nav.cells[j]==component){
+    vec3 pt=nav.pos(int(j));
+    float l=dist(pt,threshold);
+    if(l<1.975f||l<best||!free(pt,.291f))continue;
+    for(vec3 dir:{n,-n,r,-r}){
+     Gate g{pt,dir,true,false};
+     vec3 q=g.spawn();
+     if(dist(q,exit.p)<1.932f||dist(q,threshold)<1.357f||
+        !free(q,.285f)||nav.component(q)!=component||!segment(pt,q))continue;
+     float score=l-((inRoom(q)||inRoom(pt))?1.82f:0);
+     if(score>best){best=score;lift=g;}
+    }
+   }
+   // A narrow walk-up may have no full metre in front of a second
+   // doorway. Place a flush landing at a usable point in the same aisle,
+   // outside the interaction range of the exit. Never put a sign through
+   // a wall or out beyond the footprint to manufacture a second stop.
+   if(!lift.valid){
+    float reach=1.83f;
+    for(size_t j=0;j<nav.cells.size();j++)if(nav.cells[j]==component){
+     vec3 q=nav.pos(int(j));
+     float d=dist(q,exit.p);
+     if(d<reach||dist(q,threshold)<1.07f||!free(q,.27f))continue;
+     reach=d;lift={q,unit(threshold-q),true,false,false,0};
+    }
+   }
+  }
+  if(lift.valid){
+   bool known=false;
+   for(auto&g:landings)if(dist(g.p,lift.p)<.025f&&!g.stairs)known=true;
+   if(!known)landings.push_back(lift);
+  }
+ }
+ // Several short facets can form a single shop back. The widest suitable
+ // span facing the door gets the nameplate, even as detail cells stream in.
+ void nameplates(){
+  if(use!=Mall&&use!=Store&&use!=Hotel&&use!=Medical)return;
+  vector<int> selected(units.size(),-1);
+  vector<float> scores(units.size(),0);
+  for(int i=0;i<int(partitions.size());i++){
+   auto&s=partitions[i];
+   if(s.front||s.unit<0)continue;
+   auto&u=units[s.unit];
+   float width=dist(s.a,s.b);
+   if(u.kind>Bakery||width<1.94f)continue;
+   float alignment=dot(out(unit(s.b-s.a)),u.n);
+   if(alignment<=.73f)continue;
+   float d=dist(u.local(0,u.d),foot(u.local(0,u.d),s.a,s.b));
+   float score=min(6.f,width)*alignment/(1+.276f*d);
+   if(score>scores[s.unit]){scores[s.unit]=score;selected[s.unit]=i;}
+  }
+  for(int j:selected)if(j>=0)partitions[j].principal=true;
  }
  void build(const Feature&f,const Survey&s,int l,vec3 hint){
   *this=Plan();
@@ -795,10 +1326,10 @@ struct Plan{
   if(!l&&(use==Home||use==Office)&&!f.shops.empty())use=f.shops.size()>1?Mall:Store;
   if(l>0&&use==Store)use=Home;
   float pitch=s.pitch(f);
-  y=f.a+pitch*l;h=clamp(pitch-.23f,2.61f,use==Home?3.15f:4.22f);
+  y=f.a+pitch*(l-s.first);h=clamp(pitch-.23f,2.61f,use==Home?3.15f:4.22f);
   shell=f.p;for(auto&p:shell)p.y=y;
   const vector<Feature> empty;
-  auto it=s.observations.find(l);const auto&obs=it==s.observations.end()?empty:it->second;
+  auto it=s.observations.find(l-s.first);const auto&obs=it==s.observations.end()?empty:it->second;
   readMap(obs);bounds();
   for(size_t i=0;i<shell.size();i++){
    vec3 a=shell[i],b=shell[(i+1)%shell.size()];
@@ -812,17 +1343,25 @@ struct Plan{
   }
   if(!cuts.empty())rebuild();
   if(units.size()>1)connect(Grid(*this));
-  throughRoute();
+  throughRoute();bathrooms();
   for(auto&u:units){
-   auto count=props.size();furnish(u);if(props.size()==count)salvage(u);
+   auto count=props.size();furnish(u);
+   if(props.size()==count&&use==Hotel&&u.kind==Bed&&!u.mapped&&!u.bathSide){
+    // A pinched connecting bay may have no safe position for a bed.
+    // A small guest lounge keeps the passage into the next wing clear.
+    u.kind=Lounge;u.name=spaceName(Lounge);furnish(u);
+   }
+   if(props.size()==count)salvage(u);
+   returns(u);
   }
-  commons();
+  windowSeats();commons();
   Grid nav(*this);
   clearAisles(nav);
   gates(hint,nav);
   if(!exit.valid&&units.size()==1&&units.front().open&&!props.empty()){
    props.clear();rebuild();gates(hint,Grid(*this));
   }
+  nameplates();
  }
 };
 } // namespace indoor

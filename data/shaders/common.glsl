@@ -66,3 +66,13 @@ vec3 mapDetail(vec2 p,vec3 fallback){
  // Match luminance and chromaticity to the outer 20 m ortho mosaic.
  return mix(fallback,observed*vec3(1.16,1.19,1.204)+vec3(.056,.069,.045),fade);
 }
+
+// True orthophotos carry the roof colour and the large-scale pattern of
+// rooftop plant. Use a restrained contribution so shadows, vegetation and
+// adjoining façades in coarse imagery don't turn the whole roof dark.
+vec3 roofOrtho(vec2 p,vec3 finish,sampler2D source){
+ vec2 loc=(p+vec2(35000.,28000.))/vec2(64000.,48000.);
+ vec3 photo=mapDetail(p,texture(source,loc).rgb);
+ vec3 neutral=clamp(photo*vec3(1.12,1.01,1.)-vec3(.06,.099,.125),.09,.86);
+ return mix(finish,neutral,.56);
+}

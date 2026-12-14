@@ -13,14 +13,11 @@ struct Harbour {
    {768.85f,0,3824.74f},{765.16f,0,3833.46f},{767.7f,0,3839.53f},{772.08f,0,3842.41f}};
   if(layer==64)return {{-870.37f,0,3420.17f},{-877.83f,0,3408.02f},{-957.16f,0,3387.19f}};
   if(layer<56||layer>62)return {};
-  constexpr vec3 coast[]={{-870.37f,0,3420.17f},{-782.77f,0,3440.79f},{-687.74f,0,3465.25f},
-   {-593.55f,0,3490.71f},{-499.45f,0,3520.62f},{-407.04f,0,3553.43f},
-   {-341.87f,0,3582.02f},{-249.58f,0,3624.48f}};
-  return {coast[layer-55],coast[layer-56]};
+  return ferry::pier::edge(layer);
  }
  static void quay(Mesh&m,int layer,bool close){
   auto coast=edge(layer);if(coast.empty())return;
-  float y=layer==10?4.65f:4.55f;
+  float y=layer==10?4.65f:ferry::pier::quayHeight;
   auto edgeNormal=[&](size_t i){
    auto p=coast[i];
    auto a=out(unit(i?p-coast[i-1]:coast[1]-p));
@@ -35,12 +32,12 @@ struct Harbour {
    auto endA=at(a+u*6.66f,-.87f),endB=at(b+v*6.66f,-.87f);
    m.quad(endA,endB,h,l,{0x595852,ROCK},{0,0},{w*.24f,1.81f});
    m.quad(l,h,b,a,{0x857669,CONCRETE},{0,0},{w*.21f,.14f});
-   m.quad(a,b,b-v*8.46f,a-u*8.46f,{0xb7afa4,SLAB},{0,0},{w*.23f,1.81f});
-   auto p=a-u*8.46f,q=b-v*8.46f;
+   m.quad(a,b,b-v*ferry::pier::quayWidth,a-u*ferry::pier::quayWidth,{0xb7afa4,SLAB},{0,0},{w*.23f,1.81f});
+   auto p=a-u*ferry::pier::quayWidth,q=b-v*ferry::pier::quayWidth;
    // The ferry forecourt rises to the terminal. Its granite ramp joins
    // the surveyed entrance rather than following the DTM down to sea level.
    if(layer==62||layer==61){
-    auto topA=at(a-u*19.1f,5.51f),topB=at(b-v*19.1f,5.51f);
+    auto topA=at(a-u*ferry::pier::rampWidth,ferry::pier::rampHeight),topB=at(b-v*ferry::pier::rampWidth,ferry::pier::rampHeight);
     m.quad(p,q,topB,topA,{0xb7ada2,STONE},{0,0},{w*.274f,3.8f});
     m.quad(topA,topB,at(topB,3.f),at(topA,3.f),{0x81786e,SLAB});
    }

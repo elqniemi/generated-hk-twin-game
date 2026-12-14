@@ -5,6 +5,7 @@
 #include "skyline_detail.hpp"
 #include "skyline_central.hpp"
 #include "skyline_piers.hpp"
+#include "ferry_piers.hpp"
 #include "skyline_harbour.hpp"
 #include "skyline_sites.hpp"
 #include "skyline_lights.hpp"
@@ -102,6 +103,7 @@ struct Landmark {
    if(pt[0]>=nv||pt[1]>=nv||pt[2]>=nv)throw std::runtime_error("Invalid triangle "+name);
    vec3 a=pos[pt[0]],b=pos[pt[1]],c=pos[pt[2]];
    vec3 n=unit(cross(b-a,c-a),Y);
+   if(layer==24&&ferry::clipPierWall<fitout::Passage>(geo,a,b,c,tex[pt[0]],tex[pt[1]],tex[pt[2]],n,skin))continue;
    if(layer==69&&onFoot&&abs(n.y)<.012f&&landmark_detail::courtFace(geo,a,b,c))continue;
    if(layer==147&&onFoot&&level&&abs(n.y)<.012f){
     landmark_detail::clubFoot(geo,a,b,tex[pt[0]],tex[pt[1]]);

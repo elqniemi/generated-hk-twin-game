@@ -121,6 +121,9 @@ void main(){
   }else a=C*(.761+.36*texture(surfaces,vec3(P.xz*.19,3.)).r);
   emit=0.;
  }else if(M==46){
+  // At skyline distances submerged contours and the sea can share
+  // a depth bin. Keep the terrain out of the cached water silhouette.
+  if(P.y<.665&&eye.y>.69)discard;
   a=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);
   float canopy=clamp((a.g-a.r-.017)*6.8+P.y*.0011,0.,1.);
   a=max(vec3(.02),a*vec3(1.08,.97,1.)-vec3(.063,.115,.14));

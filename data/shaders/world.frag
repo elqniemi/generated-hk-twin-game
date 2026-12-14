@@ -402,6 +402,9 @@ void main(){
   albedo=coating;
   if(surface==0)albedo=mix(coating,roofOrtho(P.xz,coating,landscape),smoothstep(20.,132.,dist));
  }else if(M==46){
+  // At skyline distances submerged contours and the sea can share
+  // a depth bin. Keep the terrain out of the cached water silhouette.
+  if(P.y<.665&&eye.y>.69)discard;
   vec2 loc=(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.);
   vec3 image=mapDetail(P.xz,texture(landscape,loc).rgb);
   // DOPM100 includes the skylight and atmospheric veil of the original

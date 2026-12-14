@@ -182,7 +182,7 @@ void main(){
   vec3 up=vec3(0.,1.,0.);
   vec3 surface=mix(up,plane,smoothstep(.907,.994,plane.y)*(1.-smoothstep(32.,85.,z)));
   vec2 slope=vec2(noise(q*4.),noise(q*5.31+23.))-.5;
-  slope*=mix(.022,.007,smoothPuddle);
+  slope*=mix(.031,.007,smoothPuddle);
   slope+=(noise(q*1.83)-.5)*vec2(.012,.023);
   if(quality>0&&rain>.01&&interior<.01&&z<34.&&sheen>.16){
    vec2 wave=rings(q*1.18,.98*time)+rings(q*1.36+.56,time*1.447);
@@ -200,6 +200,9 @@ void main(){
    float jitter=hash(gl_FragCoord.xy+float(max(temporalPhase,0))*.7161);
    float t=ds*(1.+jitter),lo=0.;
    int steps=quality==1?17:quality==2?23:29;
+   // A damp, rough surface has no sharp long-range reflection. Stop
+   // short and let the existing low-frequency fallback carry the sky.
+   if(sheen<.112)steps=min(steps,10);
    float growth=quality==1?1.235:quality==2?1.186:1.146;
    for(int i=0;i<29;i++){
     if(i>=steps)break;

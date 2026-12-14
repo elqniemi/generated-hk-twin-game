@@ -465,9 +465,14 @@ void main(){
     if(M==57)albedo*=1.-.15*seam(P.xz*vec2(.34,.181),.0035);
    }else if(M>=53)albedo*=.853+.27*noise(P.xz*.54);
    float carrier=texture(surfaces,vec3(q*.048,11.)).r;
+   // Aggregate and grade break the film of water. Standing water
+   // collects in local hollows and along the measured drainage edge.
+   bool channel=M==12&&E< -16.;
    float wetSurface=noise(q*.35+.46*carrier)+.31*noise(q*1.71)+.106*noise(q*5.7);
-   float water=wetSurface-.1*det.z+.05*carrier;
-   float puddle=smoothstep(.575,.861,water)*wet*wet;
+   float gradient=1.-abs(normalize(N).y);
+   float runoff=smoothstep(.00046,.013,gradient);
+   float water=wetSurface-.135*det.z+.05*carrier-.23*runoff;
+   float puddle=smoothstep(.724,.932,water+(channel?.29:0.))*wet*wet;
    float spall=texture(surfaces,vec3(P.xz*1.164,12.)).r;
    albedo*=(.73+.306*noise(q*.139)+.263*spall);
    if(road){
@@ -510,11 +515,12 @@ void main(){
      puddle*=1.-crack;
     }
    }
-   albedo*=1.-.274*wet-.117*puddle;
-   rough=mix(rough,.098,puddle);
-   shine=(road?.18:.108)*wet+(.32+.302*carrier)*puddle;
-   shine*=clamp(1.+grit*.84,.55,1.12);
-   if(abs(N.y)>.675)n=normalize(mix(n,normalize(N)*sign(N.y),.87*puddle));
+   albedo*=1.-.245*wet-.142*puddle;
+   rough=mix(max(rough,.37),.147,puddle);
+   float film=(road?.084:.064)*(.74+.45*spall);
+   shine=film*wet+(.31+.255*carrier)*puddle;
+   shine*=clamp(1.+grit*1.13,.53,1.11);
+   if(abs(N.y)>.675)n=normalize(mix(n,normalize(N)*sign(N.y),.8*puddle));
   }
   if(M==10||M==31){
    vec3 image=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);

@@ -152,9 +152,11 @@ void main(){
   if((M==1||M==0||M==11||M==12||M==31||M>=53)&&n.y>.72){
    float scan=texture(surfaces,vec3(P.xz*.83,12.)).g;
    float coverage=noise(P.xz*.487)+.27*noise(P.xz*1.63);
-   float puddle=smoothstep(.62,.85,coverage)*wet;
-   a*=(1.-.27*wet-.14*puddle)*(.78+.46*scan);
-   shine=wet*(.13+.48*puddle);
+   float runoff=smoothstep(.00046,.013,1.-abs(n.y));
+   float gutter=M==12&&E< -16.?.29:0.;
+   float puddle=smoothstep(.727,.917,coverage+gutter-.23*runoff)*wet;
+   a*=(1.-.245*wet-.14*puddle)*(.78+.46*scan);
+   shine=wet*(.073+.394*puddle);
   }
  }else if(M==17||M==18||M==28||M==48){
   float y=abs(reflect(-v,n).y);

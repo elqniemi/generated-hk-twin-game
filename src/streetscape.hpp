@@ -335,7 +335,8 @@ struct Build:Layout{
       auto c=p+axis*.006f,d=q-axis*.006f;
       if(dist(c,d)>.043f){
        Surface::groundPoly(g,{c,c+r*.143f,d+r*.143f,d},Paint(0xc3bfb4,SLAB),level+.004f,.52f);
-       Surface::groundPoly(g,{p,p-r*.178f,q-r*.178f,q},{0x737572,SLAB},roadway+.006f,.47f);
+       // Negative slab tag marks the low channel that retains rain.
+       Surface::groundPoly(g,{p,p-r*.178f,q-r*.178f,q},{0x737572,SLAB,-17},roadway+.006f,.47f);
       }
      }
      p=q;

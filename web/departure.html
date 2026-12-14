@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" class="@mode@">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Ferry · Leaving Central</title>
+<style>
+*{box-sizing:border-box}
+.standalone{color-scheme:dark;--background:#0b141c;--foreground:#e9f1f5;--muted-foreground:#a5b6c1;--border:#2a3a47;--secondary:#172631;--accent:#233848;--ring:#ffc765;--primary:#ffd383;--primary-foreground:#151309;--chart-1:#febd59;--chart-2:#69c8c0;--chart-3:#a7bce9;--radius:10px;background:var(--background);color:var(--foreground)}
+body{margin:0;font:14px/1.45 var(--font-sans,system-ui,sans-serif);color:var(--foreground)}main{margin:auto;min-width:0}
+.standalone main{max-width:1280px;width:94%;padding:clamp(16px,4vw,48px) 0}
+.inline .local{display:none!important}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;gap:12px}
+h1{font-size:clamp(22px,3vw,34px);line-height:1.16;font-weight:600;letter-spacing:-.03em;margin:4px 0}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--chart-1)}
+small,.muted{color:var(--muted-foreground);font-size:12px}
+a{color:var(--primary);font-weight:600;text-decoration-thickness:1px;text-underline-offset:4px}
+button,input{font:inherit;color:inherit;cursor:pointer}
+button{border:1px solid var(--border);border-radius:calc(var(--radius) * .75);background:none;padding:7px 13px;font-size:13px;font-weight:520;line-height:1.3}
+button:hover{background:var(--secondary)}
+button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+button:focus-visible,a:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+#angles{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+#angles button{border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted-foreground);padding:7px 10px 6px}
+#angles button[aria-pressed=true]{background:none;color:var(--foreground);border-bottom-color:var(--chart-1)}
+#image{border-radius:var(--radius);width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;background:var(--secondary);isolation:isolate;--x:46%}
+#image img{width:100%;position:absolute;inset:0;pointer-events:none;user-select:none;transition:opacity .1s}
+#image img[hidden]{display:none}
+#left{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+#divider{position:absolute;left:var(--x);inset-block:0;width:2px;background:white;box-shadow:0 0 4px #0008;pointer-events:none;transform:translateX(-1px)}
+#divider svg{position:absolute;width:34px;height:34px;top:50%;left:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 5px #0007)}
+#slide{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+#slide::-webkit-slider-thumb{appearance:none;width:1px;height:1px}
+#slide:focus-visible+#divider svg{outline:3px solid var(--ring);outline-offset:2px;border-radius:50%}
+.tag{position:absolute;top:10px;font-weight:600;font-size:11px;letter-spacing:.04em;border-radius:5px;padding:4px 9px;color:white;background:#09151eca;backdrop-filter:blur(4px);pointer-events:none}
+#tagL{left:10px}#tagR{right:10px}
+#controls{margin-top:11px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#levels{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#split{display:inline-flex;align-items:center;gap:6px}
+#compare{display:flex;align-items:center;gap:6px}
+#opponent{padding:7px 5px;color:var(--foreground);border:1px solid var(--border);border-radius:calc(var(--radius) * .75);background:var(--secondary);font-size:13px;font-weight:520;cursor:pointer}
+#opponent[hidden]{display:none}
+#split svg{height:15px;width:15px}
+#note{margin:10px 0 0;min-height:1.45em}
+#meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+#meters>div{min-width:0;display:grid;gap:3px;border-top:1px solid var(--border);padding-top:10px}
+#meters strong{font-weight:600}
+.numbers{font-size:13px;font-variant-numeric:tabular-nums}
+.track{background:var(--secondary);height:5px;overflow:hidden;border-radius:3px;margin:4px 0}
+.track div{height:100%;border-radius:3px}
+footer{padding-top:12px;color:var(--muted-foreground);font-size:12px}
+.local.hint{padding-top:7px}
+@media(max-width:580px){header{align-items:flex-start;flex-direction:column;gap:5px}#meters{gap:9px}#levels{gap:4px}button{padding:7px 10px}#angles{gap:4px}#angles button{padding:6px}#controls{gap:6px}#opponent{font-size:12px;padding:7px 3px}#split{padding:7px 8px}#split svg{display:none}#note{font-size:13px}.numbers,small{font-size:11px}.tag{top:6px;font-size:10px;padding:3px 6px}#tagL{left:6px}#tagR{right:6px}#divider svg{width:28px;height:28px}#time{display:none}}
+@media(max-width:380px){button{padding:7px}#levels{gap:3px}#split{padding:7px 5px}#compare{gap:3px}}
+</style>
+<main>
+<header class="local">
+ <div><div class="eyebrow">Star Ferry &nbsp; 天星小輪 &nbsp; / &nbsp; Pier 7</div>
+ <h1>Leaving Central</h1><span class="muted">Central 中環 &nbsp; → &nbsp; Tsim Sha Tsui 尖沙咀</span></div>
+ <a id="open" href="Harbour.html">Ride this view ↗</a>
+</header>
+<nav id="angles" aria-label="View from the ferry"></nav>
+<div id="image">
+ <img id="right" alt="">
+ <img id="left" alt="">
+ <span id="tagL" class="tag"></span><span id="tagR" class="tag"></span>
+ <input id="slide" type="range" min="0" max="100" step="1" value="46" aria-label="Move comparison divider">
+ <div id="divider"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="17" fill="#12202c" stroke="white" stroke-width="2"/><path d="M14 13l-5 5 5 5m8-10 5 5-5 5" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+</div>
+<div id="controls">
+ <div id="levels" role="group" aria-label="Right-hand preset or single view"></div>
+ <div id="compare"><button id="split" aria-pressed="true" title="Show or hide the divider"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 3H2v12h5m4-12h5v12h-5M9 1v16"/></svg>Compare</button><select id="opponent" aria-label="Left side preset"></select></div>
+ <small id="time" class="local"></small>
+</div>
+<p id="note" aria-live="polite"></p>
+<div id="meters" aria-label="Scene pixels, submitted triangles and draw calls"></div>
+<footer>Drag to compare. The bars show submitted triangles at a fixed camera and time. Fast uses reduced resolution. High and Ultra use a floating-point scene buffer.
+<div class="local hint">Select a preset to see it alone. Choose Compare and pick a second preset on the left. The divider also responds to arrow keys. To play, keep this page next to Harbour.html. The game opens at the selected preset with automatic resolution.</div></footer>
+</main>
+<script>
+const frames=@captures@
+const $=id=>document.getElementById(id)
+let angle=frames.findIndex(x=>x.name==='sea'),level=2,other=0,split=true
+function control(text,action){
+ const el=document.createElement('button')
+ el.textContent=text
+ el.onclick=action
+ return el
+}
+const tabs=frames.map((x,i)=>control(x.title,()=>{angle=i;show()}))
+$('angles').append(...tabs)
+const tiers=frames[0].presets.map((x,i)=>control(x.label,()=>{if(other===i)other=level;level=i;split=false;show()}))
+$('levels').append(...tiers)
+function slide(){
+ const pos=Number($('slide').value)
+ $('image').style.setProperty('--x',pos+'%')
+ $('tagL').hidden=!split||pos<19
+ $('tagR').hidden=split&&pos>81
+ $('slide').setAttribute('aria-valuetext',pos+'% '+$('tagL').textContent+' and '+(100-pos)+'% '+$('tagR').textContent)
+}
+function show(){
+ const row=frames[angle], pair=[row.presets[other],row.presets[level]]
+ $('opponent').replaceChildren(...row.presets.flatMap((p,i)=>i===level?[]:[new Option('vs '+p.label,i,false,i===other)]))
+ $('opponent').hidden=!split
+ tabs.forEach((b,i)=>b.setAttribute('aria-pressed',String(angle===i)))
+ tiers.forEach((b,i)=>b.setAttribute('aria-pressed',String(level===i)))
+ $('split').setAttribute('aria-pressed',String(split))
+ for(const id of ['left','divider','slide'])$(id).hidden=!split
+ for(const [i,id,tag] of [[0,'left','tagL'],[1,'right','tagR']]){
+   const entry=pair[i]
+   $(id).src=entry.src
+   $(id).alt=row.title+' · '+entry.label
+   $(tag).textContent=entry.label
+ }
+ $('slide').setAttribute('aria-label','Compare '+pair[0].label+' on the left with '+pair[1].label+' on the right')
+ $('open').href=pair[1].url
+ $('note').textContent=row.note
+ const start=Number(new URLSearchParams(row.query).get('surface-time')||0)
+ $('time').textContent=(start?('+'+start+' s'):'Boarding')+' · 1280 × 720'
+ const peak=Math.max(...row.presets.map(p=>p.triangles))
+ $('meters').replaceChildren(...row.presets.map((p,i)=>{
+  const div=document.createElement('div')
+  div.innerHTML='<strong>'+p.label+'</strong><small>'+p.pixels+'</small>'+
+   '<div class="track" aria-hidden="true"><div style="background:var(--chart-'+(i+1)+');width:'+(100*p.triangles/peak)+'%"></div></div>'+
+   '<span class="numbers">'+p.triangles.toLocaleString('en-US')+' triangles</span><small>'+p.draws+' draws</small>'
+  return div
+ }))
+ slide()
+}
+$('opponent').onchange=()=>{other=Number($('opponent').value);show()}
+$('slide').oninput=slide
+$('split').onclick=()=>{split=!split;show()}
+show()
+</script>
+</html>

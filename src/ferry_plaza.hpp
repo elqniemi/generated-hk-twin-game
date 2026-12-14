@@ -106,6 +106,17 @@ struct Plaza {
   float a=level[j][i],b=level[j+1][i],c=level[j+1][i+1],d=level[j][i+1];
   return u<w?a+(b-a)*w+(c-b)*u:a+(d-a)*u+(c-d)*w;
  }
+ // The paving catches the two rows of strip lights and the canopy
+ // spill. Evaluate once at the shared grid nodes for continuous pools.
+ static float illumination(vec3 p){
+  auto q=arcade::local(p);
+  float x=q.x,z=abs(q.y);
+  float dx=x-8.37f*round(x/8.37f);
+  float lamps=exp(-.094f*(dx*dx+sq(z-4.97f)));
+  float entrance=exp(-.123f*sq(z-10.426f))*(1.f-smoothstep(12.f,19.f,abs(x)));
+  return (.063f+.31f*lamps+.341f*entrance)*(1.f-smoothstep(10.f,14.f,z))*
+         (1.f-smoothstep(41.8f,56.f,abs(x)));
+ }
  void draw(Mesh&m,bool close)const{
   int stride=close?1:2;
   for(int j=0;j<rows;j+=stride)for(int i=0;i<cols;i+=stride){
@@ -113,6 +124,7 @@ struct Plaza {
    auto a=p(0,0),b=p(0,1),c=p(1,1),d=p(1,0);
    auto uv=vec2(j,-i-stride)*(step*.36f);
    m.quad(a,b,c,d,{0xc4b9ab,STONE},uv,uv+vec2(step*.36f*stride));
+   for(size_t k=m.v.size()-4;k<m.v.size();k++)m.v[k].emit=illumination(m.v[k].pos);
    auto wall=[&](vec3 p,vec3 q){m.quad(p-Y*.61f,q-Y*.61f,q,p,{0x8c867c,CONCRETE});};
    if(!j)wall(d,a);
    if(j+stride==rows)wall(b,c);

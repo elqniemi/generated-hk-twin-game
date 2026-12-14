@@ -204,7 +204,7 @@ struct Clock {
  int displayed=-1;
  void release(){gpu.release();displayed=-1;}
 
- static void face(Mesh&m,vec3 p,vec3 n,int minute,bool lit){
+ static void face(Mesh&m,vec3 p,vec3 n,int minute,bool lit,bool pier=false){
   vec3 r=rightOf(n);
   auto radial=[&](float t){return Y*cos(t)+r*sin(t);};
   auto line=[&](vec3 a,vec3 b,float depth,float width,Paint c){
@@ -215,12 +215,21 @@ struct Clock {
   Paint bronze(0x263230,PLAIN,.013f),hand(0x191c1e,PLAIN,.004f);
   Paint face(lit?0xf9daa8:0xa2aba6,PLAIN,lit?1.03f:.07f);
   Paint ivory(0xffffea,PLAIN,lit?2.45f:.34f);
+  if(pier){
+   face={lit?0xd4e7edu:0xe8e8ddu,PLAIN,lit?.441f:.086f};
+   ivory=bronze;
+  }
   m.circle(p,r*1.35f,Y*1.35f,bronze,48);
   m.circle(p+n*.013f,r*1.218f,Y*1.218f,face,48);
-  m.circle(p+n*.018f,r*.75f,Y*.75f,{lit?0xdaac72u:0x768582u,PLAIN,lit?.8f:.045f},32);
+  if(pier){
+   // The rebuilt Central pier has cool, back-lit dials with simple
+   // concentric rings. The Tsim Sha Tsui tower retains its fretwork.
+   m.circle(p+n*.016f,r*.79f,Y*.79f,bronze,48);
+   m.circle(p+n*.018f,r*.764f,Y*.764f,face,48);
+  }else m.circle(p+n*.018f,r*.75f,Y*.75f,{lit?0xdaac72u:0x768582u,PLAIN,lit?.8f:.045f},32);
   for(int i=0;i<60;i++){
    vec3 u=radial(i*PI/30.f);
-   m.rect(p+n*.019f+u*1.28f,cross(u,n)*(i%5?.033f:.059f),u*.05f,ivory);
+   m.rect(p+n*.019f+u*(pier?1.189f:1.28f),cross(u,n)*(i%5?.033f:.059f),u*.05f,ivory);
   }
   constexpr const char* numerals[]={"XII","I","II","III","IV","V","VI","VII","VIII","IX","X","XI"};
   for(int i=0;i<12;i++){
@@ -241,7 +250,7 @@ struct Clock {
   }
   // The eight-pointed star and the triangular tracery are visible even
   // when the individual numerals are only a few pixels high.
-  for(int i=0;i<8;i++){
+  if(!pier)for(int i=0;i<8;i++){
    auto a=radial(i*PI/4.f)*.744f,b=radial((i+.5f)*PI/4.f)*.489f;
    auto c=radial((i+1)*PI/4.f)*.744f;
    line(a,b,.031f,.042f,ivory);line(b,c,.031f,.042f,ivory);
@@ -275,7 +284,7 @@ struct Clock {
    if(pier){
     auto east=ferry::arcade::axis,south=ferry::arcade::street;
     for(auto n:{-east,east,-south,south})
-     face(m,ferry::arcade::point(0,24.93f,0)+n*2.447f,n,minute,night);
+     face(m,ferry::arcade::point(0,ferry::arcade::dialHeight,0)+n*2.467f,n,minute,night,true);
    }else build(m,minute,night);
    gpu.upload(m);displayed=key;
   }

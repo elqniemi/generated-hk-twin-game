@@ -94,6 +94,41 @@ void wheel(){
  require(triangles(far)<300&&triangles(near)<20000,"wheel detail budget");
 }
 
+void clockGallery(const Landmark&site){
+ using namespace ferry::arcade;
+ auto mesh=site.geometry(skyline.models,1,true);
+ auto shell=site.geometry(skyline.models,1);
+ auto b=checkMesh(mesh);
+ require(abs(b.hi.y-mastTop)<.005f&&site.hi.y>=b.hi.y,"clock mast bounds");
+ require(site.detail(origin+Y*6.f,1).second&&!site.detail(origin+Y*6.f,0).second,
+         "street level gallery selection");
+ require(same(mesh,site.geometry(skyline.models,1,true)),"unstable clock gallery");
+ auto stock=[](const Mesh&g){
+  return std::count_if(g.v.begin(),g.v.end(),[](const Vertex&v){return (v.color>>24)==retail::packageMat;});
+ };
+ require(!stock(shell)&&stock(mesh)>500,"gallery merchandise detail selection");
+ require(!mesh.transparent.empty()&&mesh.transparent.size()%3==0,"missing arch panes");
+ int canopy=0;
+ for(auto i:mesh.transparent){
+  require(i<mesh.v.size(),"invalid glazing index");
+  auto&v=mesh.v[i];auto q=local(v.pos);
+  if(q.y>11.2f){
+   require(v.pos.y>8.85f,"canopy below walking clearance");canopy++;
+  }
+ }
+ require(canopy>60&&mesh.lights.empty(),"street canopy or local light budget");
+ require(triangles(mesh)>triangles(shell)&&triangles(mesh)-triangles(shell)<24000,"extra gallery geometry budget");
+ Mesh dark,lit,next;
+ for(auto n:{-ferry::arcade::axis,ferry::arcade::axis,-street,street}){
+  auto p=point(0,dialHeight,0)+n*2.467f;
+  for(auto*g:{&lit,&dark,&next})landmark_detail::Clock::face(*g,p,n,g==&next?611:610,g!=&dark,true);
+ }
+ checkMesh(lit);
+ require(!same(lit,dark)&&!same(lit,next),"Central backlit dials or hands");
+ std::cout<<"Central gallery "<<triangles(mesh)<<" on foot / "<<triangles(shell)
+          <<" nearby triangles, "<<mesh.transparent.size()/3<<" glazing triangles\n";
+}
+
 void waterfront(const Landmark&cc){
  using namespace landmark_detail;
  auto walk=cc.geometry(skyline.models,1,true);
@@ -333,7 +368,7 @@ int main(int argc,char**argv)try{
   }
  }
  require(elements&&checkedSeed&&blocksSeen>24000&&shore>2000&&podium>750,"incomplete skyline");
- wheel();waterfront(atLayer(28));
+ wheel();waterfront(atLayer(28));clockGallery(atLayer(62));
  std::cout<<photos<<" photographic parts, "<<sites<<" other sites, "<<piers<<" piers\n"
           <<count[1]<<" near / "<<count[0]<<" far triangles, "<<texels[1]<<" near / "<<texels[0]<<" far texels\n"
           <<blocksSeen<<" outlines, "<<points<<" points, "<<shore<<" waterfront district, "<<podium<<" podiums\n"

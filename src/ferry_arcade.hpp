@@ -5,6 +5,7 @@ namespace ferry::arcade {
 // Centre of the four-faced clock in the Lands Department terminal mesh.
 // Local x runs along the two colonnades. Local z points towards the street.
 constexpr u32 building=1103121979u;
+constexpr float dialHeight=25.092f,mastTop=32.713f;
 inline const vec3 origin(-327.31f,0,3617.25f),axis=unit(vec3(.92388f,0,.3826834f)),street=out(axis);
 inline vec3 point(float x,float y,float z){return origin+axis*x+Y*y+street*z;}
 inline vec2 local(vec3 p){return {dot(p-origin,axis),dot(p-origin,street)};}

@@ -5,6 +5,7 @@
 #include "skyline_detail.hpp"
 #include "skyline_central.hpp"
 #include "skyline_piers.hpp"
+#include "skyline_arcade_shops.hpp"
 #include "ferry_piers.hpp"
 #include "skyline_harbour.hpp"
 #include "skyline_sites.hpp"
@@ -152,6 +153,7 @@ struct Landmark {
   landmark_detail::Harbour::quay(geo,layer,level);
   if(layer==28)landmark_detail::promenade(geo,level,onFoot);
   if(layer>=58&&layer<=63)landmark_detail::Piers::build(geo,layer,level);
+  if(layer==62&&level)ferry::arcade::gallery(geo,onFoot);
   if(layer!=62)foundation(geo,level);
   if(layer==61||layer==63)landmark_detail::Piers::passages(geo,layer);
   return geo;
@@ -186,7 +188,7 @@ struct Landmark {
   float d=distance(focus,clamp(focus,lo,hi));
   int level=d<sight::landmarkDetail(quality)?1:0;
   bool pedestrian=level&&quality&&((layer==28&&d<78)||
-       ((layer==69||layer==147)&&d<110)||
+       ((layer==62||layer==69||layer==147)&&d<110)||
        (layer==10&&distance(focus,vec3(946,8,3844))<107));
   return {level,pedestrian};
  }
@@ -243,6 +245,7 @@ struct Skyline {
     o.lo-=vec3(9.5f,0,9.5f);o.hi+=vec3(9.5f,.28f,9.5f);
    }
    if(o.layer==62){
+    o.hi.y=max(o.hi.y,ferry::arcade::mastTop);
     for(int i:{0,ferry::pier::Plaza::cols})for(int j:{0,ferry::pier::Plaza::rows}){
      auto p=ferry::pier::Plaza::site(i,j);
      o.lo=min(o.lo,p);o.hi=max(o.hi,p);

@@ -63,8 +63,8 @@ vec4 bouncedLight(vec3 n){
  vec3 rgb=sampleLight.rgb/max(.075,sampleLight.a);
  return vec4(rgb*rgb,fade*smoothstep(.055,.41,sampleLight.a));
 }
-vec2 visibility(vec3 n,float diff,float dist){
- if(shaded==0||dist>202.)return vec2(1.);
+vec3 visibility(vec3 n,float diff,float dist){
+ if(shaded==0||dist>202.)return vec3(1.);
  vec3 p=P-lightCenter;
  vec3 q=(solarVP*vec4(p+n*pcfStep*123.,1.)).xyz*.5+.5;
  q.z-=.000027+.000029*(1.-diff);
@@ -83,7 +83,8 @@ vec2 visibility(vec3 n,float diff,float dist){
  vec3 u=(zenithVP*vec4(p+n*.43,1.)).xyz*.5+.5;
  float skyfade=smoothstep(.316,.479,max(abs(u.x-.5),abs(u.y-.5)));
  u.z-=.000346;
- float visibility=texture(zenithDepth,u)*1.5;
+ float openSky=texture(zenithDepth,u);
+ float visibility=openSky*1.5;
  float weight=1.5;
  vec2 v=vec2(.807,.591);
  float s=quality>=2?1./218.:1./162.;
@@ -99,7 +100,7 @@ vec2 visibility(vec3 n,float diff,float dist){
   weight+=a;
   v=mat2(-.73737,.67549,-.67549,-.73737)*v;
  }
- return vec2(lit,mix(visibility/weight,1.,skyfade));
+ return vec3(lit,mix(visibility/weight,1.,skyfade),mix(openSky,1.,skyfade));
 }
 // Fixed beads and slower runnels in vertical pane coordinates, in metres.
 // The tilt displaces the reflected street only. The transparent buffer
@@ -675,7 +676,21 @@ void main(){
  vec3 reflection=vec3(0.);
  float lampReach=1.;
  if(exterior){
-  vec2 light=visibility(n,diff,dist);
+  vec3 light=visibility(n,diff,dist);
+  // A solid roof blocks direct rainfall. Keep the more diffuse returning
+  // light of wet shoes near open edges. Reuse the zenith sample, so the
+  // distinction costs no texture reads, ray casts or readbacks.
+  if(shine>.0&&M!=62&&n.y>.65){
+   float dry=(1.-light.z)*(1.-.52*light.y);
+   if(floorMat){
+    rough=mix(rough,.625,.36+.56*dry);
+    shine*=.59-.31*dry;
+   }else if(road||sidewalk||M==46||M==52||M==60||(M>=90&&M<=104)){
+    rough=mix(rough,max(.681,rough),dry);
+    shine*=1.-.902*dry;
+    base*=1.+wet*.246*dry;
+   }
+  }
   float exposed=mix(.169,1.,light.y*(.328+.672*light.y));
   float hemi=clamp(.47+.51*n.y,-.0,1.);
   vec3 fromAbove=mix(vec3(.018,.04,.084),vec3(.391,.491,.638),day);

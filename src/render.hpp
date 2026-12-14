@@ -378,7 +378,7 @@ struct Renderer{
   flushedTriangles=triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-  skyPending=cam.interior<.99f;streetRain=false;rainFront={0,0,1};
+  skyPending=cam.interior<.99f;streetRain=covered=false;rainFront={0,0,1};
   glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);world.set("volumeScale",vec3(0));
   district.bind(world,cam.eye,cam.interior<.99f,quality);mark("sky");
  }
@@ -503,6 +503,7 @@ struct Renderer{
   sunlight.lamps.scatter(post,cam,rainFront,streetRain&&quality>=2&&cam.interior<.17f&&
                           (weather==2||weather==5)&&!std::getenv("HARBOUR_NO_MIST"));
   bool exposed=streetRain&&!covered&&rainFront.z>=-.05f&&cam.interior<.17f;
+  if(!quality&&!exposed)post.set("rain",0.f);
   optics.weather(lens,visualTime(),exposed?climate().rain:0.f);
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");

@@ -345,10 +345,18 @@ void main(){
   col=sqrt(col*col+glow*glow+glow*.206);
  }
  if(quality==0&&rain>.0&&interior<.99){
-  vec2 p=tc*vec2(131.,8.);
-  p.x+=p.y*.9;p.y+=time*9.;
+  // Stagger the velocity, length and phase between neighbouring drops.
+  // This fallback runs on devices without the overhead depth pass.
+  vec2 p=tc*vec2(139.,9.1);
+  p.x+=p.y*(.69+.043*sin(time*.78));
+  float lane=hash(vec2(floor(p.x),19.7));
+  p.y+=lane*47.+time*(6.2+lane*4.9);
   float v=hash(floor(p));
-  col+=vec3(.11,.14,.17)*smoothstep(.75,1.,v)*smoothstep(.91,1.,fract(p.x))*(1.-fract(p.y))*rain*(1.-interior);
+  float a=abs(fract(p.x)-(.20+.61*fract(17.2*v)));
+  float tail=fract(p.y)*mix(1.14,2.51,lane);
+  float streak=smoothstep(.71,1.,v)*(1.-smoothstep(.03,.13,a));
+  float visible=smoothstep(.31,2.6,linearDepth(depth))*smoothstep(.0,.11,tail)*(1.-smoothstep(.14,1.,tail));
+  col+=vec3(.105,.129,.15)*streak*visible*rain*(1.-interior);
  }
 #ifdef STREET_MIST
  if(mistCount>0){

@@ -25,6 +25,14 @@ int main(){
  service.sync(false,7200);
  check(hillside::direction==1,"uphill after landing");
  Explore game;game.init();
+ for(int n=5;n<=23;n++){
+  auto&belt=hillside::machine(n);
+  auto p=belt.point(.55f*belt.run);
+  check(rainShadow::covered(p+Y*1.63f),"rain reaching a covered conveyor");
+  check(!rainShadow::covered(p+Y*47.f),"cover projected into sky");
+ }
+ check(rainShadow::covered(ferry::arcade::point(0,6,0)),"rain under Central clock");
+ check(!rainShadow::covered(ferry::arcade::point(0,35,0)),"dry above clock");
  for(auto mode:{Service::Up,Service::Down,Service::Stopped}){
   game.escalator.select(mode,false);
   game.visitEscalator();

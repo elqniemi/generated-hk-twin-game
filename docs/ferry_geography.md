@@ -1,0 +1,34 @@
+# Ferry courses and shore access
+
+The [Hong Kong Transport Department service directory](https://www.td.gov.hk/en/transport_in_hong_kong/public_transport/ferries/service_details/) identifies the operators, boarding locations and typical crossing times. The game uses representative sailing times. Departure times, gate hardware, berth manoeuvres and the passenger corridors are simulated.
+
+| Operator and timetable | Central berth on Man Kwong Street | Opposite pier | Typical journey | Course source |
+| --- | --- | --- | --- | --- |
+| [Sun Ferry](https://www.sunferry.com.hk/en/route-and-fare/timetable) | Pier 5 | Cheung Chau, San Hing Praya Street | 35–40 minutes by fast ferry | [OSM 306649135](https://www.openstreetmap.org/way/306649135) |
+| [Hong Kong & Kowloon Ferry](https://hkkf.com.hk/en/timetables/central-to-peng-chau/) | Pier 6, western berth | Peng Chau, Lo Peng Street | 25–30 minutes | [OSM 306649158](https://www.openstreetmap.org/way/306649158) |
+| [Star Ferry](https://www.starferry.com.hk/en/service) | Pier 7 | Tsim Sha Tsui, Salisbury Road | About 9 minutes | [OSM 224759247](https://www.openstreetmap.org/way/224759247) |
+
+## Position and direction
+
+[The three course arrays](../src/ferry_courses.hpp) derive from the same [OpenStreetMap](https://www.openstreetmap.org/copyright) Hong Kong snapshot as the background marine traffic. Run `python3 tools/ferry_routes.py` from the repository root with the GIS environment and `raw/hong-kong-latest.osm.pbf`. The generator checks the source point counts before applying the approach edits. New source geometry needs another clearance pass. Course data carries the OpenStreetMap contributors’ ODbL attribution.
+
+The simulation transforms the source ways into Hong Kong 1980 coordinates, in metres relative to 835000 E and 820000 N. Positive X points east and positive Z points south. The local waterline is 0.69 m above Hong Kong Principal Datum. The common course direction runs from Central to the other terminal. Chainage is distance in metres along the smoothed course. Scheduled inbound and outbound lanes separate in open water and meet at the same landing.
+
+The two island services have up to 48 m of additional lateral separation in the shared section of the Western Fairway. The Cheung Chau final turn clears the breakwater. The Peng Chau approach joins the south face parallel to the pier. Both catamarans turn offshore and back along a straight section of the berth approach. The double-ended Star Ferry keeps its bow orientation while changing direction. The result is a game navigation model. It has no real-time navigation, traffic-control or tide data.
+
+## Public landings
+
+The berth axes come from the long edges of the following Lands Department building footprints in `blocks.hk`. The modelled hull centre sits outside each edge, leaving space for the actual deck width, fenders and a short boarding ramp. The offsets and the detailed landing structures are fitted geometry. The source does not identify an exact mooring position for each sailing.
+
+| Terminal | Footprint | Forecourt connection |
+| --- | --- | --- |
+| Central 5 | 1103121045 | Western face to the quay |
+| Cheung Chau | 1109182693 | Northern face to the waterfront |
+| Central 6 | 1103121206 | Western face to the quay |
+| Peng Chau | 1103046964 | Return around the eastern end toward Lo Peng Street |
+| Central 7 | 1103121430 | Western face to the terminal ramp |
+| Tsim Sha Tsui | 1108244376 | Inner face of the western arm through the terminal to the public forecourt |
+
+[The pier approaches](../src/ferry_piers.hpp) share one mitred strip between physics and the visible deck. Public crossings use the quay datum and raised apron of the Central landmark. At Tsim Sha Tsui a passage cuts the lower storey of the U-shaped photographic shell at both mesh detail levels. Its upper deck, roof and original texture coordinates survive. Side rails and the pier end block passage into the water when a vessel is absent. The ship supplies the sliding doors and moving boarding bridge.
+
+Run `harbour_ferry_piers` to check the six docked hull poses and boarding gaps, sweep the separated courses against the terrain, probe both sides and the centre of each walking lane against the pier and landmark meshes, and walk between the city pavement and the gate in both directions. `harbour_ferry` covers scheduled travel, boarding and the return trip.

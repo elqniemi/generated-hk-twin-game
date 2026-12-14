@@ -83,4 +83,26 @@ struct Projection {
   return room;
  }
 };
+
+// Most elevations clear in one sweep. Only split the blocked ones, first
+// by vertical stack, then by floor, so a footbridge can hide a single cage
+// without stripping every balcony above and below it.
+struct WindowClearance {
+ vec3 base,r;
+ float width,pitch,module,reach,room;
+ u32 owner;
+ WindowClearance(vec3 p,vec3 axis,float w,float h,int columns,int floors,float wing,u32 building):
+  base(p),r(axis),width(w),pitch(h/floors),module(w/columns),reach(1.594f+wing),room(reach),owner(building){
+  room=Projection(base,r,width-.038f,h,reach).fit(owner);
+ }
+ float sweep(int column,int first,int count)const{
+  if(room>=reach-.001f)return room;
+  auto p=base+r*((column+.5f)*module-.5f*width)+Y*(pitch*first);
+  return Projection(p,r,module-.038f,pitch*count,reach).fit(owner);
+ }
+ float opening(int column,int floor,float stack,float inset)const{
+  float available=stack>=inset+1.521f?stack:sweep(column,floor,1);
+  return max(0.f,available-inset);
+ }
+};
 }

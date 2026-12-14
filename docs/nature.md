@@ -2,13 +2,27 @@
 
 ## Terrain and planting
 
-Rebuild the native game when changing `src/nature.hpp`. Ship `data/nature.jpg` and `data/nature.glsl` together with the existing `data/nature.hk`. The two world shaders already bind the atlas on texture unit 9. Materials 34–38 cover leaves, bark, trail, granite and regional soil. The solar pass reads blue coverage for leaf shadows. No new uniforms or texture units are required.
+Rebuild the native game when changing `src/nature.hpp`. Ship `data/nature.jpg`, `data/nature.glsl`, `data/nature.hk` and the shared `data/scenery.hk`. The two world shaders bind the same atlas. Materials 34–38 cover leaves, bark, trail, granite and regional soil. The solar pass reads blue coverage for leaf shadows. No new uniforms or texture units are required.
 
 The 5 m habitat grid follows the terrain mesh. Each 160 m tile includes a one-sample border. The game keys each grove to its map position and world seed, so tile loading order does not affect the trees. The park layer can supply measured height, crown span and trunk radius. Nearby trees use tapered rings along curved stems, forks and roots. Taller trees on downhill openings reach over the trail. The leaves grow in twisted, sometimes folded clusters with a stem anchored at the base. Ferns and broad leaves bend along separate midribs. Ridge silhouettes use fewer branches. A tiled image of overlapping crowns takes over on the ground as the understorey disappears.
 
 The trail overlay follows the same terrain triangles and interpolated normals as the hills. At mapped junctions the middle of the dirt tread rises about 24 mm above its edges so that the two worn surfaces meet. Weathering uses continuous world coordinates. On High, steep banks use a vertical texture projection and a mix of stone, moss, soil and litter. Small plants and loose stones use the existing close-range culling groups. Larger plants and trail fixtures use 32 m groups.
 
 The mapped contour walk at Lugard Road follows the sampled hillside. For OSM way 776756376 the live tile keeps the original bridge tag and coordinates, but clears the separate elevated walking profile once the contour path is built. This prevents a second deck above the lookout. The survey layer supplies the railings at the lookout. With `HARBOUR_NO_SURVEY` set, only the steeper sections receive procedural railings.
+
+## Route clearance
+
+[The shared index](../src/scenery_field.hpp) combines building outlines, paths, elevated crossings and measured street and park fixtures. Some trail segments belong to a tile kilometres from their far end. The small `scenery.hk` directory adds the missing owner references without duplicating their geometry. The runtime keeps 128 source chunks and 32 binned neighbourhoods at most. Queries work before the corresponding visible tile loads.
+
+Surveyed tree roots stay at their supplied coordinates. [Clearance checks](../src/scenery_clearance.hpp) trim low limbs where possible and omit impossible overlaps with walking lines, vehicles, decks, fixtures and buildings. Inferred planting also clears the paved shoulder. Stones, ferns, shrubs and grass tufts shrink to fit the verge. Short grass can feather over its edge. Bench checks cover the full seat length. Aerial overhangs remain possible where the underside clears the route.
+
+Rebuild the index after changing `paths.hk`, `streets.hk`, `nature.hk` or `blocks.hk`. The generator reads the shipped packs using the Python standard library. The default check exercises a sample and an unusually long hiking route. The optional scan checks all street and park tree candidates.
+
+```sh
+python3 tools/scenery.py
+cmake --build build --target harbour_scenery_clearance
+build/harbour_scenery_clearance --all
+```
 
 ## Travel menu and native captures
 

@@ -41,7 +41,7 @@ void projections(){
  auto opposite=full;
  opposite.wall(scenery::Building(f),41);
  require(opposite.room>2.91f&&opposite.room<2.99f,"opposite facade did not preserve its half of lane");
- size_t tested=0,fitted=0,shortened=0;
+ size_t tested=0,fitted=0,shortened=0,bays=0,clipped=0,recovered=0;
  for(Key k:{Key{3,-1},Key{4,-1},Key{2,-2},Key{-2,-7},Key{2,24}}){
   for(const auto&building:db.blocks.load(k)){
    Architecture style(building);
@@ -53,10 +53,25 @@ void projections(){
     require(reach>=0&&reach<=retail::bladeReach,"invalid bracket limit");
     ++tested;fitted+=reach>=2.2f;shortened+=reach<retail::bladeReach;
     if(reach>0)require(Projection(p,e.r,.39f,3.8f,reach).fit(building.id)>=reach-.001f,"inconsistent re-fit");
+    if(e.levels<3||e.top<=e.podium+3)continue;
+    int count=frontage::modules(e,style);
+    frontage::WindowClearance mask(at(e.center,e.podium),e.r,e.w,e.top-e.podium,count,e.levels,0,building.id);
+    for(int col=0;col<count;col++){
+     float stack=mask.sweep(col,0,e.levels);
+     for(int level=0;level<min(4,e.levels);level++){
+      float room=mask.opening(col,level,stack,.059f);
+      auto c=at(e.b,e.podium+level*mask.pitch)+e.r*(mask.module*(col+.5f));
+      float limit=Projection(c,e.r,mask.module-.038f,mask.pitch,mask.reach).fit(building.id);
+      require(room<=max(0.f,limit-.059f)+.005f,"batched balcony test missed an obstacle");
+      bays++;clipped+=room<1.13f;recovered+=mask.room<1.13f&&room>=1.13f;
+     }
+    }
    }
   }
  }
  require(tested>50&&shortened>0&&fitted>tested/3,"poor frontage coverage");
+ require(bays>100&&clipped&&recovered,"missing detailed balcony clearance cases");
+ std::cout<<bays<<" window sweeps, "<<clipped<<" restricted, "<<recovered<<" recovered by stack or storey\n";
  std::cout<<fitted<<" / "<<tested<<" street elevations accept projecting signs, "<<shortened<<" need shorter brackets or omission\n";
 }
 

@@ -4,7 +4,7 @@
 
 Build the game and the `harbour_facade` and `harbour_facade_districts` tests against `src/facade.hpp`. The shell and close fittings use the same quality setting. Interior courtyard views share the residential wall material through `frontage::shellWindows(type)` and `frontage::flatOrigin(type)`.
 
-Ship `data/facade.glsl` with the renderer. It uses the existing windows sampler, sky, seed and daylight uniforms. The shop displays and entrance doors use the shared `Mesh::pane` pass and material 47. All other artwork comes from the existing window, shop, poster, lettering and material atlases. There are no new packs, texture units or build dependencies.
+Ship `data/facade.glsl` with the renderer. It uses the existing windows sampler, sky, seed and daylight uniforms. The shop displays and entrance doors use the shared `Mesh::pane` pass and material 47. All other artwork comes from the existing window, shop, poster, lettering and material atlases. The window improvements reuse the existing texture units. The shared clearance checks require `data/scenery.hk`.
 
 Keep `data/facade_edges.hk` and `data/facade_types.hk` in packaged builds. Both are optional at runtime. Without them the original nine broad shop categories still work, but coincident podium and tower fronts can overlap and some trades get generic interiors.
 
@@ -39,17 +39,21 @@ A shop next to a protected approach keeps its displays inside the façade. Canop
 
 An independent public stair has no station mask. The frontage leaves its opening clear, suppressing the fictional tenant where necessary and retaining a mapped name on the fascia. If the stair would hit the standard shop backing, a deeper recess follows the flight towards the measured landing. The recess ends at a glazed entrance and has a maximum depth of 6.3 metres. This is a visual connection. The project still uses its existing walkable paths and collisions. A canopy can occlude a sign. Steep grades, acute corners, overlapping source solids and conflicting rail or canopy geometry can still cause local clipping.
 
-## Glass shader
+## Window lighting and detail levels
 
-The full renderer loads `data/facade.glsl` after the shared shader definitions and before `world.frag`. Materials 21 and 23 share the existing call.
+The full renderer includes [facade.glsl](../data/facade.glsl) before the world shader. Its residential material uses a quarter of the 4 × 4 window atlas per bay. The integer U offset starts at `64 + 128 * skin`. Each elevation has a stable grid, with room addresses counted down from the roof. Both the individual sashes and the one-quad wall refer to these addresses. Changing the camera distance preserves the apartment and office light circuits.
 
-```glsl
-facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough);
-```
+At walking distance each fitted opening is one optical surface behind real frames and hinges. A negative emission tag on material 21 holds width and height in decimetres and a vintage flag. The shader traces the view ray to a floor, ceiling, side or back wall and clips the curtains, furniture, practical lamps and shelves to that room. It adds light from within the apartment to the HDR pass independently of direct sun. The geometry can include a recessed balcony with a glazed guard, a folding shade, a laundry frame or a planter with leaves from the shared foliage atlas. Fast mode samples a single crop per opening.
 
-Material 21 uses the 4 × 4 window atlas. On residential shells, the integer U offset starts at `64 + 128 * skin`. Each module spans a quarter repeat. The 128-repeat range leaves room for the wall phase and up to 160 bays. The full shader removes this offset before choosing window crops, occupants and lighting. The incoming emission encodes the opening, spandrel and age in thousandths. The shader replaces it with the actual light contribution. Individual panes and equipment use their usual atlas coordinates.
+Nearby windows use a [horizontal ray through survey outlines](../src/facade_probe.hpp) to estimate the distance and cornice of the opposite wall. Openings, colours and reflected signs on that wall are inferred. Some reflections will differ from the actual opposite building. At 172–285 m this proxy fades into the atmospheric reflection.
 
-Material 23 carries the spandrel fraction in the same field on tower walls. Panel angles perturb the reflected street slightly. Blinds, partitions and ceiling lights follow a suite grid. Reflections within 295 metres use a world-space proxy for the opposite street, so a particular opposite building may differ from its reflection. Quality zero keeps the separate lightweight material path. The integer atlas offset preserves the repeat in that path.
+On material 23 the office grid records the curtain-wall profile and roof registration. At short range folded fins and refuge-floor ledges stand proud of the façade. At a distance each elevation is a single quad with filtered versions of those same features. The distant skyline uses the same suite addresses where the simplified outlines permit. [The CPU and GPU](../src/facade_circuit.hpp) share an integer hash. Only rooms intersecting the local lighting volume inject diffuse light, so an apartment never needs an entry in the streetlamp list.
+
+## Keeping projections clear
+
+[Projection](../src/facade_projection.hpp) clips opposing footprints, posts, roads, elevated footways and sloping decks to a vertical prism growing out of the wall. Opposing frontages each reserve half of a narrow gap. This protects the inside of a bracket as well as its tip. A blade can shorten or disappear. An obstructed window first loses deep fittings such as grilles or air conditioners, then falls back to flush glazing. One test covers a whole clear elevation. Only blocked elevations require further checks by stack or storey. A separate slot on the pier keeps balcony returns clear of sign brackets.
+
+These tests use the shared [scenery index](nature.md#route-clearance). Contact checks cover mapped obstructions and procedural envelopes. The generated windows and balconies remain exterior detail. A recessed upper room is an optical effect. Street-level stores with a walk-in layout use their own interior and opening geometry.
 
 ## Data and checks
 
@@ -71,10 +75,12 @@ The standalone checks exercise every shop class, ordinary and restricted display
 
 At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,634 retail rows, 202,025 slots and 10,266 mapped shop labels. The transit checks cover 639 portals, 4,656 public flight segments and 10,840 stop flags. Of 652 slots that intersect a public entry, 300 retain space for a narrower display. These counts refer to the current data snapshot.
 
-The district tests check seeded variation, projecting wings, sign and roof bounds, gallery and factory fittings, and the shared landing at Sai Ying Pun exit C. The optional scan compares 24,573 simplified skyline outlines with their corresponding street buildings. It also checks the actual overhanging meshes against terrain. At the default seed 25,668 shop rows have signs projecting beyond 2.42 m, with at least 4.9 m of clearance above ground. This measures terrain height and does not model elevated roads.
+The district tests check seeded variation, projecting wings, sign and roof bounds, gallery and factory fittings, and the shared landing at Sai Ying Pun exit C. The optional scan compares 24,573 simplified skyline outlines with their corresponding street buildings. It also checks the actual overhanging meshes against terrain. The sign scan checks terrain below the blade overhangs. The separate scenery test checks swept road and walkway envelopes, including elevated crossings.
 
 ```sh
-cmake --build build --target harbour_facade_districts harbour_facade
+cmake --build build --target harbour_facade_districts harbour_facade harbour_facade_light harbour_scenery_clearance
+build/harbour_facade_light
+build/harbour_scenery_clearance
 build/harbour_facade_districts --scan
 build/harbour_facade --scan
 ```
@@ -82,6 +88,8 @@ build/harbour_facade --scan
 The project uses the [Geofabrik Hong Kong extract](https://download.geofabrik.de/asia/china/hong-kong.html) dated 12 December 2026, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, and building data from the Hong Kong Lands Department via [CSDI](https://portal.csdi.gov.hk/). See [source credits and terms](sources.md), [station entrances](entrances.md) and [street data](streets.md) for the shared inputs, attribution and redistribution terms. This pass introduces no third-party inputs.
 
 ## Native captures
+
+For a nighttime walk past the loggias at Hing Wah Building use `--ground -212.92 -1373.65 -2.8563 .599 --fov 53 --quality 3 --weather 5`. For Bright Star Mansion use `--ground 2095.92 4620.20 .0711 .544`. Compare with `--weather 1` for morning views. For a curtain wall across a narrow street try `--at 539 55 -104 3 -.19 --fov 54`.
 
 Use the current executable in place of `raw/facade` if needed. The first three views show the same Mong Kok café and jeweller from the front and from opposite ends of the pavement. Watch the sign brackets, counter returns and tabletop against the interior as the viewpoint changes. High-quality stills use four jittered samples. Pass `--samples 1` for a quick check.
 

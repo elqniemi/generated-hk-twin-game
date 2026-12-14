@@ -80,14 +80,56 @@ vec3 reflectedStreet(sampler2D atlas,vec3 p,vec3 n,vec3 v,vec4 survey,vec2 tilt,
  return mix(outside,farField,smoothstep(172.,285.,dist));
 }
 
+// A wall is in its own local frame. Continue the joinery around one
+// corner, so the end of a room is still dressed on a walk past the pane.
+void roomWall(vec2 p,float room,float design,float roll,float aa,
+              inout vec3 surface,inout float lamp){
+ vec3 wood=mix(vec3(.172,.092,.057),vec3(.503,.42,.287),roll);
+ if(design<.302){
+  // Cupboards, splashback, worktop and a warm under-cabinet strip.
+  float panel=trimBox(p-vec2(.51,.246),vec2(.429,.173),aa);
+  panel=max(panel,trimBox(p-vec2(.5,.835),vec2(.499,.163),aa));
+  float seam=abs(fract(p.x*6.)-.5);
+  vec3 oak=wood*(.79+.18*step(.5,p.y)+.11*room);
+  oak*=1.-.44*smoothstep(.439-aa,.49+aa,seam);
+  surface=mix(surface,oak,panel);
+  surface*=1.-.79*trimBox(p-vec2(.5,.684),vec2(.5,.019),aa);
+  float strip=trimBox(p-vec2(.51,.425),vec2(.406,.008),aa);
+  lamp=max(lamp,strip*.48);
+  surface+=vec3(.16,.135,.091)*exp(-abs(p.y-.449)*11.);
+ }else if(design<.692){
+  // A glazed door with a transom and the dark edge of a hanging rail.
+  float x=.218+.41*room;
+  vec2 door=p-vec2(x,.581);
+  float frame=trimBox(door,vec2(.184,.451),aa);
+  float leaf=trimBox(door,vec2(.157,.426),aa);
+  float fan=trimBox(door+vec2(0.,.354),vec2(.148,.061),aa);
+  float knob=trimBox(door-vec2(.109,.041),vec2(.034,.009),aa);
+  surface=mix(surface,wood*.38,frame);
+  surface=mix(surface,wood*(.67+.224*room),leaf);
+  surface+=vec3(.225,.247,.249)*fan+vec3(.497,.41,.247)*knob;
+  surface*=1.-.54*trimBox(p-vec2(.5,.094),vec2(.5,.009),aa);
+ }else{
+  vec2 art=p-vec2(.31+.147*room,.414);
+  float mat=trimBox(art,vec2(.155,.109),aa);
+  float printArea=trimBox(art,vec2(.136,.09),aa);
+  surface*=1.-.784*mat;
+  surface+=mix(vec3(.327,.142,.069),vec3(.065,.195,.211),roll)*printArea;
+  float cabinet=trimBox(p-vec2(.783,.58),vec2(.134,.406),aa);
+  vec2 books=fract(p*vec2(33.,7.));
+  float shelf=step(.16,books.y)*(.105+.17*hash(floor(p*vec2(33.,7.))));
+  surface=mix(surface,wood*.28+shelf*.62,cabinet);
+ }
+}
+
 // Intersect the ray through the opening with the walls, ceiling and rear
-// of one room. A deeper furnishing plane and a pair of gathered sheers sit
-// at different distances from the glass. All dimensions below are metres.
+// of one room. Furnishings, pendant lamps and the gathered sheers occupy
+// separate planes in metres, all masked by the first wall along that ray.
 vec3 roomRadiance(sampler2D atlas,vec2 st,vec2 ray,vec2 span,float old,vec3 reflected,float grazing){
  vec2 cell=floor(st),p=fract(st);
  float roll,suite;
  float lit=flatCircuit(cell,roll,suite);
- float room=hash(cell+seed+8.54);
+ float room=facadeCircuit(cell,181u),design=facadeCircuit(cell,219u);
  vec3 kelvin=flatLamp(suite,roll);
  vec2 fw=clamp(fwidth(st),vec2(.0001),vec2(.07));
  float aa=max(fw.x,fw.y);
@@ -103,55 +145,87 @@ vec3 roomRadiance(sampler2D atlas,vec2 st,vec2 ray,vec2 span,float old,vec3 refl
  bool horizontal=planes.y<min(planes.x,depth);
  vec2 dims=horizontal?vec2(hit.x,across):vec2(side?across:hit.x,hit.y);
  vec2 corners=min(dims,1.-dims);
- float contact=.54+.46*smoothstep(.0,.118,min(corners.x,corners.y));
+ float contact=.39+.61*smoothstep(.0,.118,min(corners.x,corners.y));
  vec3 plaster=mix(vec3(.52,.437,.327),vec3(.632,.685,.654),room);
- vec3 interior=plaster*(.34+.42*contact)*(.99-.46*across);
+ vec3 interior=plaster*(.17+.54*contact)*(.99-.46*across);
  float lamp=0.;
+ bool pendant=design>.46&&room<.74;
  if(horizontal){
   if(dir.y<0.){
-   // A flush diffuser or a pair of parallel fluorescent tubes.
-   vec2 local=dims-vec2(.49,.486);
-   float roundLamp=1.-smoothstep(.041-aa,.059+aa,length(local));
+   vec2 local=dims-vec2(.49,.39+.184*room);
+   float roundLamp=1.-smoothstep(.046-aa,.061+aa,length(local));
    float linear=trimBox(vec2(local.x,abs(local.y)-.041),vec2(.193,.011),aa);
-   lamp=mix(roundLamp,linear,step(.49,room));
-   interior+=vec3(.074+.18*exp(-dot(local,local)*14.));
+   if(!pendant)lamp=mix(roundLamp,linear,step(.49,room));
+   // Recessed perimeter tray and a pair of tubular fittings.
+   float cove=smoothstep(.062-aa,.078+aa,min(corners.x,corners.y));
+   interior*=.66+.34*cove;
+   interior+=vec3(.043+.287*exp(-dot(local,local)*15.));
+   if(design<.31)lamp=max(lamp,.41*trimBox(vec2(abs(local.x)-.278,local.y),vec2(.013,.192),aa));
   }else interior*=.25+.09*cos(dims.y*49.);
- }else{
-  // A cased door or a narrow bookcase and framed print on the rear wall.
-  vec2 art=dims-vec2(.63-.24*room,.414);
-  float mat=trimBox(art,vec2(.155,.109),aa);
-  float printArea=trimBox(art,vec2(.136,.09),aa);
-  interior*=1.-.77*mat;
-  interior+=mix(vec3(.245,.134,.072),vec3(.065,.195,.211),roll)*printArea;
-  float cabinet=trimBox(dims-vec2(.777,.58),vec2(.121,.406),aa);
-  vec2 books=fract(dims*vec2(31.,6.));
-  float shelf=step(.16,books.y)*(.105+.17*hash(floor(dims*vec2(31.,6.))));
-  interior=mix(interior,vec3(.127,.076,.044)+shelf*.62,cabinet);
- }
- // Intermediate objects move independently of the rear wall.
+ }else roomWall(dims,room,design,roll,aa,interior,lamp);
+
+ // The ceiling plane hides every fitting beyond the actual room.
  float z=1.09+room*.76;
  vec2 mid=p+dir*z;
  float console=trimBox(mid-vec2(.378+.21*room,1.036),vec2(.417,.239),aa);
- float screen=trimBox(mid-vec2(.633,.643),vec2(.214,.121),aa)*step(.51,roll);
  float before=step(z,t);
- interior*=1.-max(screen,console)*before*.86;
- // Fixed curtain plane. The cloth pattern stays registered to each gather.
+ float screen=0.;
+ if(design>.302&&design<.738&&roll>.382){
+  // A television rests on a stand over the console. Keep both in the
+  // same room plane and tint the wall behind an active screen.
+  vec2 q=mid-vec2(.282+.407*room,.642);
+  float frame=trimBox(q,vec2(.219,.123),aa);
+  float leg=trimBox(q-vec2(0.,.137),vec2(.027,.033),aa);
+  screen=trimBox(q,vec2(.208,.112),aa)*(.22+.58*roll);
+  screen*=.71+.28*smoothstep(-.075,.035,q.y-.03*cos(22.*q.x));
+  console=max(console,max(frame,leg));
+  interior+=vec3(.017,.041,.087)*exp(-dot(q,q)*8.)*before;
+ }else if(design>.74){
+  // A floor lamp beside the bookcase. Its tapered shade projects over
+  // the rear wall, except when the side wall intercepts the ray first.
+  vec2 q=mid-vec2(.192+.538*room,.407);
+  float post=trimBox(q-vec2(0.,.371),vec2(.009,.345),aa);
+  float shade=trimBox(q,vec2(max(.013,.109+.417*q.y),.094),aa);
+  float bulb=trimBox(q-vec2(0.,.088),vec2(.121,.014),aa);
+  interior*=1.-post*before*.84;
+  lamp=max(lamp,(shade*.38+bulb*.723)*before);
+ }
+ interior*=1.-console*before*.912;
+ lamp*=1.-console*before;
+ if(pendant){
+  float depthLamp=.698+.476*room;
+  vec2 q=p+dir*depthLamp-vec2(.356+.343*roll,.116+.163*room);
+  float wire=trimBox(q+vec2(0.,.171),vec2(.0038,.168),aa);
+  float drop=trimBox(q,vec2(.096+.398*q.y,.073),aa);
+  float rim=trimBox(q-vec2(0.,.072),vec2(.124,.014),aa);
+  float visible=step(depthLamp,t);
+  float shade=max(wire,drop)*visible;
+  interior=mix(interior,vec3(.17,.145,.116),shade);
+  lamp=lamp*(1.-shade)+(.17*drop+.897*rim)*visible;
+ }
+ // Some residents draw the curtains fully. Others use a tieback, a
+ // single side curtain or a translucent shade across just the upper sash.
  vec2 q=p+dir*.122;
- float part=.061+.429*room;
- float tuck=abs(q.x-.48+.08*roll);
- float fabric=smoothstep(.5-part-aa,.5-part+aa,tuck)*step(.135,t);
+ float part=.021+.413*room;
+ float tie=1.-.713*exp(-((q.y-.65)*(q.y-.65))*8.)*step(.47,roll);
+ float a=part*tie*(design<.32?.128:.98),b=part*tie;
+ float mask=max(a-q.x,q.x-1.+b);
+ float fabric=smoothstep(-aa,aa,mask)*step(.135,t);
  float pleat=cos(68.*q.x+1.7*sin(17.*q.x+roll)+.58*q.y);
  vec2 crop=vec2(32.,1028.)/1254.+clamp(q,0.,1.)*vec2(63.,137.)/1254.;
  vec3 lace=textureGrad(atlas,crop,dFdx(st)*vec2(.05,.109),dFdy(st)*vec2(.05,.109)).rgb;
  vec3 cloth=mix(vec3(.58,.65,.66),vec3(.709,.518,.388),old*roll);
- cloth*=(.43+.32*lace)*(.89+.274*pleat);
+ cloth*=(.42+.32*lace)*(.89+.274*pleat);
+ float head=trimBox(q-vec2(.5,-.029),vec2(.55,.049+.094*roll),aa);
+ cloth*=1.-.28*head;
+ fabric=max(fabric,head);
  interior=mix(interior,cloth,fabric*.854);
  float border=min(min(p.x,p.y),min(1.-p.x,1.-p.y));
  vec3 light=vec3(.004,.008,.015)+vec3(.114,.129,.143)*day;
- light+=kelvin*lit*(.73+.24*roll)*(.98-.69*day);
+ light+=kelvin*lit*(.69+.33*roll)*(.98-.69*day);
  vec3 source=interior*light;
  source+=kelvin*lamp*lit*(1.-fabric*.88)*(2.68-1.42*day);
- source+=vec3(.025,.108,.216)*screen*before*(1.-fabric)*(.31+.69*lit)*(1.-day);
+ source+=vec3(.037,.124,.197)*screen*before*(1.-fabric)*(.41+.59*lit)*(1.-day);
  // Fresnel return and a dark gasket in contact with the frame.
  float fres=.089+.474*grazing+.094*day;
  return mix(source,reflected*reflected,fres)*(.57+.43*smoothstep(.0,.043,border));

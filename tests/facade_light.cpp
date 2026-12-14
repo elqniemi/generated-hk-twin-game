@@ -76,6 +76,47 @@ void registration(){
  require(glass.v.at(3).uv==frontage::towerGrid(e,t)&&glass.v.front().emit<0,"missing surveyed tower section");
 }
 
+
+// Check complete mesh extents including the ends of angled stays, folded
+// sills, floating panes and the corners of instanced compressor cases.
+void fittings(){
+ size_t glass=0,cages=0,flush=0;
+ std::set<int> profiles;
+ for(int i=1;i<=4096;i++){
+  u32 id=hash32(i);
+  RNG rng(id);
+  bool balcony=rng.yes(.51f);
+  float w=rng.range(2.42f,3.54f),h=rng.range(2.46f,4.14f);
+  float opening=rng.range(.725f,.885f),span=rng.range(.28f,.42f);
+  frontage::BayFinish finish{balcony?0:rng.range(.21f,.493f),true,true,true,townscape::Skin(i%6),rgb(0x337760)};
+  finish.clearance=rng.range(.082f,1.596f);
+  finish.bracket=i%2;finish.top=true;finish.stack=id*72;finish.cell=vec2(324,i%47);
+  Mesh m;
+  frontage::fittedCasement(m,{},X,w,h,vec3(.8f),id,2,.75f,balcony,opening,span,chrome,finish);
+  require(m.idx.size()>=6,"lost window in a tight opening");
+  auto check=[&](vec3 p){
+   require(p.y>=-.01f&&p.y<=h+.001f,"fitting cuts fascia or roof");
+   require(abs(p.x)<=.5f*w+.001f&&p.z<=finish.clearance+.001f,"fitting outside available bay");
+  };
+  for(auto&v:m.v)check(v.pos);
+  for(auto&b:m.boxes){
+   auto half=(abs(b.r)+abs(b.n)+abs(b.u))*.5f;
+   check(b.center-half);check(b.center+half);
+  }
+  if(finish.clearance<.374f){require(m.v.size()==4&&m.boxes.empty(),"tight wall should be flush");flush++;}
+  glass+=!m.transparent.empty();
+  if(i<128){
+   Mesh bars;
+   frontage::grille(bars,{},X,2.38f,1.43f,.51f,id,chrome);
+   if(!bars.boxes.empty())cages++;
+   profiles.insert(int(bars.v.size()));
+   for(auto&v:bars.v)require(v.pos.z<.51f&&abs(v.pos.x)<=1.191f,"grille folded outside frame");
+  }
+ }
+ require(glass>25&&flush>500&&cages>100&&profiles.size()>5,"missing fitted glazing or cage styles");
+ std::cout<<"4096 fitted bays, "<<glass<<" glazed guards, "<<flush<<" flush openings, "<<profiles.size()<<" grille meshes\n";
+}
+
 void transport(){
  auto f=house();
  auto source=[&](vec3 at,float night){
@@ -107,6 +148,6 @@ void transport(){
 }
 int main()try{
  db.init();
- reflection();registration();transport();
+ reflection();registration();fittings();transport();
  std::cout<<"Facade survey, apartment registration and diffuse lamp checks passed\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}

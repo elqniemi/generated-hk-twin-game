@@ -858,8 +858,9 @@ void services(Mesh& m,vec3 p,vec3 r,float w,float h,float fh,int high,int lod,u3
   if(pair&&k%2==0)m.bar(q-r*.11f,q-r*.25f-Y*.175f-n*.218f,.047f,.045f,pipe);
   if(rng.yes(.57f)){
    vec3 elbow=q+Y*(fh*.34f);
-   m.bar(elbow,elbow+r*.226f+Y*.212f,.061f,.063f,pipe);
-   m.bar(elbow+r*.226f+Y*.212f,elbow+r*.226f+Y*.212f-n*.287f,.064f,.061f,pipe);
+   auto bend=elbow-r*.226f+Y*.212f;
+   m.bar(elbow,bend,.061f,.063f,pipe);
+   m.bar(bend,bend-n*.287f,.064f,.061f,pipe);
   }
  }
 }
@@ -930,6 +931,8 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
  if(level>1&&e.levels-high<=3)high=e.levels;
  int count=frontage::modules(e,t);
  frontage::Wings wings(e,t,count,economical,f.id);
+ frontage::WindowClearance openings(at(e.center,low),r,e.w,height,count,e.levels,
+                                    wings.span?wings.reach:0.f,f.id);
  frontage::Reflection street;
  if(!economical&&e.cls)street=frontage::Reflection::sample(e.center,e.n,f.id);
  float bw=e.w/count,h=high*fh;
@@ -954,7 +957,12 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
   RNG profile(hash32(e.id+u32(j)*8191u));
   float depth=!balcony&&e.cls&&bw>2.f&&profile.yes(t.old?.39f:.67f)?profile.range(.219f,.493f):0.f;
   float projection=wings.contains(j)?wings.reach:0.f;
-  frontage::upperBay(m,e,t,q+n*projection,bw,fh,j,high,depth,balcony);
+  float free=openings.sweep(j,0,e.levels);
+  if(high<e.levels&&(balcony||depth>0.f)){
+   float need=projection+.059f+(balcony?.912f:depth+.134f);
+   float above=free>=need?free:openings.sweep(j,high,e.levels-high);
+   if(above>=need)frontage::upperBay(m,e,t,q+n*projection,bw,fh,j,high,depth,balcony);
+  }
   float pier=clamp((1.f-t.opening)*bw*.65f,.113f,.46f);
   vec3 pierColor=local.yes(.24f)?t.accent:t.paint;
   if(t.skin==townscape::Ceramic&&j%5>=3)pierColor=mix(t.paint,rgb(0xf6e9ce),.59f);
@@ -965,11 +973,12 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
   m.box(pillar+Y*(straight*fh*.5f),r,pier,straight*fh,.18f,surface);
   if(straight<high)m.box(pillar+n*projection+Y*((high+straight)*fh*.5f),r,pier,(high-straight)*fh,.18f,surface);
   if(local.yes(t.old?.41f:.211f)||(t.old&&j==count-1&&e.cls)){
-   auto pipe=q+r*(bw*.5f-.085f);
+   auto pipe=q+r*(bw*.5f-.153f);
    // Terminate on a clear floor band above high canopies or stair roofs.
    int start=0;
    while(start<straight&&frontage::transit().hit(pipe+Y*(fh*start),r,.593f,-.044f,.352f,fh))++start;
-   if(start<straight)frontage::services(m,pipe+Y*(fh*start),r,bw,(straight-start)*fh,fh,straight-start,level,e.id+u32(j)*42677u);
+   if(start<straight&&(free>.444f||openings.sweep(j,start,straight-start)>.444f))
+    frontage::services(m,pipe+Y*(fh*start),r,bw,(straight-start)*fh,fh,straight-start,level,e.id+u32(j)*42677u);
   }
   for(int k=0;k<high;k++){
    u32 id=hash32(e.id^u32(j+4)*0x9e3779b9u^u32(k+1)*17171u);
@@ -980,12 +989,20 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
    frontage::BayFinish finish{depth,t.old,!t.publicUse,k==0,e.cls?t.skin:townscape::Plain,t.accent};
    finish.street=street;
    finish.cell=frontage::roomGrid(e)+vec2(j,e.levels-k-1);
+   finish.top=k+1==high;
+   finish.stack=hash32(e.id+u32(j)*432937u);
+   finish.bracket=e.shop&&k*fh<townscape::signZone(t.street);
+   finish.clearance=openings.opening(j,k,free,.059f+(k>=straight?projection:0.f));
    // A high bus flag can reach a low residential apron. Retain the window
    // and omit projecting fittings where the roof or flag needs the space.
-   if(clearance){finish.depth=0;finish.clothes=false;finish.skin=townscape::Plain;}
+   if(clearance){
+    finish.depth=0;finish.clothes=false;finish.skin=townscape::Plain;
+    finish.clearance=min(finish.clearance,.359f);
+   }
    frontage::fittedCasement(m,ground,r,bw,fh,t.paint,id,detail,clearance?0.f:t.ac,balcony&&!clearance,t.opening,t.spandrel,frame,finish);
   }
  }
- if(level>=2&&e.w>3.9f&&t.old&&!frontage::transit().hit(p,r,e.w,0,.68f,.95f))
+ if(level>=2&&e.w>3.9f&&t.old&&!frontage::transit().hit(p,r,e.w,0,.68f,.95f)&&
+    (openings.room>.79f||frontage::Projection(p,r,e.w-.03f,.95f,.71f).fit(f.id)>.70f))
   frontage::cableRun(m,p,r,e.w,e.id,count);
 }

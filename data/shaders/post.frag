@@ -128,6 +128,14 @@ vec2 rings(vec2 p,float t){
  return v/max(.008,d)*pulse;
 }
 
+// A horizon lookup can land on the near handrail of the boat we are
+// standing on. Only geometry beyond the water point can reflect in it.
+// Soften just the contact interval to keep the true waterline continuous.
+float harbourVisible(vec2 uv,float z){
+ float surface=linearDepth(textureLod(depthTex,uv,0.).x);
+ return smoothstep(.824,.986,surface/max(.01,z));
+}
+
 // Intersect the reflected ray with the opaque colour pass. Distances
 // along the projected line are homogeneous; at fraction f along that
 // line the ray has depth z/(1-f). This needs a single projection rather
@@ -187,7 +195,7 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  vec3 spec=sampleColour.rgb;
  float fresnel=pow(max(0.,1.-abs(d.y)),2.35);
  float weight=(.144+.524*fresnel)*coverage*mix(.19,1.,lowView);
- weight*=1.-smoothstep(.74,.959,sampleColour.a);
+ weight*=(1.-smoothstep(.74,.959,sampleColour.a))*harbourVisible(u,z);
  vec3 reflected=mix(colour,spec*vec3(.746,.828,.862),weight);
  if(day<.67&&quality>0&&range<3730.){
   // A second, rougher lobe picks up bright waterfront sources under a
@@ -200,7 +208,7 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
   vec3 bright=max(vec3(.0),source-(.212+.76*day));
   float sparkle=smoothstep(-.625,.466,chop.z+.653*chop.w);
   float tail=(1.-smoothstep(.067,.578,abs(d.y)))*cov*(1.-day)*mix(.13,1.,lowView);
-  reflected+=bright*tail*(.119+.817*sparkle);
+  reflected+=bright*tail*(.119+.817*sparkle)*harbourVisible(edge,z);
   // A low, luminous source such as a passenger saloon can occupy only
   // one coarse ray interval. Integrate its broader reflection separately
   // at ferry-window height, using the measured depth to reject sky hits.

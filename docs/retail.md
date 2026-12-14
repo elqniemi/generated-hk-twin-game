@@ -53,4 +53,4 @@ build/harbour_retail --world
 build/harbour_retail --grocers
 ```
 
-The packaged atlas in `data/packaging.jpg` contains 55 product designs and 11 notices. Run `python3 tools/packaging.py` with Pillow, Lato and Noto CJK to reproduce the artwork. Both street rooms and indoor markets use these labels on physical fixtures.
+The packaged atlas in `data/packaging.jpg` contains 55 product designs and 11 notices. Run `python3 tools/product_labels.py` with Pillow, Lato and Noto CJK to reproduce the artwork. Both street rooms and indoor markets use these labels on physical fixtures.

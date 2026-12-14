@@ -25,6 +25,21 @@ struct Surface{
   vec3 u=r*w*.5f;
   groundPoly(m,{p-u,p+u,q+u,q-u},c,lift,.235f,bridge);
  }
+ // The surveyed seafloor is a perfectly flat zero surface in open water.
+ // Include both far edges and the fitted half-grid. Never infer a clear
+ // tile from corner samples alone. Islands and reclaimed land can be tiny.
+ static bool flatBed(Key k){
+  int x=k.first*64,z=k.second*64;
+  if(db.level(x,z)!=0||db.level(x+32,z+32)!=0)return false;
+  for(int j=0;j<=64;j+=16)for(int i=0;i<=64;i+=16){
+   auto&patch=db.patch(x+i,z+j);
+   for(int row=0;row<(j==64?1:16);row++){
+    auto p=patch.h.data()+row*Ground::stride;
+    for(int col=0;col<(i==64?1:16);col++)if(p[col]!=0)return false;
+   }
+  }
+  return true;
+ }
  static void terrain(Mesh&m,Key k,bool city,int lod=2,const quays::Strip* bank=nullptr){
   bool changed=bank&&(!bank->lookup.empty()||!bank->decks.empty());
   const int left=k.first*64,top=k.second*64;
@@ -43,6 +58,11 @@ struct Surface{
    auto a=sample(i,j),b=sample(i,j+size),c=sample(i+size,j),d=sample(i+size,j+size);
    m.idx.insert(m.idx.end(),{a,b,c,c,b,d});
   };
+  if(!changed&&!MeshElements::keepBed&&flatBed(k)){
+   // Keep the plane available to submerged views, at its surveyed height.
+   // Shoreline tiles and their shared boundary samples use the full fit.
+   quad(0,0,64);return;
+  }
   if(lod==0&&!changed){
    // A ten-metre interior with the full-resolution perimeter. Matching
    // every adjacent height avoids opening a slit against a finer tile.

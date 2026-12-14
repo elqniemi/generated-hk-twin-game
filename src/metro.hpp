@@ -34,7 +34,9 @@ struct Cluster{
   lo=vec3(1e7);hi=vec3(-1e7);
   for(auto&v:m.v)include(v.pos);
   for(auto&b:m.boxes){vec3 d=(abs(b.r)+abs(b.u)+abs(b.n))*.5f;include(b.center-d);include(b.center+d);}
-  lights.swap(m.lights);gpu.upload(m);m=Mesh();
+  int bed=lo.y<.34f&&gpu.packets.kind==PacketList::Ground&&!MeshElements::keepBed?
+          MeshElements::splitBed(m):0;
+  lights.swap(m.lights);gpu.upload(m);gpu.bed=bed;m=Mesh();
  }
  bool visible(const Camera&c,float range,float vert=1e5)const{
   vec3 p=clamp(c.eye,lo,hi);if(abs(p.y-c.eye.y)>vert||len2(p-c.eye)>range*range)return false;

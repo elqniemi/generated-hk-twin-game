@@ -432,7 +432,10 @@ struct Renderer{
   }
  }
  void draw(const GPU&g){
-  triangles+=PacketList::enabled&&!local?g.drawVisible(inst,cam):g.draw(inst);draws+=int(g.indices>0)+int(g.cubes>0);
+  bool packets=PacketList::enabled&&!local;
+  bool aboveWater=!packets&&!local&&cam.eye.y>1.f;
+  triangles+=packets?g.drawVisible(inst,cam):g.draw(inst,aboveWater);
+  draws+=int(g.indices>(aboveWater?g.bed:0))+int(g.cubes>0);
   // Let llvmpipe rasterize early batches while this thread culls and
   // submits the rest. Flush at most four times per frame.
   constexpr int batch=6000;

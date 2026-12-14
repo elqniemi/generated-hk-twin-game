@@ -5,6 +5,55 @@ void require(bool ok,const char*reason){
  if(!ok)throw std::runtime_error(reason);
 }
 
+void seabed(){
+ bool original=MeshElements::keepBed;
+ size_t samples=0,flat=0,submerged=0,originalCount=0,visible=0;
+ std::set<Key> tiles;
+ for(auto p:{vec3(-65,2.4f,3220),vec3(-4500,2.4f,5520),vec3(720,12.41f,3386),vec3(-446,490,1765)}){
+  Key q=key(p);
+  for(int i=-5;i<=5;i++)for(int j=-5;j<=5;j++){
+   Key k{q.first+i,q.second+j};float d=dist(center(k),p);
+   if(d>=830||!tiles.insert(k).second)continue;
+   quays::Strip bank;bank.load(k);
+   Mesh before,after;
+   int lod=City::tileLevel(d,3);
+   MeshElements::keepBed=true;Surface::terrain(before,k,true,lod,&bank);
+   MeshElements::keepBed=false;Surface::terrain(after,k,true,lod,&bank);
+   originalCount+=before.idx.size();
+   if(before.idx.size()!=after.idx.size()){
+    require(after.v.size()==4&&after.idx.size()==6,"bad seafloor plane");
+    for(int u=0;u<=64;u++)for(int v=0;v<=64;v++){
+     require(db.level(k.first*64+u,k.second*64+v)==0,"submerged shortcut hid a contour");
+     samples++;
+    }
+    flat++;
+   }
+   // Add a non-terrain object entirely below the waterline and a face
+   // which reaches into the wave band. Both must remain in the main pass.
+   after.tri(X,Z,X+Z,0xececec);
+   after.tri(X,Z,X+Z+Y*.42f,{0xececec,GROUND});
+   vector<u32> normal,deep;
+   for(size_t t=0;t<after.idx.size();t+=3){
+    bool under=true;
+    for(size_t k=0;k<3;k++){
+     auto&v=after.v.at(after.idx[t+k]);auto mat=v.color>>24;
+     under&=(mat==GRASS||mat==GROUND)&&v.pos.y<.34f;
+    }
+    auto&target=under?deep:normal;
+    target.insert(target.end(),after.idx.begin()+t,after.idx.begin()+t+3);
+   }
+   size_t n=MeshElements::splitBed(after);
+   require(n==deep.size()&&std::equal(normal.begin(),normal.end(),after.idx.begin())&&
+           std::equal(deep.begin(),deep.end(),after.idx.end()-n),"seabed clipping changed visible topology");
+   submerged+=n/3;visible+=normal.size()-6;
+  }
+ }
+ MeshElements::keepBed=original;
+ std::cout<<flat<<" open water tiles, "<<samples<<" survey points, "
+          <<submerged<<" submerged triangles omitted, "<<originalCount/3<<" -> "<<visible/3<<" above-water triangles\n";
+ require(flat>90&&submerged>16000&&visible<originalCount*3/4,"unbounded open-water terrain");
+}
+
 void terrain(vec3 eye,int quality){
  HorizonData m;m.build(eye,quality);
  int extent=sight::outerRing(quality)*20;
@@ -151,6 +200,7 @@ int main(){
  require(model.detail({-480,23,17},3)==pair<int,bool>(1,false),"Ultra landmark range");
  require(model.detail({-480,23,17},2)==pair<int,bool>(0,false),"High landmark range");
  require(model.detail({-55,23,17},2)==pair<int,bool>(1,true),"close survey model");
+ seabed();
  streetLamps();
  districts();
 }

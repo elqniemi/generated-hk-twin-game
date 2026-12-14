@@ -146,6 +146,31 @@ struct Mesh{
 // must preserve the generator's exact ordering instead.
 struct MeshElements {
  enum Layout {Shared,Short,Wide};
+ static inline bool keepBed=std::getenv("HARBOUR_NO_SEABED_CULL")!=nullptr;
+ // The water is opaque. Pack only completely submerged base terrain
+ // after the normal draw range. The lowest displaced water surface is
+ // 0.534 m, leaving a margin even during peak chop. All other geometry,
+ // including bridges, shore trim and tunnel interiors, stays in order.
+ static int splitBed(Mesh&m){
+  auto below=[&](u32 i){
+   auto&v=m.v[i];u32 mat=v.color>>24;
+   return v.pos.y<.34f&&(mat==GROUND||mat==GRASS);
+  };
+  vector<u32> hidden;
+  size_t end=0;
+  for(size_t i=0;i<m.idx.size();i+=3){
+   auto p=m.idx.data()+i;
+   if(below(p[0])&&below(p[1])&&below(p[2])){
+    if(hidden.empty())hidden.reserve(m.idx.size()-i);
+    hidden.insert(hidden.end(),p,p+3);
+   }else{
+    if(i!=end)std::copy(p,p+3,m.idx.data()+end);
+    end+=3;
+   }
+  }
+  std::copy(hidden.begin(),hidden.end(),m.idx.begin()+end);
+  return int(hidden.size());
+ }
  static const vector<u16>& quads(){
   static const vector<u16> sequence=[]{
    vector<u16> out;out.reserve(4096*6);
@@ -182,7 +207,7 @@ struct GPU{
  }
 #endif
  GLuint vao=0,vbo=0,ibo=0,inst=0,boxvao=0;
- int indices=0,cubes=0,panes=0;
+ int indices=0,cubes=0,panes=0,bed=0;
  MeshElements::Layout layout=MeshElements::Wide;
  static inline GLuint unitVBO=0,unitIBO=0,quadIBO=0;
  GLenum indexType()const{return layout==MeshElements::Wide?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT;}
@@ -196,7 +221,7 @@ struct GPU{
   if(inst)glDeleteBuffers(1,&inst);
   if(boxvao)glDeleteVertexArrays(1,&boxvao);
   glDeleteVertexArrays(1,&vao);vao=vbo=ibo=inst=boxvao=0;
-  indices=cubes=panes=0;
+  indices=cubes=panes=bed=0;
  }
  static void attr(int loc,int size,GLenum type,int stride,size_t offset,int divisor=0){
   glEnableVertexAttribArray(loc);glVertexAttribPointer(loc,size,type,type==GL_FLOAT?GL_FALSE:GL_TRUE,stride,(void*)offset);
@@ -222,7 +247,7 @@ struct GPU{
   meshes+=!vao;objects+=!vao;
 #endif
   if(!vao)glGenVertexArrays(1,&vao);
-  indices=m.idx.size();cubes=m.boxes.size();panes=m.transparent.size();
+  indices=m.idx.size();cubes=m.boxes.size();panes=m.transparent.size();bed=0;
   if(cubes&&!boxvao){
 #ifndef __EMSCRIPTEN__
    objects+=2;
@@ -302,12 +327,13 @@ struct GPU{
   }
   return count/3+12*number;
  }
- int draw(int u)const{
-  if(indices){if(u>=0)glUniform1i(u,0);glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,indices,indexType(),nullptr);}
+ int draw(int u,bool surface=false)const{
+  int n=indices-(surface?bed:0);
+  if(n){if(u>=0)glUniform1i(u,0);glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,n,indexType(),nullptr);}
   if(cubes){
    glEnable(GL_CULL_FACE);glUniform1i(u,1);glBindVertexArray(boxvao);
    glDrawElementsInstanced(GL_TRIANGLES,36,GL_UNSIGNED_INT,nullptr,cubes);glDisable(GL_CULL_FACE);
   }
-  return indices/3+12*cubes;
+  return n/3+12*cubes;
  }
 };

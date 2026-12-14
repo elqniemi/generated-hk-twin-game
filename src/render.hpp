@@ -27,7 +27,7 @@ struct Shader{
    if(file==fs)source+="const float cameraFar="+std::to_string(sight::farPlane)+";\n";
    if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
    if(file=="lite.frag")source+="#define TRAIL_LITE\n";
-   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/trails.glsl")+slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl")+slurp("data/shaders/harbour_signs.glsl");
+   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/trails.glsl")+slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl")+slurp("data/shaders/harbour_signs.glsl")+slurp("data/shaders/city_lights.glsl");
    if(file=="world.frag")source+=slurp("data/facade.glsl");
    if(file=="post.frag")source+=slurp("data/shaders/street_mist.glsl");
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();

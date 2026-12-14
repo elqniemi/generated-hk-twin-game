@@ -51,7 +51,11 @@ struct Distant{
   float yaw=round(atan2(c.dir.x,-c.dir.z)/step)*step;
   float pitch=clamp(round(asin(clamp(c.dir.y,-1.f,1.f))/step)*step,-1.566f,1.566f);
   vec3 newDirection(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
-  int w=max(128,r.w),h=max(96,r.h);
+  // The cache lens is 37% wider than the final camera. Recover most
+  // of the extra angular pitch on small screens without exceeding the
+  // presentation resolution or enlarging an already large buffer.
+  float density=clamp(min(1130.f/max(1,r.w),1.f/r.ratio),1.f,1.31f);
+  int w=max(128,int(round(r.w*density))),h=max(96,int(round(r.h*density)));
   if(!target||w!=width||h!=height||angle!=newAngle||aspect!=ratio||nearPlane!=c.nearPlane||sight!=newDirection||
      signature!=seed||sky!=r.weather||anchor!=newAnchor||tile!=horizonTile){
    signature=seed;sky=r.weather;angle=newAngle;aspect=ratio;tile=horizonTile;nearPlane=c.nearPlane;

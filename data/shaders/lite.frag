@@ -80,10 +80,15 @@ void main(){
   vec3 colour=M==47&&E<-.5?vec3(.49,.68,.72):C;
   frag=vec4(colour+.086*abs(reflect(-v,n).y),.115+.42*rim*rim);return;
  }
- vec3 a=C;
+ vec3 a=C,windowsAtNight=vec3(0.);
  float emit=E,shine=0.;
  if(M==44){
   a=texture(landmark,uv).rgb;emit=.14;
+  if(E>=0.&&day<.98){
+   windowsAtNight=surveyLights(P,n,C,E,a)*(1.-smoothstep(.085,.45,abs(n.y)));
+   a*=mix(vec3(.58,.68,.77),vec3(1.),day);
+   emit=.08;
+  }
   if(E<0.){emit=.08-E*(1.-day);a*=mix(vec3(1.,.84,.64),vec3(1.),day);}
  }else if(M==45||M==23){
   if(M==45&&length(diff.xz)<inner)discard;
@@ -105,13 +110,19 @@ void main(){
   float glazing=(1.-frame)*(1.-sill);
   float suites=1.-smoothstep(.24,1.3,max(px.y,px.x*(office?.33:.5)));
   float blinds=1.-smoothstep(.12,.75,fract(grid.y)+.5*roll);
-  float cover=mix(.17,lit,suites)*(1.-day);
+  float block=clusterLight(uv,px,floor(C.xy*255.+.5));
+  float cover=mix(.024+.238*block,lit,suites)*(1.-day);
   float style=mod(floor((uv.y-256.)/128.),5.);
   float interval=style==1.?2.:style==3.?4.:style==4.?5.:6.;
   float rib=office&&uv.y>=256.?facadeStrip(grid.x,interval,.108,px.x):0.;
   float light=glazing*(1.-.86*rib)*cover*(.69+.235*floorKey+.146*roll-.32*blinds);
-  a=mix(C*(.44+.24*glazing+.22*rib),sqrt(lamp),light);
-  emit=.039+.041*glazing+.66*light;
+  a=C*(.63-.322*glazing+.19*rib);
+  emit=.047+.062*glazing;
+  if(uv.y>=255.&&abs(n.y)<.9)
+   windowsAtNight=lamp*light*(office?.767:.563)*(1.-day);
+  else if(M==23){
+   a=mix(a,sqrt(lamp),light);emit+=.66*light;
+  }
   if(M==45&&uv.y<255.){a=C*.72;emit=.017;}
   if(M==45&&abs(n.y)>.9){a=roofOrtho(P.xz,C*.82,landscape);emit=.02;}
  }else if(M==63){
@@ -249,6 +260,12 @@ void main(){
  // light is linear, and albedo lives in the display-like working space.
  if(inside==0&&day<.6)light=mix(light,sqrt(max(light,vec3(.0))),.53*(1.-day));
  vec3 col=a*(light+emit);
+ if((M==44||M==45||M==23)&&day<.98){
+  float gain=weather==0?1.+1.72*smoothstep(330.,1870.,dist):1.;
+  col=sqrt(col*col+windowsAtNight*gain);
+ }
  float k=inside==0?airDensity(dist,P.y):.002;
- frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);
+ vec3 air=inside==0?airColor():vec3(.24,.31,.34);
+ if(weather==0&&inside==0)air+=duskHorizon(-v);
+ frag=vec4(mix(col,air,min(1.,dist*k/(1.+dist*k*.77))),shine);
 }

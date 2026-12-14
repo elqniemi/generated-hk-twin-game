@@ -214,15 +214,6 @@ vec3 roomRadiance(sampler2D atlas,vec2 st,vec2 ray,vec2 span,float old,vec3 refl
  return mix(source,reflected*reflected,fres)*(.57+.43*smoothstep(.0,.043,border));
 }
 
-// Once a cluster spans less than a pixel, its mean energy is stable as
-// the eye moves past a grazing wall or the tower crosses the horizon.
-float clusterLight(vec2 st,vec2 span,vec2 key){
- vec2 scale=vec2(.132,.34);
- float weight=1.-smoothstep(.59,1.48,max(span.x*scale.x,span.y*scale.y));
- if(day>.996||weight<.002)return .5;
- return mix(.5,noise(st*scale+key),weight);
-}
-
 void facadeFlats(sampler2D atlas,vec2 st,vec3 position,vec3 n,vec3 v,float dist,
                  inout vec3 albedo,inout float emit,inout float rough,inout vec3 radiance){
  // Integer atlas repeats carry the same treatment on the flat wall and
@@ -652,45 +643,6 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  if(st.y>=256.)towerScreen(st,max(fwidth(st),vec2(.0001)),tint,spandrel,albedo,glazing);
  radiance+=glazing;
  emit=.036;
-}
-
-// Radiance from rooms several hundred metres away. Office suites share a
-// ceiling circuit, flats share a colour temperature. Fade individual bays
-// first, floor bands next and finally the silhouette into a mean luminance.
-vec3 occupiedFloors(vec2 grid,float key,float commercial){
- vec2 cell=floor(grid),q=fract(grid);
- vec2 span=max(fwidth(grid),vec2(.0001));
- vec2 resolution=1.-smoothstep(vec2(.26,.26),vec2(1.45,1.18),span);
- vec2 fw=min(span*.57,vec2(.49));
- float structure=hash(vec2(key,17.625));
- float storey=hash(vec2(key+seed,cell.y));
- float run=1.+floor((1.71+commercial*4.4)*structure+storey*1.72);
- vec2 circuit=vec2(floor((cell.x+storey*7.7)/run)+key,cell.y+seed);
- float suite=hash(circuit);
- float desk=hash(cell+vec2(key,seed));
- float service=1.-step(.96,hash(vec2(cell.y+.64,key+2.815)));
- float occupied=smoothstep(.57,.74,mix(suite,storey,commercial*.35)+.094*(structure-.5));
- float shade=hash(vec2(cell.x,key+.49));
- float tau=clamp(hash(circuit+19.36)*.59+.49*commercial+.128*(storey-.5),0.,1.);
- vec3 tungsten=vec3(1.,.51,.19),fluorescent=vec3(.62,.854,1.);
- vec3 tint=mix(tungsten,vec3(1.,.868,.619),smoothstep(.115,.47,tau));
- tint=mix(tint,fluorescent,smoothstep(.57,.858,tau));
- // Opaque spandrels, drawn blinds and the brighter suspended light panels.
- vec2 width=vec2(.56+.355*commercial,.472+.181*commercial);
- vec2 margin=abs(q-vec2(.5,.53))-width*.5;
- vec2 opening=mix(width,1.-smoothstep(-fw,fw,margin),resolution);
- float blind=1.-smoothstep(.52,.9,shade*.57+desk*.43);
- float source=(.53+.47*blind)*(.23+.75*desk+.18*storey);
- float lamp=(1.-smoothstep(.026,.08+fw.y,abs(q.y-.724)))*resolution.y;
- float peak=source*(.52+.71*lamp+.12*commercial);
- float dim=.116+.069*structure+.081*commercial;
- // A suite remains visible after a single pane disappears. Uniform
- // floor averages used to turn every tower into a stack of glowing lines.
- float groupResolution=1.-smoothstep(.33,1.21,span.x/run);
- float block=clusterLight(grid,span,vec2(key));
- float band=mix(.026+.233*block,occupied*peak,groupResolution);
- float power=mix(dim*(.272+.638*block),service*band,resolution.y);
- return mix(mix(vec3(1.,.61,.326),vec3(.582,.877,1.),commercial*structure),tint,min(groupResolution,resolution.y))*opening.x*opening.y*power;
 }
 
 // The skyline vertex format costs no additional bytes. Flats carry their

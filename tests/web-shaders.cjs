@@ -11,11 +11,22 @@ const programs=readdirSync(join(data,'shaders')).filter(s=>s.endsWith('.frag')).
  let extra='const float cameraFar=12800.;\n'
  if(!['ui.frag','solar.frag'].includes(name))extra+=shader('shaders/common.glsl')
  if(name==='lite.frag')extra+='#define TRAIL_LITE\n'
- if(['lite.frag','world.frag'].includes(name))extra+=['trails.glsl','nature.glsl','fitout.glsl','station_mask.glsl','shaders/harbour_signs.glsl'].map(shader).join('')
+ if(['lite.frag','world.frag'].includes(name))extra+=['trails.glsl','nature.glsl','fitout.glsl','station_mask.glsl','shaders/harbour_signs.glsl','shaders/city_lights.glsl'].map(shader).join('')
  if(name==='world.frag')extra+=shader('facade.glsl')
  if(name==='post.frag')extra+=shader('shaders/street_mist.glsl')
  return {name,vs:version+shader('shaders/'+vs),fs:version+extra+shader('shaders/'+name)}
 })
+// Render the real sign material in isolation so that advancing the scene
+// clock cannot be confused with the motion of the viewer, foam or rain.
+const board={name:'sign-test',vs:version+shader('shaders/full.vert'),
+ fs:version+'const float cameraFar=12800.;\n'+shader('shaders/common.glsl')+
+  shader('shaders/harbour_signs.glsl')+`
+in vec2 tc;out vec4 frag;
+uniform sampler2D sheet;
+uniform float mark;
+void main(){
+ frag=vec4(harbourSign(sheet,tc,mark,vec3(.62,.42,.24),352.,114.),1.);
+}`}
 async function run(){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,
   args:['--enable-unsafe-swiftshader','--enable-webgl','--disable-dev-shm-usage']})
@@ -71,6 +82,32 @@ async function run(){
     for(const tex of [scene,...history])gl.deleteTexture(tex)
     gl.useProgram(null)
    }
+   function signs(program){
+    gl.useProgram(program)
+    const tex=gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D,tex)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RG8,2,2,0,gl.RG,gl.UNSIGNED_BYTE,new Uint8Array(8).fill(39))
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+    gl.viewport(0,0,80,20)
+    const when=gl.getUniformLocation(program,'time')
+    const mark=gl.getUniformLocation(program,'mark')
+    function render(id,phase){
+     gl.uniform1f(mark,id)
+     gl.uniform1f(when,(23+id)*(phase+3)-id*8.71)
+     gl.drawArrays(gl.TRIANGLES,0,3)
+     const pixels=new Uint8Array(80*20*4)
+     gl.readPixels(0,0,80,20,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+     return pixels
+    }
+    for(let i=0;i<16;i++){
+     const a=render(i,.25),b=render(i,.75)
+     const changes=a.reduce((n,x,k)=>n+Number(Math.abs(x-b[k])>4),0)
+     if([3,4,6].includes(i)?changes<310:changes!==0)failed.push('Unexpected campaign motion on sign '+i)
+    }
+    gl.deleteTexture(tex)
+    gl.useProgram(null)
+   }
    for(const {name,vs,fs} of programs){
     const program=gl.createProgram()
     for(const [type,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
@@ -82,13 +119,14 @@ async function run(){
     gl.linkProgram(program)
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))failed.push(name+' '+gl.getProgramInfoLog(program))
     else if(name==='meter.frag')meter(program)
+    else if(name==='sign-test')signs(program)
     gl.deleteProgram(program)
    }
    if(gl.getError()||gl.isContextLost())failed.push('WebGL error or context loss')
    return failed
-  },programs)
+  },[...programs,board])
   if(failures.length)throw Error(failures.join('\n'))
-  console.log(programs.length+' WebGL 2 shader programs compiled and linked, eye adaptation verified')
+  console.log(programs.length+' WebGL 2 shader programs compiled and linked, eye adaptation and 16 sign timings verified')
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

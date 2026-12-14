@@ -336,29 +336,7 @@ void main(){
    emit=.08-E*(1.-day);
    albedo*=mix(vec3(1.,.84,.64),vec3(1.),day);
   }else{
-   // RGB of this material stores the survey ID, pitch, and base height.
-   float building=floor(C.r*255.+.5);
-   float key=building*7.713;
-   float column=dot(P.xz,normalize(n.zx*vec2(1.,-1.)+vec2(.0001)));
-   float pitch=2.6+floor(C.g*255.+.5)*.01;
-   float grade=C.b*127.5;
-   float h=P.y-grade;
-   float style=hash(vec2(key,.081));
-   float office=smoothstep(3.13,3.8,pitch);
-   vec2 pane=vec2(column/mix(2.84,1.61,office)+key,h/pitch);
-   float interior=smoothstep(1.,4.7,h)*(1.-smoothstep(E-1.6,E+.19,P.y));
-   float timeOfDay=pow(1.-day,2.);
-   float detail=dot(photo,vec3(.31,.57,.12));
-   float exposure=.495+.536*style;
-   // Variance in the photographic survey breaks up repeated lights, in
-   // particular where a heavy pier or a stair tower interrupts glazing.
-   float structure=mix(.38,1.18,smoothstep(.124,.65,detail));
-   vec3 suites=occupiedFloors(pane,key,office)*exposure*structure*interior;
-   float glow=exp(-max(0.,h)*.12);
-   vec3 baseWash=vec3(1.,.588,.283)*glow*.145*(.24+detail);
-   vec3 accent=mix(vec3(.44,.8,1.),vec3(1.,.488,.197),step(.46,style));
-   float parapet=exp(-abs(P.y-E+.62)*1.89)*smoothstep(41.,95.,E-grade)*step(.26,style);
-   windowsAtNight=(suites+accent*parapet*1.04+baseWash)*wall*timeOfDay;
+   windowsAtNight=surveyLights(P,n,C,E,photo)*wall;
    emit=.038+.073*day;
    albedo*=mix(vec3(.581,.625,.731),vec3(1.),day);
   }
@@ -814,6 +792,7 @@ void main(){
  float fog=exterior?1.-exp(-dist*density):1.-exp(-dist*.00176);
  vec3 air=exterior?airColor():vec3(.24,.31,.34);
  if(exterior){
+  if(weather==0)air+=duskHorizon(-v);
   float forwardScatter=pow(max(0.,dot(-v,sun)),6.);
   air+=forwardScatter*vec3(.316,.217,.132)*(1.-cloud*.7)*(.3+.7*day);
   // A subtle far-field blue shift helps separate the mountain layers.

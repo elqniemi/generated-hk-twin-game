@@ -127,12 +127,27 @@ vec3 ledDisplay(vec2 st,vec3 ink,float intensity,float range){
  }
  return mix(panel*intensity*(1.-day*.17),airColor(),1.-exp(-range*.00053));
 }
+// Cool cloud tops and the last reflected daylight beneath the western
+// cloud deck. Integrate the same low-angle tint into the city haze.
+vec3 duskHorizon(vec3 d){
+ float west=clamp(dot(d,vec3(-.92,0.,.39)),0.,1.);
+ float halo=.348+.652*west*west;
+ float angle=d.y+.006-.046*smoothstep(16.,472.,eye.y);
+ return vec3(.175,.074,.029)*halo*exp(-abs(angle)*6.37);
+}
 vec3 sky(vec3 d){
  float facing=weather==4?.871:.224;
  float u=atan(d.x,-d.z)*.15915494+facing+sin(time*.012)*.019;
  float v=acos(clamp(d.y,0.,1.))*.63661977;
  vec3 photo=textureLod(dome,vec2(u,clamp(v,.001,.992)),0.).rgb;
- if(weather==0)photo=photo*vec3(.29,.443,.624)+vec3(.012,.026,.076);
+ if(weather==0){
+  float luminance=dot(photo,vec3(.26,.64,.1));
+  float breaks=smoothstep(.355,.852,luminance);
+  vec3 clouds=photo*vec3(.265,.393,.592)+vec3(.009,.025,.077);
+  float veil=exp(-abs(d.y-.074)*4.37);
+  clouds+=vec3(.111,.04,.034)*veil*breaks;
+  return mix(airColor(),clouds,smoothstep(-.044,.151,d.y))+duskHorizon(d)*(.84+.67*breaks);
+ }
  if(weather==1)photo=photo*vec3(.93,.989,1.03)+vec3(.025);
  if(weather==2){
   float city=harbourSky();

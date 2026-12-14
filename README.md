@@ -42,6 +42,8 @@ The second command produces `dist/Harbour-WebGL.zip` with the standalone game, i
 
 ### Play from another device
 
+For a permanent address, the [Cloudflare deployment guide](docs/cloudflare.md) packages the game for `hongkongtwinthegame.elmeriniemi.com`. It serves the same WebGL build as static files. Players do not need access to this repository.
+
 For a temporary session, run `python3 tools/serve-web.py build-web --port 8432` after the web build. It prints a loopback URL with a random path. To share the game with another device, you can run `cloudflared tunnel --url http://127.0.0.1:8432` and append that complete path, including the final slash, to the HTTPS hostname. Anyone with the full link can fetch the game. Stop both processes when finished. Use an authenticated host for restricted distribution.
 
 The server reads only the compiled browser files at startup. It serves the world data in 4 MiB blocks with retry and browser caching. Allow about 260 MB for the first visit. The client verifies downloaded blocks and retries interrupted transfers. After loading, simulation and rendering run on the player's device. Use a desktop browser with WebGL 2 and a keyboard and mouse. Append `?quality=0` for Fast or `?place=macchina&enter` to visit the café first.

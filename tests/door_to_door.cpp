@@ -13,6 +13,31 @@ struct Trip{
  Walker&w;
  int walked=0,rides=0,stairs=0;
  Trip(Explore&app):g(app),rail(g.rail),w(g.player){}
+ // Replay the 24 Hz, movement-only Sai Ying Pun take using 120 Hz
+ // player physics. No scripted positions, routing or lift shortcuts.
+ void throughStation(){
+  int id=db.ids.at("SYP");
+  auto entry=entrances.byName(id,"A1"),exit=entrances.byName(id,"A2");
+  require(entry&&exit,"Missing Sai Ying Pun entrance");
+  g.reset();g.city.tiles.clear();
+  pedestrianTiles(g.city,entry->at);pedestrianTiles(g.city,exit->at);
+  w.place(entry->spawn,yawOf(entry->at-entry->spawn));
+  g.arrival=id;g.approachPoint=entry->at;
+  std::ifstream input("tools/tracks/syp-a1-a2.txt");
+  Controls in;float yaw,pitch,lens;string action;
+  int frame=0;bool underground=false;
+  while(input>>in.fwd>>in.strafe>>in.vertical>>yaw>>pitch>>action>>lens){
+   require(action=="-"||action=="S","Unexpected walk control");
+   in.sprint=action=="S";w.yaw+=yaw;w.pitch+=pitch;
+   if(frame)for(int j=0;j<5;j++)g.tick(in,1.f/120.f);
+   if(w.mode==id&&w.p.y<0)underground=true;
+   if(frame>=504&&frame<=624)
+    require(w.mode==id&&g.pavilionVisible(),"A2 street culled at frame "+to_string(frame));
+   ++frame;
+  }
+  require(frame==744&&underground&&w.mode==-1&&distance(w.p,exit->spawn)<2.f,"Incomplete A1 to A2 walk");
+  require(g.arrival==id&&distance(g.approachPoint,exit->at)<.12f,"Stale A1 floor-plan anchor");
+ }
  void step(vec3 goal){
   vec3 start=w.p;
   if(w.mode>=0&&abs(goal.y-start.y)>.26f){
@@ -94,6 +119,7 @@ int main(int argc,char**argv){
    m->rooms.parts.clear();g.city.stations.emplace_back(std::move(m));
   }
   Trip check(g);
+  check.throughStation();
   if(argc>1&&string(argv[1])=="--all"){
    vector<pair<string,string>> gates;
    for(size_t id=0;id<db.stations.size();id++)

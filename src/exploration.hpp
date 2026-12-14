@@ -144,6 +144,18 @@ struct Explore{
   scaling.reset();r.ratio=RenderScale::preset(r.quality);
   reload=true;
  }
+ // A street pavilion can be visible all the way from the bottom of an
+ // escalator, long before the eye clears the terrain. Use the surveyed
+ // entrance axis to limit exterior rendering to its approach.
+ bool pavilionVisible(){
+  if(auto*m=city.station(player.mode))for(auto&t:m->doorways){
+   if(t.walkway||abs(t.p.y-player.p.y)>11.f)continue;
+   float along=t.along(player.p);
+   if(along < -max(21.f,t.depth+4.f)||along>t.run+2.f)continue;
+   if(abs(t.lateral(player.p))<=max(5.f,t.width*.5f+1.5f))return true;
+  }
+  return false;
+ }
  void camera(){
   if(rooms.active())rooms.update(city,player);
   player.setCamera(r.cam,bob,view);r.cam.nearPlane=.075f;
@@ -167,6 +179,9 @@ struct Explore{
    r.cam.roll+=wobble*effect*.0027f;
   }else if(player.flying){
    r.cam.interior=smoothstep(1.7f,4.2f,db.ground(player.p)-player.p.y);
+  }else if(player.mode>=0&&r.cam.interior>.98f&&pavilionVisible()){
+   // Keep the sky and city visible, with station lighting and no rain.
+   r.cam.interior=.98f;
   }
   r.lens=lens;
   city.update(r.cam.eye,reload,r.cam.interior>.99f);
@@ -586,7 +601,19 @@ struct Explore{
   }else if(riding()){
    coach(in,dt);boardGuide();
   }else if(rooms.active())rooms.tick(city,player,in,dt);
-  else{drive.walk(city,player,in,dt);discover();}
+  else{
+   int previous=player.mode;
+   drive.walk(city,player,in,dt);discover();
+   // Walking through a different exit changes the street-side guide
+   // and the floor-plan anchor, including when we arrived by train.
+   if(previous>=0&&player.mode<0&&!player.flying){
+    float best=3.f;
+    if(auto*m=city.station(previous))for(auto&t:m->doorways){
+     float d=distance(foot(player.p,t.p,t.outer()),player.p);
+     if(d<best){best=d;arrival=previous;approachPoint=t.p;}
+    }
+   }
+  }
   if(!player.flying&&player.jump==0&&player.slide<=0){
    if(wasAirborne>0)sound.step=1.55f;
    else if(int(phase/PI)!=int(player.phase/PI))sound.step=1;
@@ -623,10 +650,22 @@ struct Explore{
   else if(!riding()&&!rooms.active()&&WheelRide::atGate(player)){
    sub="Central Harbourfront    /    Observation Wheel";prompt="E    Ride the Observation Wheel";
   }else if(entering()&&ui.panel==PLAY){
-   sub="Entrance";
-   if(auto*m=city.station(arrival))for(auto&t:m->doorways)
-    if(distance(t.p,approachPoint)<.12f){sub+=" "+t.label;break;}
-   sub+="    /    "+(player.mode==-3?string("Footbridge"):player.mode==-2?string("Subway"):string("Street"));
+   const Threshold*nearby=nullptr;
+   float best=15.f;
+   if(auto*m=city.station(arrival))for(auto&t:m->doorways){
+    if(player.mode<0){if(distance(t.p,approachPoint)<.12f){nearby=&t;break;}}
+    else if(float d=distance(t.p,player.p);d<best&&abs(t.p.y-player.p.y)<6.f){
+     nearby=&t;best=d;
+    }
+   }
+   if(player.mode<0){
+    sub="Entrance";
+    if(nearby)sub+=" "+nearby->label;
+    sub+="    /    "+(player.mode==-3?string("Footbridge"):player.mode==-2?string("Subway"):string("Street"));
+   }else{
+    sub="Concourse";
+    if(nearby)sub+="    /    Exit "+nearby->label;
+   }
    if(prompt.empty()&&guide.points.empty()&&!ui.atlas.nav.active())prompt="G    Guide to a departure platform";
   }else if(!riding()&&!rooms.active()&&selectedDoor.facing(player)){
    prompt=selectedDoor.prompt();

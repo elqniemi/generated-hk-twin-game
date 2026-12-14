@@ -37,6 +37,8 @@ void journey(Explore&g,int index){
  auto&l=surface::routes[index];
  auto&ride=g.surfaceRide;auto&player=g.player;auto&planner=g.ui.services;
  g.home();g.r.weather=5;
+ auto gatePoint=Destination::pin(at(l.pier(0).gate,0),l.pier(0).name);
+ require(g.warp(gatePoint,false)&&!player.flying&&distance(player.p,l.pier(0).gate)<.004f,"pier map pin");
  planner.select(index);
  require(planner.services().size()==3,"planner groups six directions");
  planner.reverse();require(planner.route==l.reverse,"reverse selection");

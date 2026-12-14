@@ -65,6 +65,17 @@ inline bool Explore::warp(const Destination&d,bool interior){
   // opens a drone view, retaining a valid return point for the player.
   if(d.at.x< -34900||d.at.x>28600||d.at.z< -27900||d.at.z>19900)return false;
   auto p=quays::mapPoint(d.at);
+  // A fixed pier is above water, and Tsim Sha Tsui's public passage
+  // runs through a cut in a survey footprint. Use the actual gangway
+  // floor before resolving land or falling back to an aerial camera.
+  for(auto&walk:ferry::pier::approaches()){
+   float floor;
+   if(!walk.floor(d.at,floor))continue;
+   auto deck=at(d.at,floor);
+   reset();player.place(deck,dist(deck,walk.stop.gate)>.65f?yawOf(walk.stop.gate-deck):
+      yawOf(-out(walk.stop.axis)*walk.stop.side));
+   ui.atlas.nav.clear();endJourney(false);navigationLayer=-100;return true;
+  }
   Walker fallback;
   if(player.flying)fallback=anchor;
   else if(player.mode==-1&&!riding()&&!drive.active&&!gondola.aboard()&&!rooms.active())fallback=player;

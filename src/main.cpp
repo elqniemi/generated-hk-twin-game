@@ -227,7 +227,11 @@ struct Harbour: Explore {
   if(options.position){
    reset();auto p=*options.position;
    int layer=options.layer.empty()?-1:stationId(options.layer);
-   player.place(p.y<-99999?db.floorPoint(p):p,0,layer);
+   if(p.y<-99999){
+    p=db.floorPoint(p);
+    if(layer==-1)p.y=ferry::pierFloor(p,p.y);
+   }
+   player.place(p,0,layer);
   }
   if(!options.find.empty()){
    ui.directory.open(rooms.data,player.p,options.find);

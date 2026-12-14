@@ -16,6 +16,13 @@ main{background:linear-gradient(90deg,rgba(5,14,24,.94),rgba(4,13,23,.68) 34%,rg
 main.hidden{opacity:0;pointer-events:none}
 header{display:flex;align-items:center;gap:12px;position:absolute;top:6.4vh;font-size:12px;text-transform:uppercase;letter-spacing:.21em;font-weight:650}
 header img{width:37px;height:37px}
+header{flex-wrap:wrap;row-gap:6px;max-width:90vw}
+header small{color:var(--fog);font-size:10px;letter-spacing:.08em}
+header a{letter-spacing:.09em;text-underline-offset:3px}
+#update{position:fixed;top:max(env(safe-area-inset-top),12px);right:max(env(safe-area-inset-right),14px);z-index:20;background:#0b1c2af0;color:var(--amber);font-size:13px;font-weight:650;padding:7px 12px;border:1px solid #ffca5150;letter-spacing:.01em;text-underline-offset:3px;border-radius:6px}
+#update:hover,#update:focus-visible{background:var(--amber);color:#08121b}
+body[data-state=playing]:not([data-panel=menu]) #update{display:none}
+@media (max-width:760px),(max-height:700px){#update{top:auto;bottom:max(env(safe-area-inset-bottom),8px);right:10px;font-size:12px;padding:4px 8px}header{letter-spacing:.08em;gap:7px}}
 header span{color:var(--fog);font-size:13px;border-left:1px solid #fff4;padding-left:14px}
 section{width:min(420px,100%);margin-top:5vh}
 h1{font-size:clamp(56px,8vw,134px);letter-spacing:-.068em;font-weight:720;line-height:.98;margin:0 0 16px -5px}
@@ -87,6 +94,7 @@ a:hover{text-decoration:underline}
  </section>
  <footer><div>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Lands Department, HKSAR · MTR · Wheels Transit</div><div>Mong Kok &nbsp; 旺角</div></footer>
 </main>
+<a id="update" hidden title="Reload the game with the latest tested build">New build · Reload</a>
 @touch_html@
 <div id="pointer" hidden>Click to look around</div>
 <script>
@@ -155,6 +163,42 @@ function sailingFromLink(query){
  if(Number.isFinite(start)&&start>0&&start<=limit)args.push('--surface-time',String(start));
  if(view==='1'||view==='2')args.push('--car-view',view);
  return {id,title,args};
+}
+// Live previews alone have versioned scripts and a build label. Check the
+// launcher on return or while its menu is open. Never reload a running game.
+function checkLiveVersion(){
+ if(location.protocol==='file:'||!document.querySelector('header small'))return;
+ const moduleScript=document.querySelector('script[src^="harbour.js?build="]');
+ if(!moduleScript)return;
+ const current=new URL(moduleScript.src).searchParams.get('build');
+ if(!/^[a-f0-9]{16}$/.test(current))return;
+ let last=0,busy=false;
+ const link=document.getElementById('update');
+ async function check(){
+  if(!link.hidden||busy||document.hidden||Date.now()-last<20000)return;
+  last=Date.now();busy=true;
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),9000);
+  try{
+   const response=await fetch(location.pathname,{method:'HEAD',cache:'no-store',signal:controller.signal});
+   const version=response.headers.get('x-harbour-build');
+   if(!response.ok||!/^[a-f0-9]{16}$/.test(version)||version===current)return;
+   link.href=location.href;
+   link.title='Reload with build '+version.slice(0,8)+' and restart this visit';
+   link.hidden=false;
+  }catch(_){/* A lost tunnel or offline connection never interrupts play. */}
+  finally{clearTimeout(timer);busy=false}
+ }
+ document.addEventListener('visibilitychange',check);
+ window.addEventListener('focus',check);
+ window.addEventListener('pageshow',check);
+ const menu=new MutationObserver(()=>{
+  if(document.body.dataset.panel==='menu')check();
+ });
+ menu.observe(document.body,{attributes:true,attributeFilter:['data-panel']});
+ setInterval(()=>{
+  if(document.body.dataset.state==='ready'||document.body.dataset.panel==='menu')check();
+ },90000);
 }
 function escalatorStart(query){
  const value=query.get('escalator');
@@ -361,6 +405,7 @@ var Module={
   statusText.textContent=touchMode?'Left stick to move · Swipe to look · Landscape recommended':safe?'Compatibility mode · Fast graphics with adaptive resolution':
     'WASD to move · M map · K rail · L buildings · Esc controls';
   document.body.dataset.state='ready';
+  checkLiveVersion();
   if(resume)start(resume==='places');
  },
  showGame:function(){

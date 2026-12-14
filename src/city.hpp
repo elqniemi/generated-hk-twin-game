@@ -25,6 +25,7 @@
 #include "ferry_piers.hpp"
 #include "ferry_fleet.hpp"
 #include "harbour_water.hpp"
+#include "harbour_shore.hpp"
 #include "ozone.hpp"
 #include "street_light.hpp"
 #include "shop_street.hpp"
@@ -105,6 +106,7 @@ struct Tile{
   }
   auto&g=ground.get(center(k),160.f);
   Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod,&bank);
+  if(lod>=1)harbourWater::Shore{k,bank}.build(g);
   ferry::pierMesh(g,k,lod);
   if(harbour&&lod==0)for(auto&f:roads){
    if(f.k==2&&f.sub<=5)Surface::road(g,f,0);

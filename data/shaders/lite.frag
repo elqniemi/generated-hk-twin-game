@@ -66,6 +66,7 @@ void main(){
   }
  }
  if(M==27){
+  if(E< -3.5){frag=shoreWash(P,uv,E> -4.5,dist);return;}
   if(E< -2.){frag=waterlineShade(C,uv);return;}
   if(E<-.01){frag=wakeScatter(P.xz,uv,-E-.012,dist);return;}
   vec2 q=abs(uv*2.-1.);
@@ -186,6 +187,9 @@ void main(){
    a*=(1.-.245*wet-.14*puddle)*(.78+.46*scan);
    shine=wet*(.073+.394*puddle);
   }
+ }else if(M==136){
+  float rough=.82;
+  quayFinish(surfaces,P,dist,n,a,rough,shine);
  }else if(M>=132&&M<=134){
   float finish=.0;
   marineFinish(M,uv,n,v,a,finish);
@@ -228,6 +232,11 @@ void main(){
   vec2 p=uv*2.-1.;if(dot(p,p)>.84)discard;
  }else if(M==29){
   vec2 p=fract(uv*8.)-.5;a*=.72+.24*step(.077,dot(p,p));
+ }
+ if((M==10||M==31||M==38)&&E<-.001){
+  float rough=.82;
+  foreshore(surfaces,surfaces,P,N,-E,dist,n,a,rough,shine);
+  emit=0.;
  }
  vec3 light;
  float key=max(0.,dot(n,sun));

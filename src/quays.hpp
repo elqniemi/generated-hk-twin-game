@@ -4,6 +4,7 @@
 // Decimetre terrain alone rounds a straight quay into steps. Replace just
 // the bank cells with triangles intersected against the surveyed plan.
 namespace quays{
+constexpr int seawall=136;
 inline const Pack& data(){
  static const Pack cache=[](){Pack p;p.open("quays");return p;}();
  return cache;
@@ -116,9 +117,9 @@ struct Strip{
     vec3 a=f.p[j-1],b=f.p[j];float length=dist(a,b);if(length<.012f)continue;
     if(f.k==88){rail(g,a,b,lod);continue;}
     vec3 floorA=at(a,.34f),floorB=at(b,.34f);
-    g.quad(floorA,floorB,b,a,{0x78736a,CONCRETE},{0,0},{length*.42f,(a.y+b.y)*.21f});
+    g.quad(floorA,floorB,b,a,{0x969187,seawall},{0,0},{length*.42f,(a.y+b.y)*.21f});
     if(lod==0)continue;
-    g.quad(floorB,floorA,a,b,{0x78736a,CONCRETE},{0,0},{length*.42f,(a.y+b.y)*.21f});
+    g.quad(floorB,floorA,a,b,{0x969187,seawall},{0,0},{length*.42f,(a.y+b.y)*.21f});
     if(length<.21f||abs(a.y-b.y)>length*.43f)continue;
     auto d=unit(horiz(b-a));
     g.bar(a-Y*.027f,b-Y*.027f,.265f,.152f,{0xd5cfbf,SLAB});

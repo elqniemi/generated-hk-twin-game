@@ -218,6 +218,7 @@ void main(){
 
  }
  if(M==27){
+  if(E< -3.5){frag=shoreWash(P,uv,E> -4.5,dist);return;}
   if(E< -2.){frag=waterlineShade(C,uv);return;}
   if(E<-.01){frag=wakeScatter(P.xz,uv,-E-.012,dist);return;}
   vec2 q=abs(uv*2.-1.);
@@ -577,6 +578,8 @@ void main(){
   float grain=texture(surfaces,vec3(metric*vec2(4.4,6.1),9.)).r;
   albedo*=.88+.149*patina+.094*grain;
   rough=.46+.24*patina;
+ }else if(M==136){
+  quayFinish(surfaces,P,dist,n,albedo,rough,shine);
  }else if(M>=132&&M<=134){
   marineFinish(M,uv,n,v,albedo,rough);
  }else if(M==17||M==28){
@@ -641,6 +644,10 @@ void main(){
   vec2 p=fract(uv*8.)-.5;
   float b=smoothstep(.24,.32,length(p));
   albedo*=.79+.2*b+.15*p.y;rough=.41;
+ }
+ if((M==10||M==31||M==38)&&E<-.001){
+  foreshore(surfaces,details,P,N,-E,dist,n,albedo,rough,shine);
+  emit=0.;
  }
  // Keep very thin paint and lettering matt. A small dielectric highlight
  // is enough to read the shape of a handrail against a similar-toned wall.

@@ -28,6 +28,20 @@ uniform vec3 sun,lightCenter;
 uniform mat4 solarVP,zenithVP;
 uniform float pcfStep;
 uniform int shaded;
+uniform sampler3D probeField;
+uniform vec3 volumeOrigin,volumeScale;
+vec4 bouncedLight(vec3 n){
+ if(volumeScale.x<=0.)return vec4(0.);
+ // Normal bias selects the air side of the surface. The data layout
+ // keeps ground rows contiguous in memory (texture axes X, Z, Y).
+ vec3 uvw=(P+n*1.04-volumeOrigin)*volumeScale;
+ vec3 edge=min(uvw,1.-uvw);
+ float fade=smoothstep(.02,.19,min(edge.x,min(edge.y,edge.z)));
+ if(fade==0.)return vec4(0.);
+ vec4 sampleLight=textureLod(probeField,uvw.xzy,0.);
+ vec3 rgb=sampleLight.rgb/max(.075,sampleLight.a);
+ return vec4(rgb*rgb,fade*smoothstep(.055,.41,sampleLight.a));
+}
 vec2 visibility(vec3 n,float diff,float dist){
  if(shaded==0||dist>202.)return vec2(1.);
  vec3 p=P-lightCenter;
@@ -540,8 +554,10 @@ void main(){
   if(weather==4)fromAbove*=vec3(1.31,1.,.72);
   if(weather==3)fromAbove*=vec3(.76,.79,.79);
   irradiance=mix(fromBelow,fromAbove,hemi)*exposed;
-  // Soft warm bounce from sunlit elevations opposite the camera.
-  irradiance+=vec3(.098,.063,.041)*(1.-max(0.,n.y))*(.47+.53*light.y)*day*(1.-cloud*.7);
+  vec4 transport=bouncedLight(n);
+  vec3 distantBounce=vec3(.098,.063,.041)*(1.-max(0.,n.y))*(.47+.53*light.y)*day*(1.-cloud*.7);
+  irradiance+=mix(distantBounce,transport.rgb*(.82-.21*n.y),transport.a);
+  reflection+=transport.rgb*transport.a*mix(f0,vec3(.37),grazing)*(1.-rough);
   vec3 direct=weather==4?vec3(1.76,.736,.232):vec3(1.69,1.48,1.27);
   float solar=light.x*(weather==4?.88:day*day)*(1.-cloud*.942);
   irradiance+=diff*direct*solar;

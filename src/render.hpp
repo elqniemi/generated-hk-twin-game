@@ -43,6 +43,7 @@ struct Shader{
 };
 #include "district.hpp"
 #include "illumination.hpp"
+#include "irradiance.hpp"
 struct RectHole{vec3 center,r;float hw,hd,lo,hi;};
 #include "occlusion.hpp"
 struct Camera{
@@ -118,7 +119,9 @@ struct Renderer{
    glTexParameterf(target,0x84fe,min(anisotropy,unit==0?budget:min(4.f,budget)));
   }
  }
+ const Weather&climate()const{return presets[weather];}
  Sunlight sunlight;
+ LightVolume indirect;
  District district;
  Temporal temporal;
  GLuint atlasTex=0;
@@ -204,7 +207,7 @@ struct Renderer{
  void configureMaterial(){
   world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
   world.set("frontage",3);world.set("windows",4);world.set("landscape",14);world.set("district",10);world.set("basin",6);world.set("landmark",11);world.set("dome",12);
-  world.set("lampField",7);world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
+  world.set("probeField",5);world.set("lampField",7);world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
  }
  // The depth buffer uses a 2D target on unit 7 only during compositing.
  // The world shader can use that same unit for an independent array.
@@ -270,7 +273,7 @@ struct Renderer{
    return;
   }
   clearLampField();
-  district.init(maxTexture);sunlight.init(maxTexture);sky.init("full.vert","sky.frag");
+  district.init(maxTexture);sunlight.init(maxTexture);indirect.init();sky.init("full.vert","sky.frag");
   post.init("full.vert","post.frag");ui.init("ui.vert","ui.frag");
   sky.use();sky.set("dome",12);
   post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);
@@ -343,7 +346,7 @@ struct Renderer{
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   skyPending=cam.interior<.99f;streetRain=false;
-  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);
+  glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);world.set("volumeScale",vec3(0));
   district.bind(world,cam.eye,cam.interior<.99f,quality);mark("sky");
  }
  void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){

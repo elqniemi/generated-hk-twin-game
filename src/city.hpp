@@ -21,6 +21,7 @@
 #include "times_square.hpp"
 #include "temple_street.hpp"
 #include "surface_world.hpp"
+#include "street_light.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
@@ -491,7 +492,9 @@ struct City{
     add(s.lo,s.hi,s.mesh);
    }
   });
-  r.mark("shadow");rail.prepare(r.cam,quality);r.mark("rail_build");populate(r);r.mark("crowd");
+  r.mark("shadow");
+  r.indirect.update(r,streaming,damage.down.size(),[&](Irradiance&v,float day){streetLight(v,*this,day);});
+  r.mark("irradiance");rail.prepare(r.cam,quality);r.mark("rail_build");populate(r);r.mark("crowd");
   r.world.set("doorCount",int(rail.portals.size()));r.world.list("doors",rail.portals);
   vector<GPU*> draws;vector<Light> lights;vector<RectHole> holes;
   bool inShaft=rail.riding>=0&&rail.services[rail.riding].inTunnel(rail.carS(rail.services[rail.riding],rail.onboard,rail.currentCar));

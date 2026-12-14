@@ -69,6 +69,7 @@ inline void Explore::leaveSurface(){
  if(!surfaceRide.active)return;
  auto&ride=surfaceRide;auto&state=ride.state;
  if(state.stop<0||state.doors<.64f){
+  if(ride.ship()){ui.notify("Disembark at "+ride.line().destination+"    ·    T   Change speed");return;}
   ride.requested=!ride.requested;
   ui.notify(ride.requested?"Exit requested at "+ride.line().stops[state.next].name:"Stop request cancelled");
   return;

@@ -296,7 +296,7 @@ struct Harbour: Explore {
     auto&ride=surfaceRide;
     if(advance<0||r.time+advance-ride.start>ride.line().stops[end-1].arrival+.75f)
      throw std::runtime_error("Requested time is outside this ride");
-    r.time+=advance;rail.tick(advance);ride.follow(player,r.time);
+    r.time+=advance;rail.tick(advance);ride.follow(player,r.time,{},0,presets[r.weather].rain,r.advance);
     for(int i=0;i<options.carView;i++)ride.cycle(player);
     if(options.yaw)player.yaw=ride.heading+*options.yaw;
     if(options.pitch)player.pitch=clamp(*options.pitch,-1.546f,1.546f);
@@ -746,6 +746,7 @@ struct Harbour: Explore {
     else panel(SURFACE);
     return;
    }
+   if(code==GLFW_KEY_X&&surfaceRide.ship()){sit();return;}
    if(code==GLFW_KEY_X||code==GLFW_KEY_I||code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)return;
   }
   if(drive.active){

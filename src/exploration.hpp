@@ -76,7 +76,7 @@ struct Explore{
   else roadflow::clearPlayer();
  }
  void reset(bool keepVehicle=false){
-  r.temporal.reset();
+  r.temporal.reset();r.advance=0;
   if(surfaceDriver.active)surfaceDriver.clear();
   surfaceRide={};expectSurface();city.surfaceFleet={};
   // Parked vehicles stay on their street during a train ride or fast travel.
@@ -200,7 +200,7 @@ struct Explore{
  void camera(){
   city.stores.automaticDoors=automaticDoors;
   if(rooms.active())rooms.update(city,player);
-  bool mounted=surfaceActive()||drive.active||gondola.aboard()||rail.seated;
+  bool mounted=(surfaceActive()&&(!surfaceRide.ship()||surfaceRide.view!=0))||drive.active||gondola.aboard()||rail.seated;
   player.setCamera(r.cam,bob,view,mounted?cameraMode::Eyes:lens);r.cam.nearPlane=.075f;
   r.readout=mounted||player.flying?vec2(0):player.motion.turn*vec2(.0016f,.0023f)*bob;
   if(rooms.active()){rooms.camera(r.cam);r.lens=lens;return;}
@@ -303,6 +303,10 @@ struct Explore{
   coach({},0.f);boardGuide();
  }
  void sit(){
+  if(surfaceRide.ship()){
+   if(!surfaceRide.seat(player))ui.notify("Stand beside an empty seat on the passenger deck");
+   return;
+  }
   if(!riding()){
    if(auto call=surfaceStop();call.valid()){
     auto list=surface::alternatives(player.p,call);
@@ -688,13 +692,15 @@ struct Explore{
  void tick(Controls in,float dt){
   in.walk=walking;
   float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
-  if(surfaceRide.active&&surfaceRide.express&&surfaceRide.state.stop<0)speed=4.f;
+  if(surfaceRide.active)speed=surfaceRide.rate();
   float phase=player.phase;
   float wasAirborne=player.jump;
+  if(surfaceRide.ship())r.advance+=dt*(speed-1);
   r.time+=dt*speed;rail.tick(dt*speed);
   if(surfaceDriver.active){surfaceDriver.tick(city,player,in,dt,r.time);return;}
   if(surfaceRide.active){
-   surfaceRide.follow(player,r.time);
+   if(surfaceRide.follow(player,r.time,in,dt,presets[r.weather].rain,r.advance)){leaveSurface();return;}
+   if(surfaceRide.ship()&&int(phase/PI)!=int(player.phase/PI))sound.step=1;
    auto&state=surfaceRide.state;
    if(state.stop>=0&&state.doors>.68f&&(state.stop>=surfaceRide.destination||surfaceRide.requested))leaveSurface();
    return;
@@ -714,6 +720,15 @@ struct Explore{
    city.stores.automaticDoors=automaticDoors;
    if(!player.flying&&player.mode==-1&&city.stores.tick(player.p,dt))sound.tone=1;
    drive.walk(city,player,in,dt);discover();
+   if(player.mode==-1&&!player.flying&&in.fwd>.12f){
+    // Crossing the open boarding line is also a physical way aboard.
+    // Wait and Use remain available from the protected gate.
+    if(auto c=surface::nearby(player.p,r.time,1.8f,{},int(surface::Kind::Ferry));c.valid()&&c.open(r.time)){
+     auto&pier=c.line().pier(0);
+     if(dot(player.p-pier.gate,-pier.side*out(pier.axis))>.52f&&abs(dot(player.p-pier.gate,pier.axis))<.805f)
+      boardSurface(c);
+    }
+   }
    // Walking through a different exit changes the street-side guide
    // and the floor-plan anchor, including when we arrived by train.
    if(previous>=0&&player.mode<0&&!player.flying){

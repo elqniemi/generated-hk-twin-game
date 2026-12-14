@@ -199,7 +199,7 @@ template<class F> void forPickups(vec3 p,float radius,int filter,F visit){
    float gap=dist(q,p);if(gap>radius)continue;
    // A map search may start on a different level. Street interactions
    // with Light Rail require reaching the platform above the roadway.
-   if(radius<20&&abs(q.y-p.y)>(line.kind==Kind::LightRail?1.65f:7.f))continue;
+   if(radius<20&&abs(q.y-p.y)>(line.kind==Kind::Ferry?1.1f:line.kind==Kind::LightRail?1.65f:7.f))continue;
    visit(Call{i,j},gap);
   }
  }

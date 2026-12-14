@@ -32,17 +32,18 @@ struct Exposure {
    lastWeather=-1;return false;
   }
   if(!meter.id)init();
-  bool cut=lastWeather!=r.weather||time<0||r.time<time||r.temporal.still==1||
+  float now=r.visualTime();
+  bool cut=lastWeather!=r.weather||time<0||now<time||r.temporal.still==1||
            len2(r.cam.eye-eye)>144.f;
-  if(cut||time!=r.time){
+  if(cut||time!=now){
    int next=previous^1;
    glBindFramebuffer(GL_FRAMEBUFFER,fbo[next]);glViewport(0,0,1,1);
    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex[previous]);
    meter.use();
-   meter.set("elapsed",cut?-1.f:clamp(r.time-time,0.f,.25f));
+   meter.set("elapsed",cut?-1.f:clamp(now-time,0.f,.25f));
    meter.set("lod",max(1.f,log2(r.h/16.f)));
    r.fullscreen();
-   previous=next;eye=r.cam.eye;time=r.time;lastWeather=r.weather;
+   previous=next;eye=r.cam.eye;time=now;lastWeather=r.weather;
   }
   glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex[previous]);
   return true;

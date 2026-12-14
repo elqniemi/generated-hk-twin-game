@@ -1,6 +1,7 @@
 #pragma once
 #include "surface_landing.hpp"
 #include "surface_planner.hpp"
+#include "ferry_passenger.hpp"
 
 namespace surface {
 inline void departures(Canvas&c,vec3 p,Call selected,float time){
@@ -35,26 +36,55 @@ struct Passenger {
  float start=0,heading=0;
  State state;
  Destination onward;
+ ferry::Passenger deck;
+ bool ship()const{return active&&line().kind==Kind::Ferry;}
+ const ferry::Spec& vessel()const{return ferry::spec(line().crossing);}
+ float rate()const{
+  if(!express)return 1.f;
+  if(!ship())return state.stop<0?4.f:1.f;
+  if(state.stop>=0)return state.stop==0?6.f:1.f;
+  // Ease down through the harbour approaches. The rate is a multiplier
+  // on the timetable alone, so exterior weather and footsteps stay local.
+  float d=min(state.s,line().length-state.s);
+  if(line().crossing==2)return mix(6.f,12.f,smoothstep(52.f,125.f,d));
+  return mix(5.f,48.f,smoothstep(198.f,895.f,d));
+ }
+ bool seat(Walker&w){
+  return ship()&&!view&&deck.sit(w,vessel(),heading);
+ }
  const Route& line()const{return routes.at(route);}
  void board(Walker&w,int id,int to,float origin,float now){
   *this={};active=true;route=id;start=origin;destination=to;
   state=line().state(now-start);
-  heading=yawOf(line().dir(state.s));
+  heading=yawOf(line().heading(state.s));
   w.place(line().pos(state.s),heading);
+  if(ship())deck.board(w,line());
   w.pitch=-.085f;follow(w,now);
  }
- void follow(Walker&w,float now){
+ bool follow(Walker&w,float now,Controls input={},float dt=0,float rain=0,float advance=0){
   state=line().state(now-start);
-  auto d=line().dir(state.s);
+  auto d=line().heading(state.s);
   float angle=yawOf(d);
   w.yaw+=atan2(sin(angle-heading),cos(angle-heading));
   heading=angle;
-  w.p=line().pos(state.s);w.v=d*state.speed;
+  if(ship()){
+   deck.hull=ferry::pose(line(),state,now-advance,rain);
+   bool exit=dt>0&&!view&&deck.walk(w,vessel(),input,dt,heading,ferry::doorSide(line(),state));
+   w.p=deck.hull.point(deck.feet);
+   return exit;
+  }
+  w.p=line().pos(state.s);w.v=d*state.speed;return false;
  }
  void cycle(Walker&w){
+  if(ship()){
+   view=(view+1)%3;
+   w.yaw=heading+(view==1?PI:view==2?-.67f:0.f);w.pitch=view==2?-.205f:-.068f;
+   w.v=deck.velocity={};w.motion={};return;
+  }
   view=(view+1)%3;w.yaw=heading+(view==1?-1.28f:0.f);w.pitch=view==2?-.23f:-.085f;
  }
  void camera(Camera&cam,const Walker&w,float bob)const{
+  if(ship()){deck.camera(cam,w,vessel(),view,bob);return;}
   auto&l=line();
   auto p=l.pos(state.s),d=l.dir(state.s),r=out(unit(horiz(d))),up=unit(cross(r,d));
   auto size=dimensions(l.kind);
@@ -80,6 +110,11 @@ struct Passenger {
   cam.roll=heave*.0031f*wave;cam.nearPlane=.046f;
  }
  string prompt()const{
+  if(ship()){
+   string text=state.stop>=0&&state.doors>.64f?"E    Disembark    ·    ":"";
+   if(!view&&(deck.seated||deck.nearest(vessel())>=0))text+=deck.seated?"X    Stand    ·    ":"X    Sit    ·    ";
+   return text+(express?"T    Normal speed":"T    Speed up")+"    ·    C    View";
+  }
   if(state.stop>=0&&state.doors>.64f)return "E    Leave at "+line().stops[state.stop].name+"    ·    C    View";
   return string("E    ")+(requested?"Cancel stop":"Get off next")+"    ·    T    "+
          (express?"Normal speed":"Speed up")+"    ·    C    View";
@@ -92,15 +127,15 @@ struct Passenger {
   auto&next=l.stops[j];
   c.round(x,y,321,131,9,ink,.94f);
   c.text(x+17,y+20,13,l.code+"    →    "+direction(l),tint,245);
-  if(express)c.text(x+302,y+20,14,"×4",amber,42,1);
-  c.text(x+17,y+45,13,stopped?"AT STOP":"NEXT STOP",muted);
+  if(express)c.text(x+302,y+20,14,"×"+to_string(int(round(rate()))),amber,42,1);
+  c.text(x+17,y+45,13,ship()?(stopped?"AT PIER":"NEXT PIER"):stopped?"AT STOP":"NEXT STOP",muted);
   c.text(x+301,y+45,14,(stopped?"Departs in ":"")+duration(state.remaining),paper,142,1);
   c.text(x+17,y+68,19,next.name,paper,287);
   c.rect(x+17,y+87,283,3,0x40525e);
   c.rect(x+17,y+87,283*state.s/l.length,3,tint);
   c.dot({x+17+283*state.s/l.length,y+88.5f},4.6f,tint);
   string exit=concise(l.stops[requested?j:destination].name);
-  c.text(x+17,y+109,14,"Exit   "+exit,amber,287);
+  c.text(x+17,y+109,14,ship()?string(vessel().name):"Exit   "+exit,amber,287);
  }
 };
 }

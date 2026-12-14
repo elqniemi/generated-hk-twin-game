@@ -88,6 +88,10 @@ static_assert(std::size(presets)==std::size(skies));
 struct Renderer{
  int w=0,h=0,sw=0,sh=0,quality=2,triangles=0,draws=0,inst=-1;
  float ratio=1,time=0,fade=1;int weather=0,lens=0;
+ // Vessel timetables may run at 48x. Keep weather, exposure and lens
+ // artefacts on the presentation clock, including across a return trip.
+ float advance=0;
+ float visualTime()const{return time-advance;}
  Shader world,spare,sky,post,ui,precipitation;
  bool streetRain=false,covered=false;
  vec3 rainFront{0,0,1};
@@ -321,7 +325,7 @@ struct Renderer{
  }
  void uniforms(Shader&s){
   const Weather& a=presets[weather];s.use();s.set("vp",cam.vp);s.set("invVP",cam.inv);
-  s.set("eye",cam.eye);s.set("nearPlane",cam.nearPlane);s.set("time",time);s.set("day",a.day);s.set("wet",a.wet);s.set("cloud",a.cloud);s.set("rain",a.rain);
+  s.set("eye",cam.eye);s.set("nearPlane",cam.nearPlane);s.set("time",visualTime());s.set("day",a.day);s.set("wet",a.wet);s.set("cloud",a.cloud);s.set("rain",a.rain);
   s.set("weather",weather);s.set("quality",quality);s.set("hdr",int(hdr));s.set("seed",float(seed%10000)*.01f);
  }
  void fullscreen(){glBindVertexArray(blank);glDrawArrays(GL_TRIANGLES,0,3);}
@@ -481,7 +485,7 @@ struct Renderer{
   sunlight.lamps.scatter(post,cam,rainFront,streetRain&&quality>=2&&cam.interior<.17f&&
                           (weather==2||weather==5)&&!std::getenv("HARBOUR_NO_MIST"));
   bool exposed=streetRain&&!covered&&rainFront.z>=-.05f&&cam.interior<.17f;
-  optics.weather(lens,time,exposed?climate().rain:0.f);
+  optics.weather(lens,visualTime(),exposed?climate().rain:0.f);
   post.set("wetLens",lens==cameraMode::Tape?optics.wet:0.f);
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");

@@ -51,7 +51,7 @@ struct Optics {
   if(!target)return;
   glBindFramebuffer(GL_FRAMEBUFFER,0);glActiveTexture(GL_TEXTURE6);
   glBindTexture(GL_TEXTURE_2D,image);lens.use();
-  lens.set("lens",r.lens);lens.set("time",r.time);lens.set("day",r.climate().day);
+  lens.set("lens",r.lens);lens.set("time",r.visualTime());lens.set("day",r.climate().day);
   lens.set("wetLens",wet);
   lens.set("size",vec2(width,height));lens.set("readout",r.readout);
   r.fullscreen();

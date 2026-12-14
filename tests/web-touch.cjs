@@ -33,6 +33,13 @@ async function check(){
   p.setDefaultTimeout(25000)
   const mode=value=>p.waitForFunction(v=>document.querySelector('#touchUI').dataset.mode===v,value)
   const panel=value=>p.waitForFunction(v=>document.body.dataset.panel===v,value)
+  const checkToolbar=async()=>{
+   const [top,bottom,bar,height]=await p.evaluate(()=>{
+    const box=document.querySelector('#canvas').getBoundingClientRect()
+    return [box.top,box.bottom,document.querySelector('#padBar').getBoundingClientRect().bottom,innerHeight]
+   })
+   assert.ok(bar>=44&&Math.abs(top-bar)<1&&Math.abs(bottom-height)<1,'Toolbar must leave the entire map visible')
+  }
   await mode('walk')
   assert.equal(await p.evaluate(()=>!!document.pointerLockElement),false)
   assert.match(await p.textContent('#use'),/McLaren/)
@@ -50,8 +57,14 @@ async function check(){
   await p.evaluate(()=>{
    window.gestures=[]
    for(const name of ['_harbourPad','_harbourInput','_harbourKey']){
-    const send=Module[name]
-    Module[name]=(...args)=>{window.gestures.push([name,...args]);return send(...args)}
+    let send=Module[name]
+    // Emscripten replaces a lazy export with its Wasm function on first use.
+    Module[name]=function observe(...args){
+     window.gestures.push([name,...args])
+     const result=send(...args)
+     if(Module[name]!==observe){send=Module[name];Module[name]=observe}
+     return result
+    }
    }
   })
   const client=await p.context().newCDPSession(p)
@@ -83,8 +96,13 @@ async function check(){
   assert.equal(await p.textContent('#jump'),'Rise')
   await p.tap('[data-key="M"]')
   await panel('map')
+  await send('touchStart',[{x:430,y:147,id:7},{x:499,y:151,id:8}])
+  await send('touchMove',[{x:410,y:148,id:7},{x:550,y:147,id:8}])
+  await send('touchEnd',[])
+  await p.waitForFunction(()=>window.gestures.some(([k,i,x,y,dx,dy])=>k==='_harbourInput'&&i===3&&dy>0))
   await p.fill('#padSearch','Central')
   await p.waitForFunction(()=>document.body.dataset.selection==='Central')
+  await checkToolbar()
   await snap('map')
   await p.tap('#padGo')
   await p.waitForFunction(()=>document.body.dataset.panel==='play'&&document.body.dataset.station==='CEN')
@@ -95,6 +113,7 @@ async function check(){
   await panel('rail')
   await p.fill('#padSearch','旺角')
   await p.waitForFunction(()=>document.body.dataset.station==='MOK')
+  await checkToolbar()
   await p.tap('#padBack')
   await panel('play')
   await p.tap('[aria-label="Pause"]')

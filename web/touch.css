@@ -1,5 +1,7 @@
 /* The touch layer only receives input over controls. The scene owns free swipes. */
 body[data-touch="1"]{overscroll-behavior:none}
+/* GLFW removes the inline canvas height on every drawing-buffer resize. */
+body[data-touch="1"] canvas{top:var(--pad-inset,0px);height:calc(100% - var(--pad-inset,0px))}
 body[data-touch="1"] main{padding-left:max(25px,env(safe-area-inset-left));padding-right:max(25px,env(safe-area-inset-right));padding-top:max(24px,env(safe-area-inset-top))}
 #touchUI{--edge:max(14px,env(safe-area-inset-right));--left:max(14px,env(safe-area-inset-left));--base:max(17px,env(safe-area-inset-bottom));position:fixed;inset:0;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #touchUI [hidden],#touchUI[hidden],body:not([data-state="playing"]) #touchUI{display:none!important}

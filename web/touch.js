@@ -101,10 +101,12 @@ if(touchMode){
  // the canvas bounding rectangle, even after rotation or keyboard resize.
  function layout(){
   const top=bar.hidden?0:bar.offsetHeight;
-  canvas.style.top=top+'px';
-  canvas.style.height='calc(100% - '+top+'px)';
+  canvas.style.setProperty('--pad-inset',top+'px');
   Module.touchInset=top;dimensions();
  }
+ // The Places and building launchers can open a panel before the first frame.
+ // Measure the toolbar again when the game becomes visible.
+ if(window.ResizeObserver)new ResizeObserver(layout).observe(bar);
  Module.touchPanel=id=>{
   tray(false);search.blur();search.value='';
   $('playPad').hidden=id!==0;bar.hidden=id===0;
@@ -143,7 +145,8 @@ if(touchMode){
  function touchPointer(e){
   if(e.pointerType==='mouse'&&Module.panel!==0)return;
   if(!playing)return;
-  e.stopImmediatePropagation();e.preventDefault();
+  e.stopImmediatePropagation();
+  if(e.cancelable)e.preventDefault();
   const id=e.pointerId;
   if(e.type==='pointerdown'){
    capture(canvas,e);
@@ -157,7 +160,10 @@ if(touchMode){
     firstTouch=id;cancelTap=false;scroll=0;
     dispatchPointer(1,e);
    }else{
-    cancelTap=true;dispatchPointer(4,e);pinch=distance();
+    const first=contacts.get(firstTouch);
+    cancelTap=true;
+    if(first)dispatchPointer(4,{clientX:first.x,clientY:first.y});
+    pinch=distance();
    }
   }else if(e.type==='pointermove'){
    if(!Module.panel){
@@ -194,6 +200,10 @@ if(touchMode){
  }
  for(const event of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
   canvas.addEventListener(event,touchPointer,true);
+ // This canvas is already driven by pointer events. GLFW's legacy touch
+ // bridge also fabricates mouse clicks and tries to cancel touchcancel.
+ for(const event of ['touchstart','touchmove','touchend','touchcancel'])
+  canvas.addEventListener(event,e=>e.stopImmediatePropagation(),{capture:true,passive:true});
  window.addEventListener('resize',()=>{reset();layout()});
  window.addEventListener('blur',reset);
  document.addEventListener('visibilitychange',reset);

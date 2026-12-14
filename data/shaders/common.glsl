@@ -30,6 +30,7 @@ vec3 airColor(){
  if(weather==1)return vec3(.609,.710,.813);
  if(weather==2)return vec3(.082,.107,.177)+vec3(.124,.093,.069)*harbourSky();
  if(weather==3)return vec3(.603,.647,.667);
+ if(weather==5)return vec3(.055,.078,.134)+vec3(.143,.118,.123)*harbourSky();
  return vec3(.879,.661,.495);
 }
 
@@ -90,6 +91,13 @@ vec3 sky(vec3 d){
   float veil=exp(-max(0.,d.y)*4.66)*city;
   photo=mix(photo,vec3(.074,.093,.142),.36*city)+vec3(.143,.108,.107)*veil;
   return mix(airColor(),photo,smoothstep(-.02,.244,d.y));
+ }
+ if(weather==5){
+  // Low stratus catches a warmer, localized glow above the two shores.
+  float city=harbourSky();
+  vec3 clouds=photo*vec3(.105,.146,.209)+vec3(.005,.007,.025);
+  clouds+=vec3(.126,.071,.065)*city*exp(-max(0.,d.y)*2.34);
+  return mix(airColor(),clouds,smoothstep(.0,.32,d.y));
  }
  if(weather==3)photo*=vec3(.71,.783,.824);
  if(weather==4)photo=photo*vec3(1.,.844,.763)+vec3(.044,.018,.012);

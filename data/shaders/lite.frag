@@ -133,6 +133,8 @@ void main(){
   emit=.218;
  }else if(M==19){
   if(texture(letters,uv).r<.46)discard;
+ }else if(M==89){
+  a*=texture(frontage,vec3(uv,2.)).rgb;
  }else if(M==20||M==22){
   a*=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;emit=.34;
  }else if(M==21){

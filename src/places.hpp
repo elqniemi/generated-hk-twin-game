@@ -6,7 +6,7 @@ struct Place{
  float altitude=0;
 };
 const array<Place,20> places={{
- {"mong-kok","Mong Kok","旺角","Street",549.8f,-104.f,3.f,.089f,0},
+ {"mong-kok","Mong Kok","旺角","Street",549.8f,-104.f,3.f,.089f,5},
  {"braemar","Braemar Hill","寶馬山","Trail",3397.8f,4149.3f,-.58f,.03f,1},
  {"lugard","Lugard Road","盧吉道","Lookout",-1833.3f,4522.2f,.93f,-.144f,1},
  {"harbour","Victoria Harbour","維多利亞港","Drone",357,2979,-2.45f,.103f,4,-99,25},

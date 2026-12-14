@@ -474,6 +474,8 @@ void main(){
  }else if(M==19){
   float a=texture(letters,uv).r;
   if(a<.46)discard;
+ }else if(M==89){
+  albedo*=texture(frontage,vec3(uv,2.)).rgb;rough=.39;
  }else if(M==20||M==22){
   vec3 tex=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;
   albedo*=tex;rough=.31;
@@ -596,7 +598,7 @@ void main(){
  vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection+windowsAtNight;
  vec3 col=sqrt(max(radiance,vec3(.0)));
  if(shine>.0)col+=shine*vec3(.021,.031,.048);
- float density=weather==0?.000556:weather==1?.000194:weather==2?.000394:weather==3?.000948:.000335;
+ float density=weather==0?.000556:weather==1?.000194:weather==2?.000394:weather==3?.000948:weather==5?.000477:.000335;
  // Most moisture sits in the lower part of the troposphere. Fade the
  // extinction with altitude and pick up the directional colour of the sun.
  float height=clamp((P.y+eye.y)*.5-55.,0.,930.);

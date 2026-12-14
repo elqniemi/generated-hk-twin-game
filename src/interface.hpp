@@ -587,7 +587,7 @@ struct Interface:Canvas{
   if(hit(a,y+138,201,40)){editSeed=true;seedInput="";}
   if(button(a+210,y+138,116,40,"Regenerate"))action=APPLY;
   text(a,y+205,16,"SKY & WEATHER",amber);
-  for(int i=0;i<5;i++)if(button(a+(i%3)*112.f,y+219+(i/3)*37.f,105,34,skies[i],false,weather==i)){option=i;action=WEATHER;}
+  for(int i=0;i<int(std::size(skies));i++)if(button(a+(i%3)*112.f,y+219+(i/3)*37.f,105,34,skies[i],false,weather==i)){option=i;action=WEATHER;}
   text(a,y+308,16,"QUALITY",amber);
   if(button(a+95,y+295,100,26,"Auto 30",false,autoScale))action=AUTOSCALE;
   if(button(a+201,y+295,125,26,"Scale "+integer(int(ratio*100+.5f))+"%"))action=CYCLESCALE;

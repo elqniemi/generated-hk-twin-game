@@ -12,7 +12,7 @@ struct Options {
  std::optional<vec2> pin;
  float mapZoom=0;
  int samples=0,carView=0;bool temporal=true,driving=false;
- int width=1440,height=900,frames=0,quality=2,weather=0;
+ int width=1440,height=900,frames=0,quality=2,weather=5;
  bool benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string film,audio;int filmRate=30,filmStride=1;bool trace=false;
  string capture,station,line,platform,branch,layer,place,destination,room,find,exitName;
@@ -50,7 +50,7 @@ struct Options {
    else if(opt=="--no-taa")temporal=false;
    else if(opt=="--scale")scale=clamp(number(),.25f,2.f);
    else if(opt=="--auto-scale")autoScale=true;
-   else if(opt=="--weather"){weather=clamp(stoi(value()),0,4);atmosphere=true;}
+   else if(opt=="--weather"){weather=clamp(stoi(value()),0,int(std::size(skies))-1);atmosphere=true;}
    else if(opt=="--place")place=value();
    else if(opt=="--room")room=upper(value());
    else if(opt=="--find")find=value();
@@ -143,7 +143,7 @@ const char* usage=R"(Harbour   香港
   --at X Y Z YAW PITCH     Coordinates in metres relative to HK1980 835000 E,
                           820000 N, positive Z south, height in HKPD
   --layer MOK        Use the specified station floor with --at
-  --seed N --time SEC --weather 0..4 --quality 0..3 --scale 0.25..2 --auto-scale
+  --seed N --time SEC --weather 0..5 --quality 0..3 --scale 0.25..2 --auto-scale
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
   --drone --camcorder --map --menu --guide --no-hud --stats --mute
   --capture FILE.png [--samples 1..16] --no-taa
@@ -756,7 +756,7 @@ struct Harbour: Explore {
     break;
    case GLFW_KEY_B:lens=1-lens;ui.notify(lens?"Camcorder":player.flying?"Drone":"Eyes");break;
    case GLFW_KEY_R:if(rooms.active())leaveBuilding();else visitStreet(player.mode>=0?player.mode:db.nearest(player.p));break;
-   case GLFW_KEY_V:r.weather=(r.weather+1)%5;ui.notify(skies[r.weather]);break;
+   case GLFW_KEY_V:r.weather=(r.weather+1)%std::size(skies);ui.notify(skies[r.weather]);break;
    case GLFW_KEY_N:sound.toggle();ui.notify(sound.enabled?"Sound on":"Sound off");break;
    default:break;
   }

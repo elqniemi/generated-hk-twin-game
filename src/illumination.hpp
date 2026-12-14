@@ -67,7 +67,7 @@ struct Sunlight{
     if(hi.y<anchor.y-130||lo.x>hi.x||(!g.cubes&&!g.indices))return;
     if(len2(clamp(anchor,lo,hi)-anchor)>610.f*610.f)return;
     for(int i=0;i<2;i++){
-     if(!i&&weather==2)continue;
+     if(!i&&(weather==2||weather==5))continue;
      auto&matrix=i?sky:solar;
      vec3 midpoint=(hi+lo)*.5f-anchor;
      vec3 span=(hi-lo)*.5f;

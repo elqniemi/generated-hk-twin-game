@@ -358,7 +358,7 @@ function start(choose){
   if(requestedDrive)args.push('--drive-route',requestedDrive);
   if(activePlace==='wheel' && query.has('ride'))args.push('--wheel','135');
  }
- if(query.has('weather')&&/^[0-4]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
+ if(query.has('weather')&&/^[0-5]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
  const scale=query.get('scale');
  if(safe&&$('quality').value==='0')args.push('--scale','0.5','--auto-scale');
  else if(touchMode&&!scale&&$('quality').value==='0')args.push('--auto-scale');

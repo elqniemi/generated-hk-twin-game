@@ -74,8 +74,9 @@ struct Camera{
 };
 #include "temporal.hpp"
 struct Weather{float day=.19f,cloud=.8f,wet=1,rain=.62f;};
-const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0}};
-const string skies[]={"Blue hour","Clear noon","Midnight","Monsoon","Sunset"};
+const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0},{.067f,.91f,1.f,.88f}};
+const string skies[]={"Blue hour","Clear noon","Midnight","Monsoon","Sunset","Neon rain"};
+static_assert(std::size(presets)==std::size(skies));
 struct Renderer{
  int w=0,h=0,sw=0,sh=0,quality=2,triangles=0,draws=0,inst=-1;
  float ratio=1,time=0,fade=1;int weather=0,lens=0;
@@ -180,15 +181,16 @@ struct Renderer{
   }
   glGenerateMipmap(GL_TEXTURE_2D_ARRAY);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
  }
- // One array for the two equal-sized photographic atlases frees a
+ // One array for the equal-sized photographic and stock atlases frees a
  // fragment sampler for indirect light on a 16-unit WebGL 2 context.
  void loadFrontage(){
   int level=TextureBudget::materialLevel(quality);
   constexpr int extent=1254;
   glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[3]);
-  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,extent>>level,extent>>level,2,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
-  for(int layer=0;layer<2;layer++){
-   const char*name=layer?"data/shops.jpg":"data/posters.jpg";
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,extent>>level,extent>>level,3,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+  const char* images[]={"data/posters.jpg","data/shops.jpg","data/packaging.jpg"};
+  for(int layer=0;layer<3;layer++){
+   const char*name=images[layer];
    int width,height,n;
    auto p=stbi_load(name,&width,&height,&n,3);
    if(!p||width!=extent||height!=extent){stbi_image_free(p);throw std::runtime_error(name);}
@@ -330,7 +332,7 @@ struct Renderer{
   filterMaterials();
   mark("start");
   if(weather!=skyIndex){
-   skyIndex=weather;loadTexture(12,"sky"+to_string(weather)+".jpg");
+   skyIndex=weather;loadTexture(12,"sky"+to_string(weather==5?3:weather)+".jpg");
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
   if(!streetField&&!fast&&presets[weather].day<.6f&&cam.interior<.99f)loadLampField();

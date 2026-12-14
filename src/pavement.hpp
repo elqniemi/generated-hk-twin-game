@@ -81,6 +81,10 @@ struct Map{
  int atWorld(vec3 p)const{
   auto k=key(p);
   if(k==key(origin))return atPoint(p);
+  return coverage(p);
+ }
+ static int coverage(vec3 p){
+  auto k=key(p);
   if(std::getenv("HARBOUR_NO_SURVEY"))return 0;
   static map<Key,Map> nearby;
   if(auto it=nearby.find(k);it!=nearby.end())return it->second.atPoint(p);

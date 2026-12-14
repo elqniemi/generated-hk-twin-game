@@ -1,0 +1,90 @@
+#include "city.hpp"
+
+namespace {
+void require(bool ok,const char*reason){
+ if(!ok)throw std::runtime_error(reason);
+}
+
+void terrain(vec3 eye,int quality){
+ Mesh m;horizon(m,eye,quality);
+ int extent=sight::outerRing(quality)*20;
+ auto centre=round((eye+vec3(35000,0,28000))/160.f)*160.f-vec3(35000,0,28000);
+ double area=0;
+ map<Key,float> ring;
+ for(size_t i=0;i<m.idx.size();i+=3){
+  auto&v=m.v.at(m.idx[i]);
+  vec3 p=v.pos,q=m.v.at(m.idx[i+1]).pos,r=m.v.at(m.idx[i+2]).pos;
+  float a=cross(q-p,r-p).y*.5f;
+  require(a>0&&std::isfinite(p.y),"invalid horizon face");
+  area+=a;
+  for(vec3 point:{p,q,r}){
+   auto [it,inserted]=ring.emplace(Key{int(point.x-centre.x),int(point.z-centre.z)},point.y);
+   require(inserted||abs(it->second-point.y)<.001f,"torn coarse ring corner");
+  }
+ }
+ require(area==4.*extent*extent,"overlap or missing ground between horizon rings");
+ for(int step=1;step<=8;step*=2){
+  int pitch=step*20;
+  int edge=step==8?sight::middleRing(quality)*20:(quality==0?24:quality==1?48:64)*pitch;
+  for(int s:{-1,1})for(int j=-edge+pitch;j<edge;j+=pitch*2){
+   auto edgeHeight=[&](int side,int at){return ring.at(side?Key{s*edge,at}:Key{at,s*edge});};
+   for(int side:{0,1}){
+    float y=(edgeHeight(side,j-pitch)+edgeHeight(side,j+pitch))*.5f;
+    require(abs(y-edgeHeight(side,j))<.001f,"coarse to fine horizon seam");
+   }
+  }
+ }
+ require(float(extent-80)>sight::skylineRange(quality),"skyline outside the ground ring");
+}
+
+void districts(){
+ using namespace skyline_sectors;
+ std::set<Key> keys;
+ size_t count=0,triangles=0,raw=0,compact=0,children=0,draws=0;
+ for(auto&[sector,cells]:skyline.sectors){
+  Mesh mesh;
+  vec3 origin=midpoint(sector);
+  for(auto k:cells){
+   auto start=mesh.v.size();
+   require(keys.insert(k).second&&parent(k)==sector,"duplicate skyline cell");
+   require(dist(center(k)*3.f,origin)<680.f,"unsafe hierarchy bounds");
+   for(auto&f:skyline.sky.load(k)){
+    for(auto p:f.p)require(all(lessThanEqual(abs(flat(p-center(k)*3.f)),vec2(632.f))),"skyline overhang");
+    auto previous=mesh.v.size();Skyline::block(mesh,f,0);
+    if(previous<mesh.v.size())count++;
+   }
+   if(start!=mesh.v.size())children++;
+  }
+  if(mesh.v.empty())continue;
+  draws++;
+  for(auto&v:mesh.v){
+   Vertex16 code(v,origin);
+   vec3 p=vec3(code.position[0],code.position[1],code.position[2])*Vertex16::step+origin;
+   require(distance(p,v.pos)<.055f&&v.pos.y>=-80&&v.pos.y<=1080,"packed sector position or extent");
+   require(code.normal==v.normal&&code.colour==v.color&&code.light==v.emit,"packed sector finish");
+   if(v.emit!=0)require(v.uv==vec2(code.grid[0],code.grid[1]),"window address lost");
+  }
+  triangles+=mesh.idx.size()/3;
+  raw+=mesh.v.size()*sizeof(Vertex)+mesh.idx.size()*sizeof(u32);
+  compact+=mesh.v.size()*sizeof(Vertex16)+mesh.idx.size()*(mesh.v.size()>65535?sizeof(u32):sizeof(u16));
+ }
+ std::cout<<count<<" towers, "<<triangles<<" triangles, "<<children<<" active cells in "<<draws
+          <<" sectors, "<<raw<<" -> "<<compact<<" static buffer bytes\n";
+ require(keys.size()==skyline.sky.index.size()&&count>8000,"incomplete skyline");
+ require(compact*100<raw*62&&draws*2<children,"skyline batching budget");
+}
+}
+int main(){
+ db.init();skyline.init();
+ for(int q=0;q<4;q++){
+  terrain({-1422,396,5318},q);terrain({3401,147,4146},q);
+  Camera c;c.nearPlane=q==2?.045f:.075f;c.update(1.7f);
+  vec3 p=-Z*sight::skylineRange(q);
+  require(c.intersects(p-vec3(3),p+vec3(3)),"camera rejects visible far skyline");
+ }
+ Landmark model;model.lo=vec3(0);model.hi=vec3(22,112,22);model.layer=69;
+ require(model.detail({-480,23,17},3)==pair<int,bool>(1,false),"Ultra landmark range");
+ require(model.detail({-480,23,17},2)==pair<int,bool>(0,false),"High landmark range");
+ require(model.detail({-55,23,17},2)==pair<int,bool>(1,true),"close survey model");
+ districts();
+}

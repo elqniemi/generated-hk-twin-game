@@ -316,34 +316,3 @@ void bench(Mesh&m,vec3 p,vec3 r){
  }
 }
 #include "bus_stop.hpp"
-// A 20 m heightfield follows the viewer. At each ring boundary the odd
-// samples are interpolated on the coarser triangle edge so there are no cracks.
-void horizon(Mesh&m,vec3 p,int quality){
- int cx=int(round((35000+p.x)/160))*8,cz=int(round((28000+p.z)/160))*8;
- auto ht=[](int x,int z){return x<0||x>=3188||z<0||z>=2401?0.f:.1f*db.horizon[z*3188+x];};
- int b=quality==0?24:quality==1?48:64;
- int inner=0;
- for(int step=1;step<=16;step*=2){
-  int extent=step==16?sight::outerRing(quality):step==8?sight::middleRing(quality):b*step;
-  int row=extent*2/step+1;
-  for(int i=-extent;i<=extent;i+=step)for(int j=-extent;j<=extent;j+=step){
-   int x=cx+i,z=cz+j;
-   float y=ht(x,z);
-   if(abs(i)==extent && j%(step*2))y=.5f*(ht(x,z-step)+ht(x,z+step));
-   if(abs(j)==extent && i%(step*2))y=.5f*(ht(x-step,z)+ht(x+step,z));
-   vec3 pos(x*20-35000,y,z*20-28000);
-   // Lower the far mesh under the true 5m surface. Never lower the coast by
-   // metres at a distance, which would submerge the waterfront at high tide.
-   float radius=quality==0?300:quality==1?430:580;
-   float weight=1-smoothstep(radius-145,radius,dist(pos,p));
-   pos.y-=.14f+weight*max(8.f,y*.35f);
-   auto n=unit(vec3(ht(x-step,z)-ht(x+step,z),40*step,ht(x,z-step)-ht(x,z+step)));
-   m.vertex(pos,n,flat(pos)*.004f,{0xffffff,46});
-   if(i==-extent||j==-extent|| (i>-inner&&i<=inner&&j>-inner&&j<=inner))continue;
-   u32 q=m.v.size()-1;
-   m.idx.insert(m.idx.end(),{q-row-1,q-row,q-1,q-1,q-row,q});
-  }
-  inner=extent;
- }
-
-}

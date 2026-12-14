@@ -6,8 +6,42 @@ void require(bool ok,const char*reason){
 }
 
 void terrain(vec3 eye,int quality){
- Mesh m;horizon(m,eye,quality);
+ HorizonData m;m.build(eye,quality);
  int extent=sight::outerRing(quality)*20;
+ require(m.v.size()<65535,"primitive restart address used");
+ int cursor=0;
+ for(auto&patch:m.patches){
+  require(patch.first==cursor&&patch.end>cursor&&patch.end%6==0,"misordered ground block");
+  for(int j=patch.first;j<patch.end;j++){
+   auto point=m.v.at(m.idx.at(j)).pos;
+   require(clamp(point,patch.lo,patch.hi)==point,"ground block underbounds a triangle");
+  }
+  cursor=patch.end;
+ }
+ require(cursor==int(m.idx.size()),"incomplete ground partition");
+ int selected=0;
+ for(int view=0;view<16;view++){
+  Camera camera;camera.eye=eye;camera.dir=forward(view*PI/8.f);camera.update(1.7778f);
+  vector<Horizon::Run> submissions;
+  int n=Horizon::ranges(m.patches,[&](auto&patch){return camera.intersects(patch.lo,patch.hi);},
+     [&](int a,int b){
+      require(a<b&&(submissions.empty()||submissions.back().end<a),"overlapping horizon spans");
+      submissions.push_back({a,b});selected+=b-a;
+     });
+  require(n>0&&n<=Horizon::drawLimit,"ground submission budget");
+  for(auto&patch:m.patches)if(camera.intersects(patch.lo,patch.hi)){
+   require(std::any_of(submissions.begin(),submissions.end(),[&](auto span){
+    return span.first<=patch.first&&span.end>=patch.end;
+   }),"visible ground was skipped");
+  }
+ }
+ require(selected<16*int(m.idx.size())*.65f,"ground culling ineffective");
+ require(!Horizon::ranges(m.patches,[](auto&){return false;},[](int,int){}),"all-hidden terrain was submitted");
+ if(quality==3){
+  std::cout<<"Ultra horizon "<<m.v.size()<<" vertices, "<<m.idx.size()/3<<" triangles, "
+           <<m.v.size()*sizeof(m.v.front())+m.idx.size()*sizeof(u16)<<" bytes, "
+           <<selected/(16*3)<<" mean visible triangles over 16 headings\n";
+ }
  auto centre=round((eye+vec3(35000,0,28000))/160.f)*160.f-vec3(35000,0,28000);
  double area=0;
  map<Key,float> ring;

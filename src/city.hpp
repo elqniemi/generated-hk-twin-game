@@ -5,6 +5,7 @@
 #include "rail.hpp"
 #include "skyline.hpp"
 #include "distant.hpp"
+#include "horizon.hpp"
 #include "streetscape.hpp"
 #include "roadside_damage.hpp"
 #include "parks.hpp"
@@ -197,7 +198,7 @@ struct City{
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
  vector<std::unique_ptr<Metro>> stations;
- Distant distant;GPU far,sea;vec3 origin=vec3(1e6),focus=vec3(1e6);
+ Distant distant;Horizon far;GPU sea;vec3 origin=vec3(1e6),focus=vec3(1e6);
  int quality=2;
  bool below=false,streaming=false;
  unsigned revision=0;
@@ -226,8 +227,8 @@ struct City{
   skyline.init();
   auto horizonCenter=round(horiz(eye)/80.f)*80.f;
   if(origin!=horizonCenter&&!underground){
-   origin=horizonCenter;Mesh m;horizon(m,origin,quality);far.upload(m);
-   m.clear();m.rect(at(origin,.69f),X*(sight::farPlane*2.08f),Z*(sight::farPlane*2.08f),{0x527588,SEA});sea.upload(m);
+   origin=horizonCenter;far.upload(origin,quality);
+   Mesh m;m.rect(at(origin,.69f),X*(sight::farPlane*2.08f),Z*(sight::farPlane*2.08f),{0x527588,SEA});sea.upload(m);
   }
   stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){
    return dist(m->s.platform,eye)>=stationRadius;
@@ -604,12 +605,12 @@ struct City{
       c.interior<.01f&&abs(c.dir.y)<.958f&&c.fov<95.f&&abs(c.roll)<.071f;
   if(cached){
    skyline.drawNear(r,origin);
-   distant.draw(r,origin,[&]{skyline.drawFar(r,origin);r.draw(far);});r.skyPending=false;
+   distant.draw(r,origin,[&]{skyline.drawFar(r,origin);far.draw(r);});r.skyPending=false;
    // The distant pass clears local light uniforms on a cache miss. Restore
    // them on every frame so a still camera and a returning one agree.
    r.environment(false,lights);
   }else{
-   skyline.draw(r);r.mark("skyline");r.draw(far);
+   skyline.draw(r);r.mark("skyline");far.draw(r);
   }
   // Door lintels and steps occupy the openings we cut into street geometry.
   r.world.set("hasStationMask",0);r.world.set("numHoles",0);

@@ -73,6 +73,14 @@ def shapes(tiles,layer,codes,geo,polygon=True,tolerance=.088):
         bad=~sh.is_valid(geo);geo[bad]=sh.make_valid(geo[bad])
     geo,at=flatten(geo,polygon)
     codes=codes[at]
+    if layer==1:
+        # A slab joint must meet itself across a tile seam. Use the
+        # longest exterior edge of the original lane, before clipping.
+        bearings={}
+        for i in np.flatnonzero(codes>15):
+            d=np.diff(sh.get_coordinates(sh.get_exterior_ring(geo[i])),axis=0)
+            dx,dz=d[np.argmax(np.sum(d*d,axis=1))]
+            bearings[i]=round(np.arctan2(dz,dx)*7200/np.pi)%7200
     total=Counter()
     for key,owners,g in groups(geo):
         g,which=flatten(g,polygon)
@@ -97,16 +105,25 @@ def shapes(tiles,layer,codes,geo,polygon=True,tolerance=.088):
         data=loc.tobytes()
         buf=tiles[key];j=0
         phases=np.zeros(len(types),dtype=int)
-        if layer==16 and np.any(owners.size):
+        if layer in (16,22) and np.any(owners.size):
             chain=sh.line_locate_point(geo[owners[which]],sh.get_point(g,0))
-            phases=np.rint(chain*50).astype(np.int64)%65536
-        for count,sub,phase in zip(counts,types,phases):
+            if layer==16:phases=np.rint(chain*50).astype(np.int64)%65536
+            # Millimetre-scale start phase within one 500 mm grating.
+            else:types=np.rint(chain*500).astype(np.int64)%250+1
+        finish=bytearray()
+        for i,(count,sub,phase) in enumerate(zip(counts,types,phases)):
             n=int(count)
+            if layer==1 and sub>15:
+                # Optional fixed-size extension after the Land block.
+                # Keep the original geometry, support and class intact.
+                finish+=struct.pack('<BBHH',38,int(sub)>>4,i,bearings[owners[which[i]]])
+                sub=int(sub)&15
             buf+=struct.pack('<BBH',layer,sub,n)
             if layer==16:buf+=struct.pack('<H',int(phase))
             buf+=data[j:j+n*4]
             total[int(sub)]+=1
             j+=n*4
+        buf+=finish
     print(layer,'shapes',sum(total.values()),'types',dict(sorted(total.items())[:25]),round(time.monotonic()-start,1),'s',flush=True)
 
 def paving(tiles):
@@ -116,12 +133,19 @@ def paving(tiles):
         if 'Island' in t:return 7
         if t=='Cycle Track':return 8
         if t=='Run-in':return 9
-        if t=='Side/Back Lane':return 10
+        if t=='Side/Back Lane':
+            finish=2 if s.startswith('Rigid') else 1 if s.startswith('Flexible') else 0
+            if s=='Pavers':finish=6 if 'Granite' in str(p) else 4 if p=='Clay' else 5
+            return 10|(finish<<4)
         if s=='Pavers':
             if 'Granite' in str(p):return 6
             return 4 if p=='Clay' else 5
         return 3
     shapes(tiles,1,[code(t,s,p) for t,s,p in zip(a.FEAT_TYPE,a.SUR_TYPE_1,a.PAVER_TYPE)],g)
+
+def channels(tiles):
+    a,g=read('channels',['LVL'])
+    shapes(tiles,22,np.ones(len(g)),g,False,.025)
 
 def points(tiles,layer,coords,types,extra=None):
     sizes=0
@@ -249,7 +273,7 @@ def compile_layers(sections,selected):
     return result
 
 if __name__=='__main__':
-    sections={'paving':paving,'plates':plates,'flora':flora,'fixtures':fixtures,'paint':paint}
+    sections={'paving':paving,'plates':plates,'flora':flora,'fixtures':fixtures,'paint':paint,'channels':channels}
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--refresh',nargs='*')
     p.add_argument('--output',type=Path,default=Path('data/streetscape.hk'))

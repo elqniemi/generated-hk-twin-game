@@ -6,12 +6,14 @@
 // by pedestrians and traffic are sampled when building the local scene.
 namespace streets {
 enum Layer {Land=1, Crossing=2, Guidance=3, PaintLine=16, YellowBox=17, Fence=18,
-            Planter=21, Arrow=32, Signal=33, Lamp=34, NamePlate=35, Drain=36, Tree=37};
+            Planter=21, Channel=22, Arrow=32, Signal=33, Lamp=34, NamePlate=35,
+            Drain=36, Tree=37, LaneFinish=38};
 struct Shape{
  int layer=0,type=0;
  vector<vec3> p;
  vector<u16> ends;
  float phase=0;
+ int finish=0;
 };
 struct Mark{
  vec3 p;
@@ -120,6 +122,7 @@ struct Map{
     f.layer=layer;f.type=type;
     int count=data.get<u16>();
     if(layer==PaintLine)f.phase=data.get<u16>()*.02f;
+    if(layer==Channel)f.phase=(type-1)*.002f;
     f.p.reserve(count);
     for(int j=0;j<count;j++){
      int x=data.get<u16>(),z=data.get<u16>();
@@ -127,6 +130,14 @@ struct Map{
      if(x&32768)f.ends.push_back(j+1);
     }
     if(layer==Land)fill(f);
+   }else if(layer==LaneFinish){
+    // Optional side/back lane surface and orientation. Older packs use
+    // the same Land class, elevation and footprint but omit the finish.
+    size_t i=data.get<u16>();int angle=data.get<u16>();
+    if(marksOnly)continue;
+    if(i>=paths.size()||paths[i].layer!=Land||paths[i].type!=10||angle>=7200)
+     throw std::runtime_error("Invalid lane finish");
+    paths[i].finish=type;paths[i].phase=angle*(PI/7200);
    }else{
     auto&m=marks.emplace_back();
     int x=data.get<u16>(),z=data.get<u16>();

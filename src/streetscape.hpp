@@ -375,9 +375,15 @@ struct Build:Layout{
    start=end;
   }
   auto idx=mapbox::earcut<u32>(rings);
-  Paint color=material(f.type);
+  int finish=f.finish?f.finish:f.type;
+  Paint color=material(finish);
   float level=top(f.type);
-  float scale=f.type==4?.252f:f.type==5?.252f:f.type==3?.314f:.22f;
+  float scale=finish==4?.252f:finish==5?.252f:finish==3?.314f:.22f;
+  vec3 axis{};
+  if(f.finish){
+   axis={cos(f.phase),0,sin(f.phase)};
+   if(f.finish==2)color.e=-24; // longitudinal joints in a rigid back lane
+  }
   // The Kowloon Star Ferry forecourt is one surveyed patch from
   // the terminal to the bus bays. Keep its kerbs, holes and elevation.
   constexpr vec3 forecourt(410.6f,0,2758.1f);
@@ -401,7 +407,12 @@ struct Build:Layout{
   for(size_t i=0;i<idx.size();i+=3){
    auto a=f.p[idx[i]],b=f.p[idx[i+1]],c=f.p[idx[i+2]];
    auto&g=roads.get((a+b+c)/3.f,22);
+   size_t start=g.v.size();
    Surface::groundPoly(g,{a,b,c},color,level,scale);
+   if(f.finish)for(size_t j=start;j<g.v.size();j++){
+    auto&v=g.v[j];
+    v.uv=vec2(dot(v.pos,axis),dot(v.pos,out(axis)))*scale;
+   }
   }
   if(f.layer==Land&&raised(f.type))kerb(f);
  }

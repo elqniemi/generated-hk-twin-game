@@ -66,9 +66,16 @@ float airDensity(float range,float elevation){
  // the foreground and accumulate a denser blue veil on the back hills.
  float high=smoothstep(26.,395.,(elevation+eye.y)*.5);
  float back=smoothstep(2100.,6750.,range);
- if(weather==0)return mix(.00033,.000454,back)*(1.-.313*high);
+#ifdef FILM_MASTER
+ // Reserve a small amount of contrast in the far foothills for the grade.
+ // Near-street haze and all weather dynamics stay unchanged.
+ float lens=1.-.31*smoothstep(1650.,7640.,range);
+#else
+ float lens=1.;
+#endif
+ if(weather==0)return mix(.00033,.000454,back)*(1.-.313*high)*lens;
  float k=weather==1?.000194:weather==2?.000368:weather==3?.000948:weather==5?.000477:.000335;
- return k*(1.-.236*high);
+ return k*(1.-.236*high)*lens;
 }
 float harbourSky(){
  float range=length((eye.xz-vec2(1024.,2075.))*vec2(.72,1.));

@@ -194,6 +194,7 @@ struct Landmark {
    case 52:case 70:case 78:case 83:case 85:case 89:case 90:
    case 96:case 102:case 135:case 145:reach=4850;break;
   }
+  if(sight::master&&quality==3)reach*=1.6f;
   return min(quality==0?2850.f:sight::skylineRange(quality),max(1550.f,reach));
  }
 };
@@ -375,11 +376,8 @@ struct Skyline {
   const auto&cam=r.cam;
   auto eye=cam.eye;
   auto focus=round(eye/vec3(4,16,4))*vec3(4,16,4);
-  float limit=sight::skylineRange(r.quality);
-  // Very distant buildings have less than one percent contrast in a
-  // monsoon. Avoid decoding and uploading what the haze already hides.
-  if(r.weather==3)limit=min(limit,4930.f);
-  else if(r.weather==0||r.weather==5)limit=min(limit,8360.f);
+  // Realtime keeps a shorter horizon in low-visibility conditions.
+  float limit=sight::skyLimit(r.quality,r.weather);
   float inner=r.quality==0?252:416;
   if(pass==Pass::Full||(pass==Pass::Nearby)==(dist(anchor,HarbourWheel::hub)<226))wheel.draw(r);
   glActiveTexture(GL_TEXTURE11);

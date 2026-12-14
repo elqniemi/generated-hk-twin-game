@@ -57,6 +57,9 @@ void seabed(){
 void terrain(vec3 eye,int quality){
  HorizonData m;m.build(eye,quality);
  int extent=sight::outerRing(quality)*20;
+ require(sight::skyLimit(quality,5)<=sight::skylineRange(quality),"wet range beyond sky");
+ if(quality==3)require(sight::skyLimit(quality,0)==(sight::master?16800.f:8360.f),"blue hour limit");
+ if(quality==3)require(extent>sight::farPlane,"far plane passes outside Ultra ring");
  require(m.v.size()<65535,"primitive restart address used");
  int cursor=0;
  for(auto&patch:m.patches){

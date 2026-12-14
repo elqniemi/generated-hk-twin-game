@@ -24,6 +24,7 @@ struct Shader{
 #else
    string source="#version 330 core\n";
 #endif
+   if(sight::master&&file==fs)source+="#define FILM_MASTER\n";
    if(file==fs)source+="const float cameraFar="+std::to_string(sight::farPlane)+";\n";
    if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
    if(file=="lite.frag")source+="#define TRAIL_LITE\n";

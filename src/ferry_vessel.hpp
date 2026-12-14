@@ -1,6 +1,7 @@
 #pragma once
 #include "citizens.hpp"
 #include "ferry_cabin.hpp"
+#include "ferry_sight.hpp"
 #include "ferry_wake.hpp"
 
 namespace ferry {
@@ -9,7 +10,13 @@ namespace ferry {
 struct Vessels {
  const Crowd*crowd=nullptr;
  struct Model {GPU hull; vector<Light> lights;};
- struct Cache {array<Model,4> levels;GPU gate;};
+ struct Cache {array<Model,4> levels;array<GPU,4> banks;GPU gate;};
+ // These meshes are always submitted in vessel coordinates. On a
+ // software renderer the static world packet index would keep a second
+ // CPU copy of the vertices and indices, unused for any local draw.
+ static void cacheLocal(GPU&gpu,const Mesh&m){
+  gpu.upload(m,PacketList::enabled?GL_DYNAMIC_DRAW:GL_STATIC_DRAW);
+ }
  array<Cache,3> models;
  GPU gangway,handrails,people;
  array<GPU,6> wash;
@@ -39,7 +46,7 @@ struct Vessels {
     m.block({.5f,.013f,d*.776f},1.f,.02f,.06f,vessel::white);
    }
    for(int i=1;i<12;i++)m.block({float(i)/12,.013f,0},.011f,.013f,1.512f,vessel::steel);
-   gangway.upload(m);
+   cacheLocal(gangway,m);
    m.clear();
    for(float d:vessel::sides){
     float z=d*.921f;
@@ -48,7 +55,7 @@ struct Vessels {
     for(float x:{.073f,.526f,.966f})
      m.block({x,.583f,z},.024f,.789f,.055f,vessel::steel);
    }
-   handrails.upload(m);
+   cacheLocal(handrails,m);
   }
   mat4 base=translate(frame,{sign(openSide)*(v.beam*.5f-.118f),v.deck,v.access});
   float span=2.57f*extension;
@@ -62,7 +69,7 @@ struct Vessels {
  }
  void doors(Renderer&r,Cache&cache,const Spec&v,const mat4&frame,float openSide){
   if(!cache.gate.vao){
-   Mesh m;vessel::Cabin(m,v,2).gateLeaf();cache.gate.upload(m);
+   Mesh m;vessel::Cabin(m,v,2).gateLeaf();cacheLocal(cache.gate,m);
   }
   for(float s:vessel::sides){
    float open=clamp(s*openSide,0.f,1.f);
@@ -75,12 +82,14 @@ struct Vessels {
   }
   boardBridge(r,v,frame,openSide);
  }
- void commuters(Renderer&r,const Spec&v,const mat4&frame){
+ void commuters(Renderer&r,const Spec&v,const mat4&frame,int visible){
   if(!crowd||!crowd->people[0].frames)return;
   auto&list=seats(v);
   moving.clear();
   for(int i=0;i<int(list.size());i++)if(occupied(v,i)){
    auto&seat=list[i];
+   int bank=(seat.p.y==v.upper?2:0)+(seat.p.x>0?1:0);
+   if(!(visible&(1<<bank)))continue;
    vec3 centre=vec3(frame*vec4(seat.p,1)),to=centre-r.cam.eye;
    float d2=len2(to);
    if(d2>sq(r.quality==0?11.f:21.5f)||dot(to,r.cam.dir)<-1.11f)continue;
@@ -109,8 +118,8 @@ struct Vessels {
   auto&cache=models[int(v.kind)];
   auto&model=cache.levels[level];
   if(!model.hull.vao){
-   Mesh m;vessel::Cabin(m,v,level).build();
-   model.hull.upload(m);model.lights=std::move(m.lights);
+   Mesh m;vessel::Cabin(m,v,level).build(level<3);
+   cacheLocal(model.hull,m);model.lights=std::move(m.lights);
   }
   lamps.clear();
   for(auto lamp:model.lights){
@@ -121,8 +130,19 @@ struct Vessels {
   // Correct the box winding during this draw and restore the world default.
   glFrontFace(GL_CW);
   r.model(frame);r.draw(model.hull);
+  int visible=15;
+  if(level==3){
+   visible=vessel::Sight(r.cam,frame).visible(v);
+   for(int k=0;k<4;k++)if(visible&(1<<k)){
+    auto&bank=cache.banks[k];
+    if(!bank.vao){
+     Mesh m;vessel::Cabin(m,v,level).seating(k);cacheLocal(bank,m);
+    }
+    r.draw(bank);
+   }
+  }
   if(level>=2)doors(r,cache,v,frame,openSide);
-  if(d<40.f)commuters(r,v,frame);
+  if(d<40.f)commuters(r,v,frame,visible);
   r.global();glFrontFace(GL_CCW);
   if(d>v.length*38.f)return;
   moving.clear();

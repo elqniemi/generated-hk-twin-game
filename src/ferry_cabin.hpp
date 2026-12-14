@@ -43,6 +43,13 @@ struct Cabin:Model {
    floorPiece(y,-stairHalf,stairHalf,stairHead,b,false);
   }
   if(!upper||star||!lod)return;
+  // The main saloon extends beyond the narrower upper passenger area.
+  // Close the soffits, including above the forward boarding vestibule.
+  float edge=half-.024f,start=deck::start(v,false),end=deck::end(v,false);
+  for(float s:sides)
+   box(s*(edge+w)*.5f,y-.107f,.5f*(a+b),edge-w,.179f,b-a,pearl);
+  box(0,y-.107f,.5f*(start+a),2*edge,.179f,a-start,pearl);
+  box(0,y-.107f,.5f*(end+b),2*edge,.179f,end-b,pearl);
   // Upper catamaran ends in a sheltered aft observation deck, open
   // under the sky behind the saloon. No decorative slab across its door.
   float rear=deck::afterCabin(v);
@@ -297,11 +304,12 @@ struct Cabin:Model {
    m.block(a+Y*.647f+Z*.033f,.052f,.062f,.407f,charcoal);
   }
  }
- void seating(){
+ void seating(int bank=-1){
   float a=deck::inboard(v),b=deck::outboard(v);
   int index=0;
   for(auto row:deck::rows(v)){
    for(float s:sides){
+    if(bank>=0&&bank!=((row.upper?2:0)+(s>0?1:0)))continue;
     auto p=vec3(s*(a+b)*.5f,row.upper?top:deckY,row.z);
     if(star)bench(p,row.facing,b-a-.021f);
     else buckets(p,index,b-a-.013f);
@@ -374,7 +382,7 @@ struct Cabin:Model {
   }
   box(0,.125f,0,.078f,.061f,w,rubber);
  }
- void build(){
+ void build(bool includeSeats=true){
   if(star){starHull();starRoof();}
   else{catHull();catRoof();}
   for(bool upper:{false,true}){
@@ -382,7 +390,7 @@ struct Cabin:Model {
    walls(upper);
    if(nearby)overhead(upper);
   }
-  if(nearby){stair();seating();}
+  if(nearby){stair();if(includeSeats)seating();}
  }
 };
 } // ferry::vessel

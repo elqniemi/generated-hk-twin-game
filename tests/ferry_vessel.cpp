@@ -84,7 +84,51 @@ void walk(const Spec&v,const Mesh&m){
  require(sheltered(v,spawn(v,1))&&sheltered(v,{0,v.upper,2}),"rain reaches covered saloon");
  if(!deck::star(v))require(!sheltered(v,{0,v.upper,-13}),"outside terrace sheltered");
 }
+void banks(const Spec&v){
+ Mesh whole,shell;
+ vessel::Cabin(whole,v,3).build();
+ vessel::Cabin(shell,v,3).build(false);
+ size_t count=triangles(shell);
+ for(int i=0;i<4;i++){
+  Mesh m;vessel::Cabin(m,v,3).seating(i);
+  require(triangles(m)>0,"empty cached seating bank");count+=triangles(m);
+ }
+ require(count==triangles(whole),"bank partition loses or duplicates seats");
+
+ // Validate clipping with independently projected sightlines on a
+ // rotated, heeling vessel at an outer-island coordinate.
+ mat4 frame{vec4(X,0),vec4(Y,0),vec4(-Z,0),vec4(-13939,.69f,12116,1)};
+ frame=rotate(rotate(frame,1.963f,Y),.02f,Z);
+ int rejected=0,seen=0;
+ for(vec3 eye:{spawn(v,1)+Y*1.65f,vec3(0,v.deck+1.66f,-5.24f),vec3(1.34f,v.deck+1.66f,1.1f),
+               vec3(0,v.upper+1.66f,1.89f),vec3(0,v.upper+1.66f,deck::start(v,true)+.52f),
+               vec3(17,5,12),vec3(-12,10,-7)}){
+  for(vec3 dir:{X,-X,Z,-Z,unit(vec3(-.5f,.28f,-1)),unit(vec3(1,-.38f,.97f))}){
+   Camera c;
+   c.eye=vec3(frame*vec4(eye,1));c.dir=mat3(frame)*dir;
+   c.fov=65;c.update(1.68f);
+   auto mask=vessel::Sight(c,frame).visible(v);
+   for(int i=0;i<4;i++)if(!(mask&(1<<i)))++rejected;
+   for(auto&seat:seats(v))for(float h:{.438f,1.164f}){
+    vec3 q=seat.p+Y*h;
+    vec4 clip=c.vp*vec4(mat3(frame)*(q-eye),1);
+    if(clip.w<.04f||abs(clip.x)>=clip.w||abs(clip.y)>=clip.w)continue;
+    float plane=v.upper-.102f;
+    if((eye.y-plane)*(q.y-plane)<0){
+     vec3 hit=mix(eye,q,(plane-eye.y)/(q.y-eye.y));
+     if(abs(hit.x)<v.beam*.5f-.112f&&hit.z>deck::start(v,false)&&hit.z<deck::end(v,false)&&
+        (abs(hit.x)>deck::stairHalf||hit.z<deck::stairFoot||hit.z>deck::stairHead))continue;
+    }
+    int bank=(seat.p.y==v.upper?2:0)+(seat.p.x>0?1:0);
+    require(mask&(1<<bank),"visible seat rejected by stair or frustum culling");
+    ++seen;
+   }
+  }
+ }
+ require(rejected>20&&seen>200,"seat bank test missed a visibility case");
+}
 void ship(const Spec&v){
+ banks(v);
  size_t previous=0;
  std::cout<<v.name<<"  ";
  for(int lod=0;lod<4;lod++){

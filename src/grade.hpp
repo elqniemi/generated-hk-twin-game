@@ -7,7 +7,7 @@ struct Ground {
  static constexpr int side=16,stride=side+1,detailOffset=4000;
  // A 160 m survey tile contains four patches across. Keep one shared
  // row of halo samples on all four sides for the slope calculation.
- static constexpr int benchOffset=2000,benchSize=side*4+3;
+ static constexpr int benchOffset=6000,benchSize=side*4+3;
  static int benchCentimetres(int level){
   int a=abs(level);
   int cm=a+max(0,a-32)+2*max(0,a-80)+4*max(0,a-112);
@@ -75,7 +75,7 @@ struct Ground {
    auto filled=infill.find(k);
    page.infill=filled==infill.end()?nullptr:&filled->second;
    page.bench=grade.decode({k.first+benchOffset,k.second});
-   if(!page.bench.empty()&&page.bench.size()!=2+benchSize*benchSize)
+   if(!page.bench.empty()&&page.bench.size()<4)
     throw std::runtime_error("Invalid trail bench");
    page.id=k;
   }
@@ -104,10 +104,28 @@ struct Ground {
    correction.at(index)=r.get<int16_t>()*.01f;
   }
   if(marked){
-   auto base=reinterpret_cast<const int8_t*>(bench.data()+2)+side*(x+benchSize*z);
-   for(int j=0;j<size;j++)for(int i=0;i<size;i++){
-    int cm=benchCentimetres(base[i+j*benchSize]);
-    if(cm)correction[i+j*size]=cm*.01f;
+   // Keep the sparse runs in the cache. Expand only those intersecting
+   // this 40 m patch, including its one-sample normal halo.
+   Reader runs(bench);runs.get<u16>();
+   int start=0;
+   while(runs.more()){
+    int header=runs.get<u8>(),gap=header>>4,n=1+(header&15);
+    if(gap==15){
+     gap=runs.get<u8>();
+     if(gap>=128)gap=(gap&127)+(runs.get<u8>()<<7);
+    }else if(gap>=5)gap+=benchSize-15;
+    start+=gap;
+    int row=start/benchSize,col=start%benchSize;
+    if(row>=benchSize||col+n>benchSize||runs.end-runs.cur<n)
+     throw std::runtime_error("Invalid trail span");
+    int j=row-side*z,i=col-side*x;
+    if(j>=size)break;
+    if(j>=0){
+     auto data=reinterpret_cast<const int8_t*>(runs.cur);
+     for(int t=max(0,-i);t<min(n,size-i);t++)
+      correction[i+t+j*size]=benchCentimetres(data[t])*.01f;
+    }
+    start+=n;runs.cur+=n;
    }
   }
   for(int j=0;j<stride;j++)for(int i=0;i<stride;i++){

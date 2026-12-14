@@ -175,6 +175,7 @@ void load(City&city,vec3 p){
   Key a{k.first+i,k.second+j};
   if(city.tiles.count(a))continue;
   auto t=std::make_unique<Tile>();t->k=a;t->lod=2;
+  t->hiking.load(a,2,[](const nature::HillRun&,const nature::HillFlight*){});
   t->buildings=db.blocks.load(a);
   t->buildings.erase(std::remove_if(t->buildings.begin(),t->buildings.end(),natureOpenBay),t->buildings.end());
   t->bridges.edges=db.structures.load(a);
@@ -188,6 +189,42 @@ void load(City&city,vec3 p){
   }
   city.tiles.emplace(a,std::move(t));
  }
+}
+void cecilStair(City&city){
+ // Follow both arms of the same stair, including its right-angle turn,
+ // from ordinary hillside ground back onto the trail in both directions.
+ auto raw=nature::habitat().pack.decode({26,25});Reader r(raw);
+ array<u8,1089> mask;r.bytes(mask.data(),mask.size());
+ vector<vec3> path;
+ while(r.more()){
+  Feature f(r);
+  if(f.sub==1&&f.id==148900162)path=f.p;
+ }
+ require(path.size()==3,"Missing Sir Cecil stair");
+ auto start=path.front()-unit(horiz(path[1]-path[0]));
+ auto end=path.back()+unit(horiz(path[2]-path[1]))*.55f;
+ path.insert(path.begin(),start);path.push_back(end);
+ load(city,start);
+ int contacts=0;float worst=0;
+ for(int direction=0;direction<2;direction++){
+  Walker w;w.place(city.surfacePoint(path.front()),0);
+  float first=w.p.y;
+  for(size_t i=1;i<path.size();i++){
+   auto a=path[i-1],b=path[i];int n=int(ceil(dist(a,b)/.05f));
+   for(int j=1;j<=n;j++){
+    float previous=w.p.y;
+    auto p=mix(a,b,float(j)/n);
+    require(w.move(city,horiz(p-w.p))&&w.mode==-1,"Blocked stair or landing");
+    require(abs(w.p.y-city.surfaceHeight(p))<.002f,"Lost trail contact");
+    if(w.p.y>db.ground(w.p)+.05f)contacts++;
+    worst=max(worst,abs(w.p.y-previous));
+   }
+  }
+  require(abs(w.p.y-first)>15,"Lost measured stair rise");
+  std::reverse(path.begin(),path.end());
+ }
+ std::cout<<contacts<<" tread contacts on Sir Cecil's Ride, largest step "<<worst<<" m\n";
+ require(contacts>1700&&worst<.37f,"Stair support gap");
 }
 void spawn(City&city,float x,float z){
  vec3 p=db.floorPoint({x,0,z});load(city,p);
@@ -283,7 +320,7 @@ int main(){
  spawn(city,-1425,5328);spawn(city,-1526,5323);
  spawn(city,3395.35f,4151.81f);spawn(city,3396.61f,4154.9f);
  spawn(city,3340.88f,4069.72f);spawn(city,-1557.7f,5282.5f);
- summitRoute(city);peakRoute(city);
+ cecilStair(city);summitRoute(city);peakRoute(city);
  for(Key k:{Key{20,25},Key{26,26},Key{-12,28},Key{-9,33},Key{-10,33},Key{-1,-1}}){
   auto reference=generate(k,2);auto far=generate(k,0);auto mid=generate(k,1);
   require(reference.hash==generate(k,2).hash,"Reordered generation changed output");

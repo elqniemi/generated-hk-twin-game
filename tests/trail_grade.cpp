@@ -43,15 +43,17 @@ void paths(){
   else ++it;
  }
  old.resetFit();
- auto&ways=nature::habitat().ways;
- Sample road,before,after,cecil,elevation;
+ auto&land=nature::habitat();
+ Sample road,before,after,cecil,elevation,paving;
+ array<Sample,4> routed{};
  for(auto&[tile,_]:db.streets.index)for(auto&f:highways::load(tile)){
   if(f.k!=2||((f.flags&96)&&f.id!=nature::lugardViaduct))continue;
   bool motor=f.sub<=6;
-  auto it=ways.find(f.id);
-  if(!motor&&(it==ways.end()||f.sub>8))continue;
+  auto mode=motor?0:land.path(f.id);
+  if(!motor&&(!mode||f.sub>8))continue;
+  auto routes=motor?0:land.route(f.id);
   float half=f.a*.5f;
-  if(!motor)half=it->second==3?1.69f:clamp(half,.39f,2.5f);
+  if(!motor)half=mode==3?1.69f:clamp(half,.39f,2.5f);
   for(size_t j=1;j<f.p.size();j++){
    auto a=f.p[j-1],b=f.p[j];float length=dist(a,b);if(length<.07f)continue;
    auto r=out(unit(horiz(b-a)))*half;
@@ -66,6 +68,8 @@ void paths(){
     float slope=(db.ground(p-side)-db.ground(p+side))/(half*1.6f);
     before.add((old.ground(p-side)-old.ground(p+side))/(half*1.6f));
     after.add(slope);elevation.add(db.ground(p)-old.ground(p));
+    if(mode==2)paving.add(slope);
+    for(int k=0;k<4;k++)if(routes&(1<<k))routed[k].add(slope);
     if(dist(p,{4284.4f,0,4163.3f})<50)cecil.add(slope);
    }
   }
@@ -75,9 +79,17 @@ void paths(){
           <<", >15% "<<before.large<<" to "<<after.large<<", centre elevation RMS change "<<elevation.rms()<<" m\n"
           <<"Sir Cecil's Ride RMS crossfall "<<cecil.rms()<<"\n";
  require(road.count>14000000&&road.peak<.0005f,"bench affects a road");
- require(after.count>1600000&&after.rms()<before.rms()*.36&&after.large<before.large*.12,
+ require(after.count>2050000&&after.rms()<before.rms()*.27&&after.large<before.large*.05,
          "insufficient trail coverage");
- require(cecil.count>90&&cecil.rms()<.065&&elevation.rms()<.24,"footpath shifted off measured relief");
+ require(cecil.count>90&&cecil.rms()<.05&&elevation.rms()<.12,"footpath shifted off measured relief");
+ require(paving.count>500000&&paving.large<paving.count*.04,"sideways slope on paved paths");
+ array<string,4> names{"MacLehose","Hong Kong","Wilson","Lantau"};
+ for(int i=0;i<4;i++){
+  auto&s=routed[i];
+  require(s.count>23000&&s.large<s.count*.035&&s.rms()<.065,"steep or missing sections of "+names[i]);
+  std::cout<<names[i]<<" Trail, "<<s.count<<" path samples, RMS crossfall "<<s.rms()
+           <<", >15% "<<s.large<<"\n";
+ }
 }
 void seams(){
  int count=0;
@@ -99,7 +111,7 @@ void seams(){
  std::cout<<count<<" matching seam levels on both axes\n";
 }
 void walking(){
- int pieces=0,risers=0,treads=0,misses=0;
+ int pieces=0,risers=0,treads=0,misses=0,joints=0,shortRuns=0;
  Mesh m;
  for(const auto&entry:nature::HillSteps::sources()){
   auto k=entry.first;
@@ -107,6 +119,16 @@ void walking(){
   steps.load(k,2,[&](const nature::HillRun&run,const nature::HillFlight*flight){
    require(flight&&key(run.mid())==k&&dist(run.a,run.b)<9.02f,"bad stair owner");
    pieces++;m.clear();flight->draw(m,run);
+   shortRuns+=dist(run.a,run.b)<1.25f;
+   // The centre of a physical step is the easiest contact to hit.
+   // Also verify every boundary where separate quads, runs or arms meet.
+   int count=int(flight->steps.size());
+   for(int i=0;i<=count;i++){
+    auto p=mix(run.a,run.b,float(i)/count);
+    auto h=flight->support(p,-1e6f);
+    require(h>db.ground(p)+.014f,"lost contact at a stair joint");
+    joints++;
+   }
    for(auto&t:flight->steps){
     auto p=(t.a+t.b+t.c+t.d)*.25f;
     if(abs(flight->support(p,-1e6f)-t.a.y)>.002f)misses++;
@@ -125,7 +147,9 @@ void walking(){
    }
   });
  }
- std::cout<<pieces<<" stair runs, "<<treads<<" treads, "<<risers<<" risers, "<<misses<<" contact misses\n";
+ std::cout<<pieces<<" stair runs, "<<treads<<" treads, "<<risers<<" risers, "<<misses<<" contact misses\n"
+          <<joints<<" stair joints, including "<<shortRuns<<" short flights\n";
+ require(joints>450000&&shortRuns>950,"incomplete stair joint coverage");
  require(pieces>17000&&treads>350000&&risers>treads*2&&misses==0,"stair support mismatch");
 }
 }

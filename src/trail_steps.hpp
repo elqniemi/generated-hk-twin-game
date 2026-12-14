@@ -48,8 +48,16 @@ struct HillRun {
 };
 struct Tread {
  vec3 a,b,c,d;
+ // Near the edge of the survey a metre-scale tread has vertices rounded
+ // to about 2 mm. Apply a distance tolerance to the half-plane tests so
+ // short treads and both sides of a turn share continuous contact.
+ static constexpr float margin=.0025f;
  bool contains(vec3 p)const{
-  auto side=[&](vec3 from,vec3 to){return cross(to-from,p-from).y>=-.0001f;};
+  auto side=[&](vec3 from,vec3 to){
+   auto edge=to-from;
+   float area=cross(edge,p-from).y;
+   return area>=0||area*area<=sq(margin)*dot(edge,edge);
+  };
   return side(a,b)&&side(b,c)&&side(c,d)&&side(d,a);
  }
 };
@@ -92,7 +100,7 @@ struct HillFlight {
   }
  }
  float support(vec3 p,float floor)const{
-  if(p.x<lo.x||p.z<lo.y||p.x>hi.x||p.z>hi.y)return floor;
+  if(p.x<lo.x-Tread::margin||p.z<lo.y-Tread::margin||p.x>hi.x+Tread::margin||p.z>hi.y+Tread::margin)return floor;
   for(auto&t:steps)if(t.a.y>floor&&t.contains(p))floor=t.a.y;
   return floor;
  }

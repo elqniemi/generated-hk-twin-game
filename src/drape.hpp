@@ -34,7 +34,7 @@ struct Drape {
  vec2 origin{};
  u32 vertex(vec2 p){
   auto q=origin+p;
-  u32 hash=(u32(int(p.x*257))*73856093u)^(u32(int(p.y*257))*19349663u);
+  u32 hash=(u32(int(q.x*257))*73856093u)^(u32(int(q.y*257))*19349663u);
   u32&cached=recent[(hash^(hash>>7))&31];
   if(cached){
    const auto&prev=mesh.v[cached-1].pos;
@@ -50,7 +50,11 @@ struct Drape {
   auto first=vertex(r.p[0]),prev=vertex(r.p[1]);
   for(int i=2;i<r.n;i++){
    auto next=vertex(r.p[i]);
-   if(first!=prev&&first!=next&&prev!=next)mesh.idx.insert(mesh.idx.end(),{first,prev,next});
+   // Clipping at a diagonal through a corner can leave three collinear
+   // points. At city coordinates, distinct local points can also round
+   // to the very same world vertex. Test the final horizontal footprint.
+   auto a=flat(mesh.v[first].pos),u=flat(mesh.v[prev].pos)-a,v=flat(mesh.v[next].pos)-a;
+   if(abs(u.x*v.y-u.y*v.x)>1.e-8f)mesh.idx.insert(mesh.idx.end(),{first,prev,next});
    prev=next;
   }
  }

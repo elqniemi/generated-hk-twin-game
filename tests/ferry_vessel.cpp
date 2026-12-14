@@ -148,6 +148,25 @@ void ship(const Spec&v){
  require(!gate.boxes.empty(),"missing gate leaf");
  std::cout<<"triangles, "<<seats(v).size()<<" seats\n";
 }
+void silhouettes(){
+ Crowd crowd;crowd.load();
+ for(auto&v:vessels){
+  Mesh far;
+  for(int i=0;i<int(seats(v).size());i++)if(occupied(v,i)){
+   auto start=far.v.size(),before=triangles(far);
+   Vessels::passenger(far,crowd,v,i,0,-1);
+   require(triangles(far)>before&&triangles(far)<=before+88,"passenger silhouette budget");
+   float high=0;
+   for(size_t j=start;j<far.v.size();j++){
+    auto delta=far.v[j].pos-seats(v)[i].p;
+    require(abs(delta.x)<.245f&&abs(delta.z)<.397f,"passenger outside reserved seat");
+    high=max(high,delta.y);
+   }
+   require(high>1.18f&&high<1.58f,"bad seated passenger height");
+  }
+  validate(far);
+ }
+}
 void waterGrid(){
  vec3 centre={-14000.f,0,12160.f};
  for(int quality:{0,3}){
@@ -215,6 +234,6 @@ void wakes(){
 }
 int main(){
  try{
-  db.init();for(auto&v:ferry::vessels)ship(v);waterGrid();wakes();
+  db.init();for(auto&v:ferry::vessels)ship(v);silhouettes();waterGrid();wakes();
  }catch(std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

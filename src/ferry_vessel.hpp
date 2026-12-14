@@ -10,7 +10,7 @@ namespace ferry {
 struct Vessels {
  const Crowd*crowd=nullptr;
  struct Model {GPU hull; vector<Light> lights;};
- struct Cache {array<Model,4> levels;array<GPU,4> banks;GPU gate;};
+ struct Cache {array<Model,4> levels;array<GPU,4> banks;GPU gate,silhouettes;};
  // These meshes are always submitted in vessel coordinates. On a
  // software renderer the static world packet index would keep a second
  // CPU copy of the vertices and indices, unused for any local draw.
@@ -82,9 +82,47 @@ struct Vessels {
   }
   boardBridge(r,v,frame,openSide);
  }
- void commuters(Renderer&r,const Spec&v,const mat4&frame,int visible){
+ // Beyond the animation radius only a few pixels of a commuter are
+ // visible above the bench. Follow the actual seated head joint and use
+ // the same hair, clothing and proportions as the fully skinned figure.
+ static void passenger(Mesh&m,const Crowd&crowd,const Spec&v,int index,float time,int lod){
+  auto&seat=seats(v)[index];
+  u32 id=hash32(unsigned(index)+1193u*(int(v.kind)+1));
+  RNG rng(id);bool female=rng.yes(.5f);
+  auto clip=rng.yes(.38f)?Cycle::Browse:rng.yes(.52f)?Cycle::Hold:Cycle::Seat;
+  float frequency=rng.range(.1f,.19f),phase=time*frequency+rng.f();
+  vec3 axis=Z*float(seat.facing),p=seat.p+axis*.029f;
+  auto&person=crowd.people[female];
+  if(lod>=0){
+   person.draw(m,p,{X*float(seat.facing),Y,axis},phase,id,female,lod,clip,.051f);
+   return;
+  }
+  Cycle::Look look(id,female);
+  auto head=Cycle::sample(person.motion[clip],phase)[4]*vec4(0,female?1.553f:1.657f,female?.04f:.05f,1);
+  float y=head.y*look.height+.45f*(1.f-look.height)+.051f,z=head.z*look.depth;
+  vec3 shirt=look.color[look.jacket?Cycle::Outer:Cycle::Top];
+  float lean=(z-.063f)*seat.facing;
+  vessel::Cabin(m,v,2).padding(p,{{.512f,0,.148f,.131f,-.21f},
+     {y-.207f,lean,.186f*look.width,.137f,.061f},
+     {y-.136f,lean,.113f,.087f,1.f}},shirt);
+  vec3 centre=p+axis*z+Y*y;
+  m.tube(centre-Y*.111f,centre+Y*.057f,.079f,.096f,look.color[Cycle::Skin]*rgb(0xd9a988),6,false);
+  auto crown=centre-axis*.029f;
+  m.tube(crown-Y*(female?.052f:.007f),crown+Y*.122f,.111f,.067f,look.color[Cycle::Hair],6);
+ }
+ void commuters(Renderer&r,const Spec&v,const mat4&frame,int visible,float distance){
   if(!crowd||!crowd->people[0].frames)return;
   auto&list=seats(v);
+  float animated=r.quality==0?11.f:21.5f;
+  if(distance>animated+v.length*.55f){
+   auto&far=models[int(v.kind)].silhouettes;
+   if(!far.vao){
+    Mesh m;
+    for(int i=0;i<int(list.size());i++)if(occupied(v,i))passenger(m,*crowd,v,i,0,-1);
+    cacheLocal(far,m);
+   }
+   r.model(frame);r.draw(far);return;
+  }
   moving.clear();
   for(int i=0;i<int(list.size());i++)if(occupied(v,i)){
    auto&seat=list[i];
@@ -92,16 +130,10 @@ struct Vessels {
    if(!(visible&(1<<bank)))continue;
    vec3 centre=vec3(frame*vec4(seat.p,1)),to=centre-r.cam.eye;
    float d2=len2(to);
-   if(d2>sq(r.quality==0?11.f:21.5f)||dot(to,r.cam.dir)<-1.11f)continue;
+   if(dot(to,r.cam.dir)<-1.11f)continue;
    if(!r.cam.intersects(centre-vec3(.39f,0,.39f),centre+vec3(.39f,1.48f,.39f)))continue;
-   u32 id=hash32(unsigned(i)+1193u*(int(v.kind)+1));
-   RNG rng(id);bool female=rng.yes(.5f);
-   auto clip=rng.yes(.38f)?Cycle::Browse:rng.yes(.52f)?Cycle::Hold:Cycle::Seat;
-   int lod=Crowd::level(sqrt(d2)*(r.quality<2?2.58f:1.55f));
-   float phase=r.visualTime()*rng.range(.1f,.19f)+rng.f();
-   auto axis=Z*float(seat.facing);
-   crowd->people[female].draw(moving,seat.p+axis*.029f,{X*float(seat.facing),Y,axis},
-                              phase,id,female,lod,clip,.051f);
+   int lod=d2>sq(animated)?-1:Crowd::level(sqrt(d2)*(r.quality<2?2.58f:1.55f));
+   passenger(moving,*crowd,v,i,lod<0?0.f:r.visualTime(),lod);
   }
   if(moving.v.empty())return;
   people.upload(moving,GL_STREAM_DRAW);r.model(frame);r.draw(people);
@@ -134,7 +166,7 @@ struct Vessels {
    }
   }
   if(level>=2)doors(r,cache,v,frame,openSide);
-  if(d<40.f)commuters(r,v,frame,visible);
+  if(level>=2)commuters(r,v,frame,visible,d);
   r.global();glFrontFace(GL_CCW);
  }
  void draw(Renderer&r,const Spec&v,const mat4&frame,float signedSpeed,float openSide,bool aboard,

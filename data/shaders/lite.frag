@@ -11,6 +11,7 @@ uniform sampler2DArray frontage;
 uniform float inner;
 uniform int inside,numLights,numHoles;
 uniform vec4 lights[24],power[24];
+uniform vec2 shopAxis[4];
 uniform int doorCount;
 uniform vec4 doors[24];
 uniform vec4 holes[24],limits[24];
@@ -78,21 +79,32 @@ void main(){
   if(E<0.){emit=.08-E*(1.-day);a*=mix(vec3(1.,.84,.64),vec3(1.),day);}
  }else if(M==45||M==23){
   if(M==45&&length(diff.xz)<inner)discard;
-  float t=hash(floor(uv)+seed+floor(C.xy*255.+.5));
-  float lit=step(.842,t)*(1.-day);
-  float frame=border(uv,.067);
-  a=mix(C*(.6+.32*t),vec3(.95,.77,.53),lit);
-  a*=1.-.24*frame;emit=.084+.86*lit;
-  if((M==23||E>.5)&&uv.y>=256.){
-   float style=floor((uv.y-256.)/128.);
-   float spacing=style==1.?2.:style==3.?4.:style==4.?5.:6.;
-   vec2 px=min(fwidth(uv),vec2(1.));
-   float band=smoothstep(.78-px.y,.8+px.y,fract(uv.y));
-   float rib=1.-smoothstep(.026,.13+px.x,mod(uv.x,spacing));
-   float trim=max(rib,band);
-   a=mix(a,C*mix(.59,1.28,rib),trim);
-   emit*=1.-.82*trim;
+  // Identical per-suite circuits in both material programs. Average a
+  // distant window across the pixel instead of sampling one bright dot.
+  bool office=M==23||E>.5;
+  vec2 grid=uv;
+  if(!office)grid.y-=512.*floor(grid.y/512.);
+  vec2 px=max(vec2(.0001),fwidth(uv));
+  float roll,suite,floorKey=.52,lit;
+  vec3 lamp;
+  if(office)lit=officeCircuit(floor(grid),floor(C.g*255.+.5),roll,suite,floorKey,lamp);
+  else{
+   lit=flatCircuit(floor(grid),roll,suite);
+   lamp=flatLamp(suite,roll);
   }
+  float frame=facadeStrip(grid.x,1.,office?.062:.216,px.x);
+  float sill=facadeStrip(grid.y+.093,1.,office?.205:.36,px.y);
+  float glazing=(1.-frame)*(1.-sill);
+  float suites=1.-smoothstep(.24,1.3,max(px.y,px.x*(office?.33:.5)));
+  float blinds=1.-smoothstep(.12,.75,fract(grid.y)+.5*roll);
+  float cover=mix(.17,lit,suites)*(1.-day);
+  float style=mod(floor((uv.y-256.)/128.),5.);
+  float interval=style==1.?2.:style==3.?4.:style==4.?5.:6.;
+  float rib=office&&uv.y>=256.?facadeStrip(grid.x,interval,.108,px.x):0.;
+  float light=glazing*(1.-.86*rib)*cover*(.69+.235*floorKey+.146*roll-.32*blinds);
+  a=mix(C*(.44+.24*glazing+.22*rib),sqrt(lamp),light);
+  emit=.039+.041*glazing+.66*light;
+  if(M==45&&uv.y<255.){a=C*.72;emit=.017;}
   if(M==45&&abs(n.y)>.9){a=roofOrtho(P.xz,C*.82,landscape);emit=.02;}
  }else if(M==63){
   if(E>-.5)a=roofOrtho(P.xz,C*.88,landscape);
@@ -160,7 +172,10 @@ void main(){
    // when the lightweight path skips tracing the room behind the glass.
    vec2 tc=(mod(floor(uv),4.)+.113+.774*fract(uv))*.25;
    a=textureGrad(windows,tc,dFdx(uv)*.1935,dFdy(uv)*.1935).rgb;
-   emit=.083+.35*step(.735,hash(floor(uv)+seed))*(1.-day);
+   float roll,suite;
+   float lamp=flatCircuit(floor(uv),roll,suite)*(1.-day);
+   a=mix(a,sqrt(flatLamp(suite,roll)),lamp*.34);
+   emit=.073+.438*lamp;
   }else a*=texture(windows,uv).rgb;
   emit+=.106+.47*max(0.,a.r-a.b);
  }else if(M==24){
@@ -187,10 +202,21 @@ void main(){
  if(M==20||M==22)light=vec3(.62);
  else if(dist<45.)for(int i=0;i<4;i++)if(i<numLights){
   vec3 d=lights[i].xyz-P;
+  float span=power[i].w;
+  float aperture=.45;
+  if(span>0.){
+   vec2 axis=shopAxis[i];
+   float front=dot(d.xz,vec2(axis.y,-axis.x));
+   d.xz-=clamp(dot(d.xz,axis),-span,span)*axis;
+   aperture=smoothstep(-.6,.38,front)*mix(.879,.184,day);
+  }
   float l=dot(d,d),fall=max(0.,1.-l*lights[i].w);
-  light+=power[i].rgb*fall*fall*.45/(1.+.167*l);
+  light+=power[i].rgb*fall*fall*aperture/(1.+.15*l);
  }
  if(inside==0&&(M==16||M==19))emit*=1.+.48*(1.-day)*smoothstep(.17,.78,emit);
+ // Keep shade colour on the unlit faces of a wet city block. The
+ // light is linear, and albedo lives in the display-like working space.
+ if(inside==0&&day<.6)light=mix(light,sqrt(max(light,vec3(.0))),.53*(1.-day));
  vec3 col=a*(light+emit);
  float k=inside==0?(weather==1?.000204:weather==3?.00107:.00059):.002;
  frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);

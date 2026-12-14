@@ -1,6 +1,7 @@
 in vec2 tc;
 out vec4 frag;
-uniform sampler2D scene,depthTex,halo;
+uniform sampler2D scene,depthTex,halo,meter;
+uniform int adapted;
 uniform mat4 vp;
 uniform vec2 pixel;
 uniform float rain,interior,fade;
@@ -166,7 +167,7 @@ void main(){
   vec4 h=vp*vec4(ray,0.);
   vec2 u=(h.xy/max(.01,h.w)+1.)*.5;
   float coverage=smoothstep(.01,.13,min(min(u.x,1.-u.x),min(u.y,1.-u.y)));
-  vec3 spec=textureLod(scene,u,quality>0?1.15+abs(wave)*2.8:0.).rgb;
+  vec3 spec=textureLod(scene,u,quality>0?1.15+abs(wave)*2.8:day<.6?1.33:0.).rgb;
   float fres=pow(max(0.,1.-abs(d.y)),2.);
   col=mix(col,spec*vec3(.77,.85,.87),coverage*(.13+.48*fres));
   col*=.98+.24*wave;
@@ -227,7 +228,7 @@ void main(){
   }
   vec2 mir=projected.xy/max(.02,projected.w)*.5+.5;
   float edge=smoothstep(-.05,.14,min(min(mir.x,1.-mir.x),min(mir.y,1.-mir.y)));
-  vec3 distant=textureLod(scene,clamp(mir,vec2(.002),vec2(.998)),quality>0?3.2:0.).rgb;
+  vec3 distant=textureLod(scene,clamp(mir,vec2(.002),vec2(.998)),quality>0?3.2:day<.6?1.62:0.).rgb;
   ref=mix(mix(col,distant,edge),ref,hit);
   float grazing=1.-clamp(abs(dot(n,d)),0.,1.);
   float fresnel=.196+.788*grazing*grazing;
@@ -254,6 +255,11 @@ void main(){
   bloom+=max(vec3(0.),textureLod(scene,tc,6.).rgb-.59)*.153;
   col+=bloom*(hdr==1?.88:1.18);
   }
+ }else if(day<.6){
+  vec3 inner=textureLod(scene,tc,1.74).rgb;
+  vec3 broad=textureLod(scene,tc,3.98).rgb;
+  vec3 glow=max(vec3(.0),inner-.564)*.28+max(vec3(.0),broad-.387)*.109;
+  col=sqrt(col*col+glow*glow+glow*.206);
  }
  if(quality==0&&rain>.0&&interior<.99){
   vec2 p=tc*vec2(131.,8.);
@@ -262,6 +268,15 @@ void main(){
   col+=vec3(.11,.14,.17)*smoothstep(.75,1.,v)*smoothstep(.91,1.,fract(p.x))*(1.-fract(p.y))*rain*(1.-interior);
  }
  col=max(col,vec3(.0));
+ if(adapted!=0){
+  float eyeGain=dot(texelFetch(meter,ivec2(0),0).rg,vec2(256.,1.))/257.;
+  // The lens favours structure in darker local surfaces, leaving neon
+  // cores, the cloud deck and very distant silhouettes close to nominal.
+  float toe=1.-smoothstep(.136,.547,luminance(col));
+  float range=1.-.83*smoothstep(82.,593.,z);
+  float night=1.-smoothstep(.078,.52,day);
+  col*=1.+toe*range*night*(.043+.514*eyeGain)*(1.-interior);
+ }
  if(quality>0)col=film(col);
  else col=col*(1.07+.19*col)/(1.+.22*col+.14*col*col);
  if(weather==5&&interior<.99){

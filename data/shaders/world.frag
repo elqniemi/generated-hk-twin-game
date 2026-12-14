@@ -652,13 +652,23 @@ void main(){
   }
   // Distant pools follow the same lamp coordinates as the close mesh.
   // Local lights handle the walker's immediate surroundings.
-  if(day<.6&&M!=24&&dist>19.&&(road||sidewalk||M==46||M==10||P.y<25.)){
+  if(day<.6&&M!=24&&(road||sidewalk||M==46||M==10||P.y<25.)){
    float pool=streetGlow(P.xz);
-   float weight=smoothstep(19.,59.,dist)*pow(1.-day,2.4);
+   // Nearby lamp spill reaches beyond the small direct-light set. Use
+   // just the measured low-frequency tail, shaded by overhead cover.
+   float local=.107*mix(.28,1.,light.y);
+   float weight=mix(local,1.,smoothstep(19.,59.,dist))*pow(1.-day,2.4);
    float energy=pool*pool*1.61+pool*.24;
    vec3 cityLight=vec3(1.,.607,.297)*weight*energy;
    irradiance+=cityLight*(.49+.51*max(0.,n.y));
    reflection+=cityLight*.036;
+  }
+  if(day<.34&&M!=24){
+   // Diffuse sky glow reflected from wet concrete and low cloud. Under a
+   // covered walk the cool upper hemisphere gives way to warmer bounce.
+   float haze=(1.-smoothstep(.06,.34,day))*(.36+.64*cloud);
+   float cavity=(1.-light.y)*(.63+.37*max(0.,n.y));
+   irradiance+=mix(vec3(.004,.006,.009),vec3(.013,.012,.011),cavity)*haze;
   }
   if(M==24){irradiance=vec3(.68);reflection*=.14;}
   if(M==46)irradiance*=.831;

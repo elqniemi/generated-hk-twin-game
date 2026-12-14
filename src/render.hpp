@@ -78,6 +78,7 @@ struct Camera{
 };
 #include "optics.hpp"
 #include "bloom.hpp"
+#include "exposure.hpp"
 #include "temporal.hpp"
 struct Weather{float day=.19f,cloud=.8f,wet=1,rain=.62f;};
 const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0},{.067f,.91f,1.f,.88f}};
@@ -132,6 +133,7 @@ struct Renderer{
  Temporal temporal;
  Optics optics;
  Bloom bloom;
+ Exposure exposure;
  vec2 readout{};
  GLuint atlasTex=0;
  // Cache the static street, building and rail layers at display resolution.
@@ -390,7 +392,7 @@ struct Renderer{
   if(n){
    glUniform4fv(world.loc("lights"),n,value_ptr(a[0]));
    glUniform4fv(world.loc("power"),n,value_ptr(b[0]));
-   if(panels&&!fast)glUniform2fv(world.loc("shopAxis"),n,value_ptr(axes[0]));
+   if(panels)glUniform2fv(world.loc("shopAxis"),n,value_ptr(axes[0]));
   }
   n=0;
   for(auto&g:holes){
@@ -456,12 +458,18 @@ struct Renderer{
   shower();layers();mark("glass");
   glBindFramebuffer(GL_FRAMEBUFFER,0);
   glDisable(GL_DEPTH_TEST);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,scene);
-  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,quality>0?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
-  if(quality>0)glGenerateMipmap(GL_TEXTURE_2D);
+  // Fast reuses the scene pyramid for night glow and rough reflections,
+  // so it does not allocate or render a separate bloom pass.
+  bool mips=quality>0||climate().day<.6f;
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,mips?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
+  if(mips)glGenerateMipmap(GL_TEXTURE_2D);
   mark("post_mips");
+  bool adapted=exposure.sample(*this);
   bloom.gather(*this);
   glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:optics.target);glViewport(0,0,sw,sh);
-  uniforms(post);post.set("halo",bloom.target?5:6);post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
+  uniforms(post);post.set("halo",bloom.target?5:6);
+  post.set("meter",adapted?0:6);post.set("adapted",int(adapted));
+  post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");
   temporal.finish(*this);mark("temporal");

@@ -90,6 +90,11 @@ def snapshot(root, *, static=False):
     parts=[data[start:end] for start,end in zip([0]+ends,ends)]
     sums=[digest(part) for part in parts]
     version=digest(program+wasm)
+    if not static:
+        # A rebuild can change only a shader byte or a launcher control.
+        # The reload notice must catch these even when linker output,
+        # lengths, offsets and Wasm bytes are all unchanged.
+        version=digest((version+digest(html.encode())+''.join(sums)).encode())
     # Group JS and Wasm in one content-addressed directory. Emscripten
     # resolves the companion Wasm file beside the script. With static hosting
     # unchanged blocks can stay cached even after a new client is deployed.

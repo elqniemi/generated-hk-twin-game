@@ -6,6 +6,8 @@ No directory listings, dynamic filesystem traversal, cookies or telemetry.
 With --live, send SIGHUP after verifying a build to replace the snapshot.
 """
 import argparse
+import gzip
+import zlib
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
@@ -18,24 +20,70 @@ import threading
 from web_assets import snapshot
 
 
+def accepts_gzip(header):
+    wildcard=False
+    for part in header.lower().split(','):
+        token,*params=part.split(';')
+        token=token.strip()
+        if token not in ('gzip','*'):
+            continue
+        enabled=True
+        for param in params:
+            key,_,value=param.strip().partition('=')
+            if key.strip()=='q':
+                try:
+                    enabled=0<float(value)<=1
+                except ValueError:
+                    enabled=False
+        if token=='gzip':
+            return enabled
+        wildcard=enabled
+    return wildcard
+
+
+def packed_variant(blob):
+    # Most surfaces are JPEGs and most map tiles already have their own
+    # zlib stream. Probe the start, interior and end of mixed blocks. A
+    # packet is worth keeping only if it saves at least 2% on the wire.
+    n=len(blob)
+    k=12288
+    if n>5*k:
+        test=b''.join(blob[i:i+k] for i in (0,n//4,n//2,n*3//4,n-k))
+        if len(zlib.compress(test,1))>=.996*len(test):
+            return None
+    data=gzip.compress(blob,compresslevel=5,mtime=0)
+    return data if len(data)<n*.98 else None
+
+
 class Release:
-    def __init__(self, root, live, guide=None):
+    def __init__(self, root, live, guide=None, previous=None):
         self.files=snapshot(root)
-        version=sha256(self.files['harbour.js'][0]+self.files['harbour.wasm'][0]).hexdigest()[:16]
+        version=re.search(rb'harbour\.js\?build=([0-9a-f]{16})',self.files[''][0])[1].decode()
         self.version=version
         self.tags={}
-        for key,(blob,_,_) in self.files.items():
-            if key.startswith('world-'):
+        for key,(blob,mime,_) in list(self.files.items()):
+            if key.startswith('world-') and key.endswith('.bin'):
                 self.tags[key]='data='+sha256(blob).hexdigest()[:16]
+                if previous and self.tags[key]==previous.tags.get(key):
+                    self.files[key]=previous.files[key]
+                    if key+'.gz' in previous.files:
+                        self.files[key+'.gz']=previous.files[key+'.gz']
+                    continue
+                small=packed_variant(blob)
+                if small is not None:
+                    self.files[key+'.gz']=(small,mime,True)
             elif key in ('harbour.js','harbour.wasm'):
                 self.tags[key]='build='+version
         if live:
             html,mime,zipped=self.files['']
             label=' <small>Build '+version[:8]+'</small>'
             if guide and guide.is_file() and not guide.is_symlink():
-                self.files['Harbour-Walks.html']=(guide.read_bytes(),mime,False)
+                data=guide.read_bytes()
+                self.files['Harbour-Walks.html']=(data,mime,False)
+                self.files['Harbour-Walks.html.gz']=(gzip.compress(data,compresslevel=2,mtime=0),mime,True)
                 label+=' <a href="Harbour-Walks.html" style="color:var(--amber)">Walks</a>'
             self.files['']=(html.replace(b'</header>',label.encode()+b'</header>',1),mime,zipped)
+        self.files['.gz']=(gzip.compress(self.files[''][0],compresslevel=5,mtime=0),self.files[''][1],True)
 
 
 def serve(root,path,port,live=False,guide=None):
@@ -49,14 +97,10 @@ def serve(root,path,port,live=False,guide=None):
     def refresh():
         nonlocal releases
         try:
-            update=Release(root,live,guide)
             current=releases[0]
-            # Share the actual immutable byte strings for unchanged files.
-            # A browser already downloading the previous version can finish
-            # that version with its original checksums, JS and Wasm.
-            for key,tag in update.tags.items():
-                if tag==current.tags.get(key):
-                    update.files[key]=current.files[key]
+            # Share the exact immutable world and compressed byte strings.
+            # An in-flight download keeps its old JS, Wasm and checksums.
+            update=Release(root,live,guide,current)
             releases=update,current
             print('Serving build '+update.version,flush=True)
         except Exception as error:
@@ -90,7 +134,7 @@ def serve(root,path,port,live=False,guide=None):
             if not release or key not in release.files:
                 self.send_error(404);return
             files=release.files
-            compressed=key+'.gz' in files and 'gzip' in self.headers.get('Accept-Encoding','')
+            compressed=key+'.gz' in files and accepts_gzip(self.headers.get('Accept-Encoding',''))
             blob,mime,zipped=files[key+'.gz' if compressed else key]
             self.send_response(200)
             self.send_header('Content-Type',mime)

@@ -226,3 +226,68 @@ void arcadeFinish(vec3 P,vec3 n,float dist,inout vec3 colour,inout float energy)
  colour*=mix(vec3(1.),lamp,min(1.,gain));
  energy+=gain*wash*(.71+.29*abs(dot(n.xz,street))+.16*max(.0,-n.y));
 }
+
+// Highways Department H3156B channel modules and H3118C triangular
+// gullies. S and T are metres across and along the cover respectively.
+// Integrate the narrow slots over the pixel, including oblique views.
+void drainFinish(vec3 point,vec2 st,float shape,float dist,inout vec3 n,
+                 inout vec3 colour,inout float rough,inout float shine){
+ vec2 span=max(fwidth(st),vec2(.0003)),q=abs(st);
+ float fw=.55*max(span.x,span.y);
+ float cut=.0,lip=.0,edge=.0,outer=.0;
+ float t=dot(st,vec2(.707107,.707107));
+ float stepT=max(.0004,fwidth(t));
+ float wear=noise(point.xz*3.13);
+ if(shape< -2.5){
+  // Circular inspection cover. Raised lozenges, bedding ring and keys.
+  float r=length(st);
+  float joint=abs(r-.291);
+  edge=1.-smoothstep(.004-fw,.004+fw,joint);
+  lip=1.-smoothstep(.003-fw,.003+fw,min(abs(r-.278),abs(r-.311)));
+  float bars=max(facadeStrip(t,.051,.011,stepT),facadeStrip((st.x-st.y)*.707107,.051,.011,stepT));
+  lip+=.68*bars*(1.-smoothstep(.25-fw,.25+fw,r));
+  vec2 key=abs(q-vec2(.174,0.))-vec2(.019,.046);
+  cut=1.-smoothstep(-fw,fw,max(key.x,key.y));
+  outer=smoothstep(.327-fw,.327+fw,r);
+ }else{
+  bool gully=shape< -.5&&shape> -1.5;
+  float period=gully?.047:.026,slot=gully?.024:.013;
+  vec2 gap;
+  if(gully){
+   gap=q-vec2(.179,.235);
+   float split=abs(dot(st,vec2(.76746,-.64110)));
+   edge=1.-smoothstep(.002-fw,.002+fw,split);
+   float notch=max(q.x-.219,q.y-.263);
+   edge=max(edge,1.-smoothstep(.003-fw,.003+fw,abs(notch)));
+   cut=1.-smoothstep(-fw,fw,max(abs(q.x-.216)-.014,q.y-.03));
+   outer=smoothstep(.0,.019,notch);
+  }else{
+   // A narrow galvanized angle, 15 mm end webs at each joint and
+   // weathered mortar between the frame and the old walking surface.
+   gap=vec2(q.x-.15,abs(fract(st.y*2.)-.5)*.5-.235);
+   edge=max(1.-smoothstep(.004-fw,.004+fw,abs(q.x-.19)),facadeStrip(st.y,.50,.006,span.y));
+   outer=smoothstep(.191-fw,.191+fw,q.x);
+   lip=1.-smoothstep(.004-fw,.004+fw,abs(q.x-.181));
+  }
+  float panel=1.-smoothstep(-fw,fw,max(gap.x,gap.y));
+  if(shape< -1.5){
+   // Cycle tracks use square apertures in place of oblique slots.
+   cut+=panel*facadeStrip(st.x,.036,.020,span.x)*facadeStrip(st.y,.036,.020,span.y);
+  }else{
+   cut+=panel*facadeStrip(t,period,slot,stepT);
+   if(dist<8.){
+    float bevel=facadeStrip(t-slot*.54,period,.003,stepT)-facadeStrip(t+slot*.54,period,.003,stepT);
+    vec3 u=cross(dFdy(point),n)*dFdx(t)+cross(n,dFdx(point))*dFdy(t);
+    n=normalize(n-u*inversesqrt(max(1.e-14,dot(u,u)))*(.183*panel*bevel));
+    lip+=.7*abs(bevel)*panel;
+   }
+  }
+ }
+ float dark=clamp(max(cut,edge*.77),.0,1.);
+ float oxide=dist<17.?noise(point.xz*24.3):.5;
+ colour*=vec3(1.,.959,.913)*(.91+.204*wear+.126*oxide+.259*lip);
+ colour=mix(colour,vec3(.397,.386,.362)*(.89+.227*wear+.124*oxide),outer);
+ colour*=1.-.84*dark;
+ rough=mix(.462-.181*wet,.879,max(dark,outer));
+ shine=(.104+.425*wet)*(1.-dark)*(1.-.72*outer);
+}

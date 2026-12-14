@@ -29,17 +29,27 @@ vec3 lampMist(vec3 visible,float rainfall){
   if(det<=0.)continue;
   float span=sqrt(det);
   float nearT=max(stop,mid-span),farT=min(reach,mid+span);
+  // Clip against the light's near plane before sampling. Rejecting
+  // individual random samples at this boundary produced dark pinholes
+  // just below the bulb, where the falloff changes most rapidly.
+  if(ray.y>.00001)farT=min(farT,(bulb.y-.378)/ray.y);
+  if(ray.y<-.00001)nearT=max(nearT,(bulb.y-.378)/ray.y);
   if(nearT>=farT)continue;
   float slot=mistPower[i].w;
   vec2 tile=vec2(mod(slot,2.),floor(.5*slot));
-  float stride=(farT-nearT)*.25;
+  // Sample the antiderivative of 1 / (1 + k r²) along the ray.
+  // This distributes four deterministic visibility taps according to
+  // their optical contribution, with more taps close to the source.
+  float closest=dot(bulb,ray);
+  vec3 lateral=bulb-ray*closest;
+  float width=sqrt(1./.281+dot(lateral,lateral));
+  float a=atan((nearT-closest)/width);
+  float spanAngle=atan((farT-closest)/width)-a;
   float scatter=0.;
-  // The stratification travels with the volume, never with frame count.
-  float offset=.39+.22*hash(floor(gl_FragCoord.xy));
   for(int j=0;j<4;j++){
-   float t=nearT+(float(j)+offset)*stride;
+   float t=closest+width*tan(a+(float(j)+.5)*.25*spanAngle);
    vec3 d=bulb-ray*t;
-   if(d.y<=.39)continue;
+   if(d.y<=.375)continue;
    float range2=dot(d,d);
    float cone=smoothstep(.35,.91,d.y*inversesqrt(range2));
    if(cone<=.001)continue;
@@ -48,9 +58,9 @@ vec3 lampMist(vec3 visible,float rainfall){
    vec3 uvw=vec3((local+.5+tile)*.5,(64./63.)*(1.-.375/d.y)-.00051);
    float visibility=texture(mistShadows,uvw);
    float core=1.-smoothstep(20.,41.,dot(off,off)+(t-mid)*(t-mid));
-   scatter+=visibility*cone*core/(1.+.281*range2);
+   scatter+=visibility*cone*core*smoothstep(.375,.68,d.y);
   }
-  float weight=stride*(.0011+.0052*rainfall)*mistCentre[i].w;
+  float weight=(.25*spanAngle/(.281*width))*(.0011+.0052*rainfall)*mistCentre[i].w;
   sum+=mistPower[i].rgb*scatter*weight;
  }
  return sum;

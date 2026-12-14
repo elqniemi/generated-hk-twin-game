@@ -195,6 +195,9 @@ void main(){
   neonGlass(letters,uv,E,a,emit);
  }else if(M==106){
   arcadeFinish(P,n,dist,a,emit);
+ }else if(M==108){
+  float rough=.82;
+  drainFinish(P,uv,E,dist,n,a,rough,shine);emit=0.;
  }else if(M>=140&&M<=147){
   float rough=.82;
   citizenFinish(M,uv,E,P,v,dist,n,a,rough);

@@ -7,6 +7,7 @@
 #include "road_tunnel_data.hpp"
 #include "bearing_fit.hpp"
 #include "grade_detail.hpp"
+#include "trail_fit.hpp"
 #include <cstdio>
 
 extern "C" unsigned char* stbi_zlib_compress(unsigned char*,int,int*,int);
@@ -274,6 +275,7 @@ void save(const string&name){
  grade_detail::Detail detail;
  detail.terminal();
  detail.save(append);
+ trail_fit::Solver{}.save(append);
  load();
  auto supports=bearing_fit::Solver{}.build();
  append({1000,0},supports.data(),int(supports.size()));

@@ -5,11 +5,20 @@
 struct Ground {
  static constexpr float step=2.5f;
  static constexpr int side=16,stride=side+1,detailOffset=4000;
+ // A 160 m survey tile contains four patches across. Keep one shared
+ // row of halo samples on all four sides for the slope calculation.
+ static constexpr int benchOffset=2000,benchSize=side*4+3;
+ static int benchCentimetres(int level){
+  int a=abs(level);
+  int cm=a+max(0,a-32)+2*max(0,a-80)+4*max(0,a-112);
+  return level<0?-cm:cm;
+ }
  using Infill=array<u16,1024>;
  struct Source {
   Key id{1<<28,1<<28};
   array<int16_t,1024> height;
   array<int8_t,1024> shift;
+  string bench;
   const Infill* infill=nullptr;
  };
  struct Patch {
@@ -65,6 +74,9 @@ struct Ground {
    }
    auto filled=infill.find(k);
    page.infill=filled==infill.end()?nullptr:&filled->second;
+   page.bench=grade.decode({k.first+benchOffset,k.second});
+   if(!page.bench.empty()&&page.bench.size()!=2+benchSize*benchSize)
+    throw std::runtime_error("Invalid trail bench");
    page.id=k;
   }
   return page;
@@ -79,13 +91,24 @@ struct Ground {
  // Only cells with a local bench carry this layer. One spare sample
  // on each side keeps the normal across a loaded patch boundary exact.
  void detail(Patch&q,Key k){
-  auto file=grade.decode({k.first+detailOffset,k.second});if(file.empty())return;
+  auto file=grade.decode({k.first+detailOffset,k.second});
+  const auto&bench=raw(k.first*8,k.second*8).bench;
+  int x=k.first&3,z=k.second&3;
+  bool marked=!bench.empty()&&(u8(bench[z/2])&(1<<(x+4*(z&1))));
+  if(file.empty()&&!marked)return;
   constexpr int size=stride+2;
   array<float,size*size> correction{};
   Reader r(file);
   while(r.more()){
    auto index=r.get<u16>();
    correction.at(index)=r.get<int16_t>()*.01f;
+  }
+  if(marked){
+   auto base=reinterpret_cast<const int8_t*>(bench.data()+2)+side*(x+benchSize*z);
+   for(int j=0;j<size;j++)for(int i=0;i<size;i++){
+    int cm=benchCentimetres(base[i+j*benchSize]);
+    if(cm)correction[i+j*size]=cm*.01f;
+   }
   }
   for(int j=0;j<stride;j++)for(int i=0;i<stride;i++){
    auto v=correction.data()+i+1+(j+1)*size;

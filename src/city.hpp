@@ -30,6 +30,7 @@ struct Tile{
  streets::PostBatch posts;
  vector<retail::Obstruction> shopLimits;
  streets::FootwayCollision footway;
+ nature::HillSteps hiking;
  unordered_map<size_t,vector<retail::Lot>> rentals;
  bool topsBuilt=false;
  unordered_map<size_t,roofs::Front> fronts;
@@ -137,7 +138,7 @@ struct Tile{
    footway.build(posts.items,shopLimits);
    survey.discardVectors();
   }
-  natureTile(g,fixtures,k,lod);
+  natureTile(g,fixtures,k,lod,&hiking);
   parks::facilities(amenities,g,roadsGeo,nearby,lod,quality);
   gardens::draw(g,nearby,k,lod,quality);
   estates::draw(g,nearby,k,lod,quality);
@@ -306,7 +307,9 @@ struct City{
  float surfaceHeight(vec3 p)const{
   auto it=tiles.find(key(p));
   float y=db.ground(p);if(it==tiles.end())return y;
-  return it->second->bank.pedestrian(p,y,streets::top(it->second->survey.atPoint(p)));
+  auto&tile=*it->second;
+  float floor=tile.bank.pedestrian(p,y,streets::top(tile.survey.atPoint(p)));
+  return tile.hiking.support(p,floor);
  }
  vec3 surfacePoint(vec3 p)const{return at(p,surfaceHeight(p));}
  Railway rail;

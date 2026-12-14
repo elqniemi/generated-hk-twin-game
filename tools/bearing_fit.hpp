@@ -351,7 +351,9 @@ struct Solver {
    select({u32(svc.id),float(j),bearings::Metro},3,profile,0.f,min(7.5f,profile.chain.back()),535,0.f,profile.chain.back(),
           [&](Setting s){return fit(a.p,b,s,2.11f,1.34f,1.46f,3.83f,1.62f);});
   }
-  for(auto&[id,track]:surface::railProfiles().tracks){
+  for(auto&item:surface::railProfiles().tracks){
+   auto&id=item.first;
+   auto&track=item.second;
    Profile profile(track.path);
    for(float t:track.piers)select({id.first,id.second,LightRail},4,profile,t,5.25f,276,.01f,profile.chain.back(),
     [&](Setting s){return fit(track.path.at(s.end-1),track.path.at(s.end),s,.68f,.85f,.85f,1.79f,1.02f);});

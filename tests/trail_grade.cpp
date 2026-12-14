@@ -1,0 +1,109 @@
+#include "highways.hpp"
+#include "trail_steps.hpp"
+
+namespace {
+void require(bool valid,const string&what){if(!valid)throw std::runtime_error(what);}
+struct Sample {
+ int count=0,large=0;
+ double total=0;
+ float peak=0;
+ void add(float value){
+  count++;total+=sq(value);peak=max(peak,abs(value));large+=abs(value)>.15f;
+ }
+ double rms()const{return std::sqrt(total/count);}
+};
+void paths(){
+ // Use exactly the same quantised road bed, with only the final trail
+ // layer removed. This catches changes to urban streets near a hillside.
+ Ground old;old.initGround();
+ for(auto it=old.grade.index.begin();it!=old.grade.index.end();){
+  if(abs(it->first.first-Ground::benchOffset)<512)it=old.grade.index.erase(it);
+  else ++it;
+ }
+ old.resetFit();
+ auto&ways=nature::habitat().ways;
+ Sample road,before,after,cecil,elevation;
+ for(auto&[tile,_]:db.streets.index)for(auto&f:highways::load(tile)){
+  if(f.k!=2||((f.flags&96)&&f.id!=nature::lugardViaduct))continue;
+  bool motor=f.sub<=6;
+  auto it=ways.find(f.id);
+  if(!motor&&(it==ways.end()||f.sub>8))continue;
+  float half=f.a*.5f;
+  if(!motor)half=it->second==3?1.69f:clamp(half,.39f,2.5f);
+  for(size_t j=1;j<f.p.size();j++){
+   auto a=f.p[j-1],b=f.p[j];float length=dist(a,b);if(length<.07f)continue;
+   auto r=out(unit(horiz(b-a)))*half;
+   int n=int(ceil(length/1.5f));
+   for(int i=0;i<=n;i++){
+    auto p=mix(a,b,float(i)/n);
+    if(motor){
+     for(auto q:{p,p-r,p+r})road.add(db.ground(q)-old.ground(q));
+     continue;
+    }
+    auto side=r*.8f;
+    float slope=(db.ground(p-side)-db.ground(p+side))/(half*1.6f);
+    before.add((old.ground(p-side)-old.ground(p+side))/(half*1.6f));
+    after.add(slope);elevation.add(db.ground(p)-old.ground(p));
+    if(dist(p,{4284.4f,0,4163.3f})<50)cecil.add(slope);
+   }
+  }
+ }
+ std::cout<<road.count<<" road centre and edge samples, max displacement "<<road.peak<<" m\n"
+          <<after.count<<" hillside samples, RMS crossfall "<<before.rms()<<" to "<<after.rms()
+          <<", >15% "<<before.large<<" to "<<after.large<<", centre elevation RMS change "<<elevation.rms()<<" m\n"
+          <<"Sir Cecil's Ride RMS crossfall "<<cecil.rms()<<"\n";
+ require(road.count>14000000&&road.peak<.0005f,"bench affects a road");
+ require(after.count>1600000&&after.rms()<before.rms()*.36&&after.large<before.large*.12,
+         "insufficient trail coverage");
+ require(cecil.count>90&&cecil.rms()<.065&&elevation.rms()<.24,"footpath shifted off measured relief");
+}
+void seams(){
+ int count=0;
+ for(auto&[tile,_]:db.grade.index){
+  int x=tile.first-Ground::benchOffset,z=tile.second;
+  if(abs(x)>512)continue;
+  for(int n=0;n<4;n++){
+   int u=x*64,v=z*64,offset=n*16;
+   auto&left=db.patch(u-1,v+offset);auto&right=db.patch(u,v+offset);
+   auto&north=db.patch(u+offset,v-1);auto&south=db.patch(u+offset,v);
+   for(int i=0;i<=16;i++){
+    require(left.h[16+17*i]==right.h[17*i]&&north.h[16*17+i]==south.h[i],"crack in trail shoulder");
+    if(i<=8)require(left.n[8+9*i]==right.n[9*i]&&north.n[72+i]==south.n[i],"normal seam at trail tile");
+    count++;
+   }
+  }
+ }
+ require(count>1000000,"bench tiles missing");
+ std::cout<<count<<" matching seam levels on both axes\n";
+}
+void walking(){
+ int pieces=0,risers=0,treads=0,misses=0;
+ Mesh m;
+ for(const auto&entry:nature::HillSteps::sources()){
+  auto k=entry.first;
+  nature::HillSteps steps;
+  steps.load(k,2,[&](const nature::HillRun&run,const nature::HillFlight*flight){
+   require(flight&&key(run.mid())==k&&dist(run.a,run.b)<9.02f,"bad stair owner");
+   pieces++;m.clear();flight->draw(m,run);
+   for(auto&t:flight->steps){
+    auto p=(t.a+t.b+t.c+t.d)*.25f;
+    if(abs(flight->support(p,-1e6f)-t.a.y)>.002f)misses++;
+    require(t.a.y==t.b.y&&t.c.y==t.a.y&&t.d.y==t.a.y,"tilted tread");
+   }
+   for(size_t i=0;i<m.v.size();i+=4){
+    auto&a=m.v[i];auto&b=m.v[i+1];auto&d=m.v[i+3];
+    if(int(a.color>>24)==HILL_TREAD){
+     require(a.emit<0&&abs(b.uv.x+a.emit)<.0001f&&a.uv.x==0&&min(a.uv.y,d.uv.y)==0,"missing tread profile");
+     treads++;
+    }else{
+     require(int(a.color>>24)==HILL_RISER&&a.uv.y<0&&d.uv.y==0&&b.uv.x>0,"invalid riser profile");
+     risers++;
+    }
+   }
+  });
+ }
+ std::cout<<pieces<<" stair runs, "<<treads<<" treads, "<<risers<<" risers, "<<misses<<" contact misses\n";
+ require(pieces>17000&&treads>350000&&risers>treads*2&&misses==0,"stair support mismatch");
+}
+}
+int main(){db.init();walking();seams();paths();}

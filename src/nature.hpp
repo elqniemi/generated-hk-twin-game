@@ -1,6 +1,7 @@
 #pragma once
 #include "scenery_clearance.hpp"
 #include "foliage.hpp"
+#include "trail_steps.hpp"
 // Included immediately after Surface in terrain.hpp. Use only map identities
 // and discrete slots as random stream keys, independent of tile build order.
 namespace nature {
@@ -494,35 +495,14 @@ inline void verge(Groups&groups,vec3 a,vec3 b,float half,u32 id,bool walk){
   }
  }
 }
-inline void steps(Mesh&terrain,Groups&groups,const Feature&f,int lod){
- for(size_t i=1;i<f.p.size();i++){
-  vec3 a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.07f)continue;
-  vec3 d=unit(b-a),r=out(d);
-  Surface::strip(terrain,a-d*.07f,b+d*.07f,r,f.a,.044f,{0xa99c82,SLAB});
-  if(lod<2)continue;
-  // The mapped flight starts in the carriageway where Mount Austin Road
-  // and Lugard Road share a node. Keep the tread overlay off the road.
-  if(f.id==99294548u&&i==1)continue;
-  Mesh&m=nearby(groups,(a+b)*.5f);
-  float rise=abs(db.ground(b)-db.ground(a));
-  int count=clamp(int(ceil(max(rise/.157f,l/.54f))),1,min(250,1+int(l/.205f)));
-  for(int j=0;j<count;j++){
-   vec3 p=mix(a,b,float(j)/count),q=mix(a,b,float(j+1)/count);
-   vec3 w=r*f.a*.5f;
-   auto lip=[&](vec3 v){return max(db.ground(p+v),db.ground(q+v))+.088f;};
-   float left=lip(-w),right=lip(w);
-   vec3 x=at(p-w,left),y=at(p+w,right),z=at(q+w,right),t=at(q-w,left);
-   Paint stone(hash32(f.id+u32(j))%3?0xc0b29d:0xaca38f,SLAB);
-   m.quad(x,y,z,t,stone,{0,0},{f.a*.55f,dist(p,q)*.54f});
-   for(auto edge:{pair{x,y},pair{z,t},pair{y,z},pair{t,x}}){
-    auto s=edge.first,e=edge.second;
-    vec3 drop=Y*max(.18f,abs(db.ground(p)-db.ground(q))+.08f);
-    m.quad(s-drop,e-drop,e,s,{0x887866,CONCRETE});
-   }
-  }
-  if(f.b>0)parapet(m,a,b,r*f.a*.5f,r*f.a*.5f,false);
-  if(f.id!=99294548u)verge(groups,a,b,f.a*.5f,f.id^slot(a),false);
- }
+inline void steps(Mesh&terrain,Groups&groups,const HillRun&run,const HillFlight*flight){
+ auto a=run.a,b=run.b,d=unit(b-a),r=out(d);
+ Surface::strip(terrain,a-d*.07f,b+d*.07f,r,run.width,.044f,{0xa99c82,SLAB});
+ if(!flight)return;
+ auto&m=nearby(groups,run.mid());
+ flight->draw(m,run);
+ if(run.rail)parapet(m,a,b,run.u,run.v,false);
+ if(run.id!=99294548u)verge(groups,a,b,run.width*.5f,run.id^slot(a),false);
 }
 inline void furniture(Mesh&m,const Feature&f){
  vec3 p=db.floorPoint(f.p.front());
@@ -739,7 +719,7 @@ inline bool natureRoad(Mesh&terrain,Groups&details,Feature&f,int lod){
 #include "nature_trails.hpp"
 // Replace the otherwise solid pavilion shell to keep the terrace passable.
 inline bool natureOpenBay(const Feature&f){return f.id==1103118632u;}
-inline void natureTile(Mesh&terrain,Groups&details,Key k,int lod){
+inline void natureTile(Mesh&terrain,Groups&details,Key k,int lod,nature::HillSteps*walking=nullptr){
  if(k==Key{-10,33})nature::peakBase(terrain,lod);
  if(lod>=2){
   if(k==Key{-10,32})nature::junction(nature::nearby(details,{-1560,0,5279}),scenery::peakBoard,true);
@@ -748,14 +728,19 @@ inline void natureTile(Mesh&terrain,Groups&details,Key k,int lod){
  }
  if(k==Key{-9,33})nature::lions(terrain,lod);
  auto raw=nature::habitat().pack.decode(k);
- if(raw.empty())return;
- Reader reader(raw);array<u8,1089> mask;reader.bytes(mask.data(),mask.size());
- nature::cover(terrain,details,k,lod,mask.data());
- if(!lod)return;
- while(reader.more()){
-  Feature f(reader);
-  if(f.sub==1)nature::steps(terrain,details,f,lod);
-  else if(lod>=2)nature::furniture(nature::nearby(details,f.p.front()),f);
+ if(!raw.empty()){
+  Reader reader(raw);array<u8,1089> mask;reader.bytes(mask.data(),mask.size());
+  nature::cover(terrain,details,k,lod,mask.data());
+  if(lod>=2)while(reader.more()){
+   Feature f(reader);
+   if(f.sub!=1)nature::furniture(nature::nearby(details,f.p.front()),f);
+  }
  }
+ if(!lod)return;
+ nature::HillSteps scratch;
+ auto&stairs=walking?*walking:scratch;
+ stairs.load(k,lod,[&](const nature::HillRun&run,const nature::HillFlight*flight){
+  nature::steps(terrain,details,run,flight);
+ });
 }
 

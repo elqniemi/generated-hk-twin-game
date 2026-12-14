@@ -213,6 +213,7 @@ inline void planting(Mesh&m,Groups&details,const Feature&f,int quality){
  RNG rng(f.id^0x714fu);
  bool tree=f.sub==Well;
  float size=tree?.49f:rng.range(.54f,.79f);
+ if(scenery::spread(p,.54f,size,true)<size-.001f)return;
  vec3 r=forward(rng.f()*PI),n=out(r);
  if(!tree){
   float height=rng.range(1.05f,1.91f);
@@ -220,6 +221,7 @@ inline void planting(Mesh&m,Groups&details,const Feature&f,int quality){
   if(f.flags>60&&rng.yes(.72f)){
    nature::Tree t(p,f.id,rng.range(2.46f,3.98f));
    t.width=rng.range(1.44f,2.1f);t.radius=.057f;
+   if(!t.fit())return;
    t.canopy(m,1,3);
   }else nature::shrub(m,p,f.id,height,9,3);
  }
@@ -241,6 +243,7 @@ inline void planting(Mesh&m,Groups&details,const Feature&f,int quality){
  if(!tree&&rng.yes(.52f)){
   // A glazed clay planter beside the lower planting. Its rim is hollow.
   auto q=db.floorPoint(p-u*.74f-v*.77f,.052f);
+  if(scenery::spread(q,.47f,.25f,false)<.249f)return;
   Paint clay(rng.yes(.68f)?0xa45536:0x5e8082,PLASTER);
   close.tube(q,q+Y*.401f,.152f,.226f,clay,8,false);
   close.tube(q+Y*.357f,q+Y*.429f,.239f,.244f,clay,8,false);

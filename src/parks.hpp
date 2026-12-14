@@ -3,9 +3,7 @@
 // LCSD trees are estimates drawn from the Highways tree inventory.
 namespace parks {
 inline vector<Feature> block(Key key){
- static Pack archive;
- if(archive.file.empty())archive.open("parks");
- return archive.load(key);
+ return scenery::parkSurvey().load(key);
 }
 constexpr int net=59,court=60,pool=62;
 struct Grove{
@@ -74,14 +72,15 @@ inline void tree(const Feature&f,int lod,int quality,Mesh&terrain,Groups&nearby)
  vec3 p=db.floorPoint(f.p[0]);
  if(p.y<.85f)return;
  float height=f.a,span=f.b,rad=clamp(.0005f*f.flags,.045f,.62f);
- if(f.sub==2){
-  palm(terrain,lod==2&&quality?&nearby.get(p,16):nullptr,p,height,span,rad,f.id,quality?lod:0);
-  return;
- }
  nature::Tree t(p,f.id,height);t.radius=rad;t.width=clamp(span,1.47f,height*1.66f);
  if(f.sub==1)t.tint*=vec3(.83f,.947f,.887f);
  if(f.sub==4){t.width=min(t.width,height*.48f);t.tint*=vec3(.73f,.86f,.86f);}
  if(f.sub==5)t.tint*=vec3(.93f,1.f,.9f);
+ if(!t.fit(true))return;
+ if(f.sub==2){
+  palm(terrain,lod==2&&quality?&nearby.get(p,16):nullptr,p,height,t.width,rad,f.id,quality?lod:0);
+  return;
+ }
  t.crown(terrain,lod>=1?1:0);
  if(lod>=2&&quality)t.detail(nearby.get(p,14),false);
 }

@@ -13,6 +13,7 @@ inline void plant(Mesh&terrain,Groups&details,const Feature&f,int lod,int qualit
  t.radius=clamp(.015f*f.a,.046f,.132f);
  t.width=clamp(f.b,1.3f,f.a*1.1f);
  t.tint*=vec3(.895f,.968f,.848f);
+ if(!t.fit())return;
  t.crown(terrain,lod==2&&quality>0?1:0);
  if(lod==2&&quality)t.detail(details.get(p,14),false);
 }

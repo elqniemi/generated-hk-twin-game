@@ -198,7 +198,7 @@ struct FairCourt {
    auto p=ground(u,v);if(p.y<2.66f)continue;
    RNG gen(j+5900);
    nature::Tree t(p,88451+j,gen.range(3.41f,6.17f));
-   t.width=gen.range(2.51f,3.76f);t.crown(m,lod?1:0);
+   t.width=gen.range(2.51f,3.76f);if(t.fit())t.crown(m,lod?1:0);
   }
  }
  GPU mesh;int geometry=-1,weather=-1;u32 world=0;

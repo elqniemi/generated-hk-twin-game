@@ -148,7 +148,8 @@ struct Outlook {
    if(distanceToSite(f.p)>(lite?71.f:105.f)||insidePoly(site.p,f.p))continue;
    if(f.layer==streets::Tree){
     nature::Tree t(streetPoint(f.p),f.id,clamp(f.type*.25f,1.72f,28.f));
-    t.width=clamp(f.spread*1.05f,.97f,t.h*1.47f);t.crown(m,2);
+    t.width=clamp(f.spread*1.05f,.97f,t.h*1.47f);t.radius=clamp(f.radius,.041f,.66f);
+    if(t.fit(true))t.crown(m,2);
    }else if(f.layer==streets::Lamp){
     float mast=highways::lampHeight(f.p);
     if(!mast)continue;
@@ -161,7 +162,9 @@ struct Outlook {
    if(f.p.empty()||distanceToSite(f.p[0])>169.f)continue;
    auto mid=horiz((f.p[0]+f.p.back())*.5f);
    if(f.k==4&&f.sub==10&&!insidePoly(site.p,mid)){
-    nature::Tree(streetPoint(mid),f.id,5.4f).crown(m,2);continue;
+    nature::Tree tree(streetPoint(mid),f.id,5.4f);
+    if(tree.fit(true))tree.crown(m,2);
+    continue;
    }
    if(f.k==5){
     auto points=f.p;
@@ -176,7 +179,8 @@ struct Outlook {
       vec3 q=mix(a,b,(j+.36f)/count);
       if(insidePoly(site.p,q))continue;
       u32 id=f.id+u32(i)*317+j;
-      nature::Tree(streetPoint(q),id,4.7f+fraction(id,14)*3.2f).crown(m,2);
+      nature::Tree tree(streetPoint(q),id,4.7f+fraction(id,14)*3.2f);
+      if(tree.fit())tree.crown(m,2);
      }
     }
     continue;

@@ -110,7 +110,7 @@ struct Tile{
     canopy.radius=clamp(t.radius,.041f,.66f);
     if(t.species==4)canopy.width=min(h*.59f,canopy.width);
     if(t.species==2)canopy.fork=p+Y*(h*.64f);
-    canopy.crown(g,0);
+    if(canopy.fit(true))canopy.crown(g,0);
    }
   }
   if(lod>0)for(auto&f:roads){
@@ -170,8 +170,8 @@ struct Tile{
      for(auto&stop:stops)if(stop.id==f.id){info=&stop;break;}
      bus::build(m,nearby.get(p,11),q,d,f,info);
     }
-    if(f.sub==5)bench(m,q,d);
-    if(f.sub==10&&!survey.nearLayer(p,streets::Tree,2.4f)&&!grove.hasTree(p))tree(m,q,f.id,5.4f,true);
+    if(f.sub==5&&scenery::bench(q,d))bench(m,q,d);
+    if(f.sub==10&&!survey.nearLayer(p,streets::Tree,2.4f)&&!grove.hasTree(p))tree(m,q,f.id,5.4f,true,true);
    }
   }
  }

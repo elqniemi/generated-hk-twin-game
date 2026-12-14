@@ -1,35 +1,9 @@
 #pragma once
+#include "scenery_clearance.hpp"
 // Included immediately after Surface in terrain.hpp. Use only map identities
 // and discrete slots as random stream keys, independent of tile build order.
 namespace nature {
 constexpr int foliage=34, bark=35, trail=36, granite=37, soil=38;
-constexpr u32 lugardViaduct=776756376u;
-struct Habitat{
- Pack pack;
- unordered_map<u32,u8> ways;
- vector<u32> clearings,transport,woodlands;
- static bool inGrid(const vector<u32>&grid,vec3 p,float cellSize){
-  u32 cell=(u32(int(floor(p.x/cellSize)))<<16)|u16(int(floor(p.z/cellSize)));
-  return std::binary_search(grid.begin(),grid.end(),cell);
- }
- bool low(vec3 p)const{return inGrid(clearings,p,4.f);}
- bool paved(vec3 p)const{return inGrid(transport,p,5.f);}
- Habitat(){
-  pack.open("nature");
-  auto data=pack.decode({-32768,-32768});Reader r(data);
-  auto grid=[&](int z,vector<u32>&out){
-   auto raw=pack.decode({-32768,z});
-   if(raw.empty()||raw.size()%4)throw std::runtime_error("Invalid nature grid");
-   out.resize(raw.size()/4);memcpy(out.data(),raw.data(),raw.size());
-  };
-  grid(-32767,clearings);grid(-32766,transport);grid(-32765,woodlands);
-  ways.reserve(data.size()/5);
-  while(r.more()){
-   u32 id=r.get<u32>();ways[id]=r.get<u8>();
-  }
- }
-};
-inline const Habitat& habitat(){static const Habitat data;return data;}
 inline Mesh& nearby(Groups&g,vec3 p){return g.get(horiz(p),32.f);}
 inline u32 slot(vec3 p){
  return hash32(u32(int(round(p.x*10)))*0x9e3779b9u^u32(int(round(p.z*10)))*0x85ebca6bu);
@@ -68,6 +42,7 @@ inline void shoot(Mesh&m,vec3 base,vec3 w,vec3 h,int cell,vec3 tint){
 // separate azimuth and droop, and a distinct pair of swept pinna normals.
 inline void fern(Mesh&m,vec3 p,u32 id,float h,vec3 facing,int count){
  RNG rng(id+9861);
+ h=scenery::growth(p,h,1.18f);if(h<.056f)return;
  float turn=yawOf(facing);
  for(int j=0;j<count;j++){
   float a=turn+(j-(count-1)*.5f)*1.04f+rng.range(-.32f,.32f);
@@ -98,6 +73,7 @@ inline void shrub(Mesh&m,vec3 p,u32 id,float h,int cell,int count=3){
  if(cell==8&&count>1){
   fern(m,p,id,h,forward(angle),count+1);return;
  }
+ h=scenery::growth(p,h,1.12f);if(h<.056f)return;
  bool low=cell==8||cell==10;
  for(int i=0;i<count;i++){
   vec3 r=forward(angle+i*2.4f);
@@ -114,6 +90,7 @@ inline void shrub(Mesh&m,vec3 p,u32 id,float h,int cell,int count=3){
 // A rosette of broad, outward-bending leaves. Each blade has a separate
 // direction, curvature and normal field, so it remains solid from above.
 inline void rosette(Mesh&m,vec3 p,u32 id,float h){
+ h=scenery::growth(p,h,.78f);if(h<.056f)return;
  for(int i=0;i<5;i++){
   RNG rng(id+u32(i)*397u);
   float angle=i*2.4f+rng.range(-.31f,.31f);
@@ -183,6 +160,36 @@ struct Tree{
   tint=mix(vec3(.6f,.735f,.82f),vec3(.99f,.94f,.66f),r.f());
   tint*=r.range(.78f,1.06f);
  }
+ // Preserve the registered trunk and surveyed height. Near a crossing the
+ // lower crown grows higher and the trunk straightens. If the tree cannot
+ // grow above the required headroom, reduce its lateral reach instead.
+ bool pruned=false;
+ bool fit(bool measured=false){
+  if(!scenery::trunk(p,radius,h,measured))return false;
+  float span=min(width*.89f,scenery::Field::reach);
+  float limit=width,clear=0;
+  auto&field=scenery::local(p);
+  field.test(p,span,[&](const scenery::Span&s,vec3 q,float d2){
+   if(s.kind==scenery::Tree)return false;
+   float gap=sqrt(d2)-s.width(measured);
+   if(gap>span)return false;
+   float grade=s.floor(q)-p.y;
+   float head=grade+s.clearance();
+   if(head<.09f||grade-s.underside()>h)return false;
+   if(head+.38f+width*.057f<h*.8f)clear=max(clear,head);
+   else limit=min(limit,max(.47f,gap*1.09f));
+   return false;
+  });
+  // A leaning crown can overhang the lane even when the bole would fit.
+  if(clear>0||limit<width){
+   width=limit;
+   float skirt=max(radius*.89f,.12f+width*.061f);
+   float lift=max(fork.y-p.y,clear+skirt);
+   fork=p+Y*min(lift,h*.84f);
+   pruned=true;
+  }
+  return true;
+ }
  // Narrow survey crowns start higher up the stem. Keep measured height
  // and width while avoiding vertically stretched foliage on slender trees.
  vec3 branchPoint()const{
@@ -194,7 +201,8 @@ struct Tree{
   RNG rng(id+51);
   if(lod==0){
    // A folded ridge silhouette below the resolution of individual branches.
-   spray(m,p,forward(turn)*width*1.41f,Y*h,rng.i(4),tint,width*.19f,0);
+   vec3 base=pruned?fork:p;
+   spray(m,base,forward(turn)*width*1.41f,Y*(h+p.y-base.y),rng.i(4),tint,width*.19f,0);
    return;
   }
   vec3 top=branchPoint();
@@ -228,6 +236,7 @@ struct Tree{
   RNG rng(id+174);
   vec3 wood=mix(vec3(.64f,.68f,.65f),vec3(1,.95f,.84f),rng.f());
   vec3 bend=forward(turn+1.4f)*radius*rng.range(.44f,1.03f);
+  if(pruned)bend*=.11f;
   vec3 top=branchPoint();
   vec3 elbow=mix(p,top,.47f)+bend;
   float rise=h+p.y-top.y;
@@ -239,7 +248,7 @@ struct Tree{
    for(int i=0;i<4;i++){
     vec3 d=forward(turn+1.571f*i);
     vec3 end=db.floorPoint(p+d*radius*rng.range(3.1f,6.f),-.056f);
-    if(abs(end.y-p.y)<.53f)
+    if(abs(end.y-p.y)<.53f&&(!pruned||scenery::spread(end,.13f,radius*.48f,false)>.01f))
      limb(m,p+Y*radius*2.5f,end,radius*.69f,radius*.16f,4,wood);
    }
   }else sweep<4>(m,{{{p-Y*.31f,radius*1.36f},{elbow,radius*1.11f},
@@ -253,6 +262,7 @@ struct Tree{
    bool over=i==0&&h>8.1f&&len2(opening)>.5f;
    if(over){d=opening;r=out(d);}
    vec3 a=mix(elbow,top,over?.14f:b.range(.66f,.99f));
+   if(pruned)a=top;
    float reach=width*(over?.372f:b.range(.151f,.284f));
    float up=rise*(over?.153f:b.range(.27f,.52f));
    if(over)up=max(up,db.ground(a+d*reach)+3.36f-a.y);
@@ -294,6 +304,8 @@ struct Tree{
 };
 
 inline void rock(Mesh&m,vec3 p,u32 id,float size,float aspect=1.f){
+ size=scenery::spread(p,size*aspect*1.22f,size*1.24f,false,id)/1.24f;
+ if(size<.054f)return;
  RNG rng(id);
  vec3 r=forward(rng.f()*PI),d=out(r);
  float w=size*rng.range(.55f,1.09f),h=size*aspect*rng.range(.48f,1.17f);
@@ -365,11 +377,10 @@ inline void rock(Mesh&m,vec3 p,u32 id,float size,float aspect=1.f){
  }
 }
 } // namespace nature
-inline void tree(Mesh&m,vec3 p,u32 id,float h,bool close){
- // Keep the synthetic park-edge planting from crossing the direction
- // boards at the start of Lugard Road. Mapped individual trees take priority.
- if(!close&&dist(p,{-1559.86f,0,5279.16f})<2.1f)return;
- nature::Tree t(p,id,h);t.crown(m,3);t.detail(m,close);
+inline void tree(Mesh&m,vec3 p,u32 id,float h,bool close,bool measured=false){
+ nature::Tree t(p,id,h);
+ if(!t.fit(measured))return;
+ t.crown(m,3);t.detail(m,close);
 }
 namespace nature {
 // A low drainage channel at the uphill edge of the paved contour walk.
@@ -621,7 +632,7 @@ inline void cover(Mesh&terrain,Groups&details,Key k,int lod,const u8*mask){
   }
   if(land==1&&rank<.59f){
    float h=rng.range(5.15f,11.56f);
-   Tree t(p,id,h);
+   Tree t(p,id,h);if(!t.fit())continue;
    // Only the sparse ridge tier persists to the horizon. The denser
    // branch geometry is limited to route edges and a few exposed trees.
    bool edge=false;
@@ -760,8 +771,8 @@ inline bool natureOpenBay(const Feature&f){return f.id==1103118632u;}
 inline void natureTile(Mesh&terrain,Groups&details,Key k,int lod){
  if(k==Key{-10,33})nature::peakBase(terrain,lod);
  if(lod>=2){
-  if(k==Key{-10,32})nature::junction(nature::nearby(details,{-1560,0,5279}),{-1559.86f,0,5279.16f},true);
-  if(k==Key{21,25})nature::junction(nature::nearby(details,{3395,0,4148}),{3394.8f,0,4148.1f},false);
+  if(k==Key{-10,32})nature::junction(nature::nearby(details,{-1560,0,5279}),scenery::peakBoard,true);
+  if(k==Key{21,25})nature::junction(nature::nearby(details,{3395,0,4148}),scenery::cecilBoard,false);
   if(k==Key{20,25})nature::lookout(nature::nearby(details,{3335,0,4065}));
  }
  if(k==Key{-9,33})nature::lions(terrain,lod);

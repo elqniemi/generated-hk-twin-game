@@ -1,6 +1,27 @@
 #pragma once
 namespace mobility {
 namespace detail {
+// Ambient launches and tugs share the water with the passenger simulation.
+// Use the four horizontal separating axes of each pair of hulls, not an
+// oversized exclusion circle that would clear boats from adjacent berths.
+struct ReservedHull {
+ vec3 p,axis;
+ float length,beam;
+ bool overlaps(vec3 other,vec3 f,float l,float w)const{
+  vec3 d=horiz(other-p);
+  if(len2(d)>sq(length+l+2))return false;
+  float c=abs(dot(axis,f)),s=abs(dot(axis,out(f)));
+  return abs(dot(d,axis))<length+l*c+w*s+.5f&&abs(dot(d,out(axis)))<beam+w*c+l*s+.5f&&
+         abs(dot(d,f))<l+length*c+beam*s+.5f&&abs(dot(d,out(f)))<w+beam*c+length*s+.5f;
+ }
+};
+inline vector<ReservedHull> passengerTraffic;
+}
+inline void beginPassengerTraffic(){detail::passengerTraffic.clear();}
+inline void reserveFerry(vec3 centre,vec3 axis,float length,float beam){
+ detail::passengerTraffic.push_back({centre,unit(horiz(axis)),length*.5f,beam*.5f});
+}
+namespace detail {
 enum Boat { Ferry, Cat, Tug, Junk, Launch, Lighter, BoatCount };
 struct Dimensions {float length,beam,height;};
 inline constexpr Dimensions hulls[]={{33.6f,9.1f,12},{28.4f,8.4f,10},{16.6f,6.35f,10},
@@ -621,6 +642,14 @@ inline void marine(Mesh&m,const Camera&camera,float time,int quality){
   auto dim=hulls[v.kind];
   float limit=min(range,dim.length*146.f),d2=len2(eye-pose.p);
   if(d2>limit*limit)continue;
+  if(!passengerTraffic.empty()){
+   // The two Central–Tsim Sha Tsui tracks in the legacy pack now have
+   // scheduled sailings. Keep both of the tracks originating at Wan Chai.
+   if(v.kind==Ferry&&length(v.path.front().p-vec2(-334,3436))<65.f)continue;
+   if(std::any_of(passengerTraffic.begin(),passengerTraffic.end(),[&](const ReservedHull&h){
+    return h.overlaps(pose.p,pose.f,dim.length*.5f,dim.beam*.5f);
+   }))continue;
+  }
   float span=dim.length*.56f;
   if(!camera.intersects(pose.p-vec3(span,1,span),pose.p+vec3(span,dim.height+1,span)))continue;
   float distance=sqrt(d2),relative=distance*scale/dim.length;

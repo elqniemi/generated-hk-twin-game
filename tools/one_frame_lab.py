@@ -325,15 +325,26 @@ def develop(timeline, folder, movie, workers=4, force=False):
     movie.parent.mkdir(parents=True,exist_ok=True)
     out=grade_takes(timeline,folder,workers=workers,force=force)
     audio=mix(timeline,folder,movie.with_name(movie.stem+'-Score.flac'))
+    print_movie(timeline,out,audio,movie)
+
+
+def print_movie(timeline, out, audio, movie, compact=False):
+    """Make either release from the same uncompressed prints and stereo mix."""
     assert sum(shot.count for shot in timeline)==120*RATE
+    for shot in timeline:
+        image=out/(shot.name+'.rgb')
+        if not image.is_file() or image.stat().st_size != shot.count*W*H*3:
+            raise RuntimeError(f'Run finish first. Incomplete RGB master for {shot.name}')
+    movie.parent.mkdir(parents=True,exist_ok=True)
+    compression=['-crf','21','-maxrate','10M','-bufsize','20M'] if compact else ['-crf','15','-tune','film']
     with tempfile.TemporaryDirectory(dir=movie.parent) as temp:
         target=Path(temp)/movie.name
         cmd=[encoder(),'-hide_banner','-loglevel','warning','-stats','-f','rawvideo',
              '-pix_fmt','rgb24','-s',f'{W}x{H}','-framerate',str(RATE),'-i','pipe:0','-i',str(audio),
              '-vf','scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p',
              '-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-color_range','tv',
-             '-c:v','libx264','-preset','slow','-crf','15','-tune','film','-threads','6',
-             '-c:a','aac','-b:a','256k','-movflags','+faststart',
+             '-c:v','libx264','-preset','slow',*compression,'-threads','6',
+             '-c:a','aac','-b:a','192k' if compact else '256k','-movflags','+faststart',
              '-metadata','title=One Frame Ahead',target]
         with sp.Popen(cmd,stdin=sp.PIPE) as proc:
             for shot in timeline:

@@ -155,11 +155,11 @@ def shoot(dest, binary, scene, proof=False, force=False):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=['plates', 'proof', 'shoot', 'finish', 'list'])
+    parser.add_argument('stage', choices=['plates', 'proof', 'shoot', 'finish', 'compact', 'list'])
     parser.add_argument('only', nargs='*')
     parser.add_argument('--binary', type=Path, default=BINARY)
     parser.add_argument('--out', type=Path, default=OUT)
-    parser.add_argument('--movie', type=Path, default=FILM)
+    parser.add_argument('--movie', type=Path)
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--force', action='store_true')
     a = parser.parse_args()
@@ -172,7 +172,11 @@ def main():
         plates(dest/'plates', a.only or list(PLATES), binary)
     elif a.stage == 'finish':
         from one_frame_lab import develop
-        develop(timeline, dest/'shoot', a.movie.resolve(), a.workers, a.force)
+        develop(timeline, dest/'shoot', (a.movie or FILM).resolve(), a.workers, a.force)
+    elif a.stage == 'compact':
+        from one_frame_lab import print_movie
+        out = a.movie or FILM.with_name(FILM.stem+'-Lite.mp4')
+        print_movie(timeline, dest/'graded', dest/'score.wav', out.resolve(), compact=True)
     else:
         pos = 0
         for scene in timeline:

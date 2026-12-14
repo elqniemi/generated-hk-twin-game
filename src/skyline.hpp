@@ -9,6 +9,7 @@
 #include "skyline_harbour.hpp"
 #include "skyline_sites.hpp"
 #include "skyline_lights.hpp"
+#include "skyline_media.hpp"
 #include "facade_districts.hpp"
 #include "ozone_plan.hpp"
 
@@ -200,6 +201,7 @@ struct Landmark {
 struct Skyline {
  Pack models,sky;
  HarbourWheel wheel;
+ harbour_media::Displays signs;
  landmark_detail::Clock clock,pierClock;
  map<int,landmark_detail::Lighting> accents;
  map<u32,Landmark> landmarks;
@@ -263,7 +265,7 @@ struct Skyline {
   float h=f.b-f.a;
   bool shore=f.flags&4096,podium=f.flags&8192;
   float cutoff=lod==2?6.f:lod==1?(shore?12.f:32.f):78.f;
-  if(h<cutoff&&!podium)return;
+  if(h<cutoff&&!podium&&!harbour_media::roofHost(f.id))return;
   auto roof=f.p;
   // A skyline ring stores edge deltas in Y. Street features passed by
   // interior views have road classes there instead. Neither is a height.
@@ -292,7 +294,7 @@ struct Skyline {
   // A small recessed plant room gives a stepped profile within the
   // published height. Skip narrow and irregular sites without enough roof.
   float setback=0;
-  if(lod&&h>73&&abs(area)>795&&longest>16&&roof.size()<=8&&rng.yes(.62f)){
+  if(lod&&h>73&&!harbour_media::roofHost(f.id)&&abs(area)>795&&longest>16&&roof.size()<=8&&rng.yes(.62f)){
    // Fit the inset within every edge half-plane. Even a narrow concave
    // building must never get a plant room hanging off the roof.
    float room=14;
@@ -344,7 +346,7 @@ struct Skyline {
  }
  void reset(){
   visible.clear();batches.clear();
-  wheel.release();clock.release();pierClock.release();accents.clear();
+  signs.release();wheel.release();clock.release();pierClock.release();accents.clear();
   for(auto&entry:landmarks)entry.second.release();
  }
  // The 160 m block stream is snapped to a 4 m grid. Cull whole parent
@@ -410,6 +412,7 @@ struct Skyline {
    if(presets[r.weather].day<.55f&&landmark_detail::Lighting::supported(s.layer))
     accents[s.layer].draw(r,s.layer);
   }
+  if(pass!=Pass::Background)signs.draw(r);
   if(pass==Pass::Nearby)return;
   using namespace skyline_sectors;
   // Retain a small overlap so a single step back across a cell boundary

@@ -183,6 +183,10 @@ void main(){
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
  }
+ if(M==120){
+  if(dot(v,N)<=0.)discard;
+  frag=vec4(harbourSign(landmark,uv,E,C,dist,P.y),0.);return;
+ }
  if(M==39){frag=vec4(ledDisplay(uv,C,E,dist),0.);return;}
  if(M==61){
   float t=clamp(uv.y,0.,1.);

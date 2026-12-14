@@ -612,7 +612,8 @@ void stairBay(Mesh& m,vec3 p,vec3 r,float width,float height,vec3 paint){
 }
 }
 
-void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,int lod){
+void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,int lod,
+             const vector<u32>&walkIns={}){
  auto run=retail::run(f,i,e,t);
  float previous=-100.f;
  int previousKind=-1,previousVariant=-1;
@@ -674,7 +675,13 @@ void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,
    bay.frame={0x332f2c,METAL};bay.trim={0xb19773,METAL};
    bay.color=slot.id%3==0?SignColors{0xd5cdbb,0x231e19}:SignColors{0x242221,0xffedce};
   }
-  if(bay.entrance&&stair){
+  if(!stair&&!trimmed&&std::find(walkIns.begin(),walkIns.end(),slot.id)!=walkIns.end()){
+   // The retained room supplies the entire glazed opening, sill and stock.
+   // Keep the sign and awning in this face's shadow and irradiance pass.
+   bay.closed=false;
+   bay.fascia(project);bay.canopy();
+   m.light(p+e.n*.596f+Y*1.981f,vec3(.873f,.596f,.347f),5.41f);
+  }else if(bay.entrance&&stair){
    if(bay.observed)bay.fascia(false);
    else frontage::stairBay(m,p,e.r,width,h,t.paint);
   }else if(lod==0)bay.fascia(project);else bay.build(project);

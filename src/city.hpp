@@ -22,11 +22,14 @@
 #include "temple_street.hpp"
 #include "surface_world.hpp"
 #include "street_light.hpp"
+#include "shop_street.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
  streets::Map survey;quays::Strip bank;
  streets::PostBatch posts;
+ vector<retail::Obstruction> shopLimits;
+ unordered_map<size_t,vector<retail::Lot>> rentals;
  bool topsBuilt=false;
  unordered_map<size_t,roofs::Front> fronts;
  const roofs::Front* facade(const Feature&f)const{
@@ -127,6 +130,7 @@ struct Tile{
    props(grove);
    streets::Build{survey,roadsGeo,fixtures,nearby,quality}.create(roads,&posts.items);
    posts.sync(damage,quality,true);
+   shopLimits=retail::landscape(survey);
    survey.discardVectors();
   }
   natureTile(g,fixtures,k,lod);
@@ -174,6 +178,7 @@ struct Tile{
 };
 struct Facing{
  vec3 a,b;int level;Cluster geo;unsigned seen=0;
+ vector<u32> walkIns;
 };
 struct City{
  streets::Damage damage;
@@ -182,6 +187,7 @@ struct City{
  road_tunnels::Scene tunnels;
  macchina::Gallery gallery;FairCourt fair;NightLighting night;
  ConcourseMask stationMask;
+ retail::Street stores;
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
  vector<std::unique_ptr<Metro>> stations;
@@ -196,7 +202,7 @@ struct City{
   auto at=std::lower_bound(stations.begin(),stations.end(),id,[](auto&s,int k){return s->id<k;});
   stations.insert(at,std::move(m));
  }
- void reset(){skyline.reset();tiles.clear();faces.clear();stations.clear();origin=focus=vec3(1e6);}
+ void reset(){skyline.reset();tiles.clear();faces.clear();stores.clear();stations.clear();origin=focus=vec3(1e6);}
  static vec3 focusOf(vec3 p){return round(p/vec3(4,16,4))*vec3(4,16,4);}
  static constexpr float stationRadius=interchange::radius;
  static int tileLevel(float d,int quality){
@@ -206,8 +212,10 @@ struct City{
   // LOD and coverage depend only on a fixed world grid. Never use the
   // previous camera as the origin of a new neighbourhood. Otherwise walking
   // in from another side leaves extra detail and stale shadows behind.
+  auto viewpoint=eye;
   eye=focusOf(eye);
-  if(!full&&!streaming&&eye==focus&&underground==below)return;
+  if(!full&&!streaming&&eye==focus&&underground==below&&
+     (underground||!stores.changed(viewpoint,quality)))return;
   streaming=false;focus=eye;below=underground;
   skyline.init();
   auto horizonCenter=round(horiz(eye)/80.f)*80.f;
@@ -219,7 +227,7 @@ struct City{
    return dist(m->s.platform,eye)>=stationRadius;
   }),stations.end());
   for(int i=0;i<int(db.stations.size());i++)if(dist(eye,db.stations[i].platform)<stationRadius)ensureStation(i);
-  if(underground)return;
+  if(underground){stores.clear();return;}
   ++revision;
   int radius=quality>=2?5:quality==1?4:3;
   Key k=key(eye);
@@ -248,6 +256,7 @@ struct City{
     tile.dressRoofs(quality);
    }
   }
+  stores.collect(*this,eye,viewpoint);
   const float range=quality==3?139:quality==2?112:quality==1?85:44;
   for(auto&[key,tile]:tiles)if(tile->lod==2&&dist(center(key),eye)<280){
    for(auto&survey:tile->buildings){
@@ -264,16 +273,21 @@ struct City{
      int lod=d<(quality==3?43.f:quality>1?37.f:quality==1?26.f:10.f)?2:d<(quality==3?80.f:quality>1?66.f:quality==1?48.f:22.f)?1:0;
      if(lod==0&&!e.shop)continue;
      auto index=std::make_pair(f.id,i);auto it=faces.find(index);
+     const auto&walkIns=stores.fronts(f.id,i);
+     bool changed=it==faces.end()?!walkIns.empty():it->second.walkIns!=walkIns;
      if(it!=faces.end()){
       it->second.seen=revision;
-      if(it->second.level==lod)continue;
+      if(!changed&&it->second.level==lod)continue;
      }
-     if(!full&&made++>14){streaming=true;continue;}
+     // Swap the room and its opening atomically even if this frame's
+     // streaming budget for ordinary facade detail is exhausted.
+     if(!full&&!changed&&made++>14){streaming=true;continue;}
      auto&face=faces[index];face.seen=revision;face.a=e.a;face.b=e.b;face.level=lod;
+     face.walkIns=walkIns;
      auto&m=face.geo.m;
      if(f.id==macchina::block&&i==0)e.shop=false;
-     if(e.shop)shopRow(m,f,i,e,type,max(1,lod));
-     if(quality==3&&lod==2&&e.shop)ultraStreet(m,f,i,e,type);
+     if(e.shop)shopRow(m,f,i,e,type,max(1,lod),walkIns);
+     if(quality==3&&lod==2&&e.shop)ultraStreet(m,f,i,e,type,walkIns);
      if(front&&lod>=1)front->lower(m,i,e,type,true);
      if(lod>=1)detailBays(m,f,i,e,type,lod,quality==0);
      face.geo.bake();
@@ -360,7 +374,7 @@ struct City{
     float phase=time*speed/2.6f+random.f();
     if(!inside){
      float y=surfaceHeight(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.013f;
-     if(!surface::trackMap().pedestrian(p,d))continue;
+     if(stores.inside(p)||!surface::trackMap().pedestrian(p,d))continue;
     }else p.y+=.018f;
     float dis=distance(eye,p);
     if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||
@@ -462,7 +476,7 @@ struct City{
     if(distance(t.p,c.eye)<37.f+t.run)openings.push_back(&t);
    for(auto&[key,t]:tiles)if(t->lod==2&&dist(center(key),c.eye)<232){
     for(auto&f:t->buildings){
-     if(skyline.has(f.id)||f.id==macchina::block||f.sub>=10||f.b<c.eye.y-25)continue;
+     if(skyline.has(f.id)||f.id==macchina::block||stores.host(f.id)||f.sub>=10||f.b<c.eye.y-25)continue;
      auto a=f.p.back();
      for(auto b:f.p){
       if(dot(c.eye-a,out(horiz(a-b)))<-.01f&&dist(a,c.eye)<144&&
@@ -538,6 +552,7 @@ struct City{
   });
   // Opening volumes cut static fill, never commuters or moving vehicles.
   gallery.render(r,crowd);
+  stores.render(r,crowd,holes);
   r.environment(false,lights);fair.render(r);r.draw(carsGPU);if(c.interior<=.05f)r.draw(peopleGPU);
   if(!holes.empty())r.environment(false,lights,holes);
   stationMask.bind(r,stations);
@@ -578,7 +593,7 @@ struct City{
   r.world.set("hasStationMask",0);r.world.set("numHoles",0);
   r.mark("land");
   if(!below)night.render(r,&damage);
-  r.streetRain=!macchina::inside(c.eye);r.covered=rail.riding>=0;
+  r.streetRain=!macchina::inside(c.eye)&&!stores.inside(c.eye);r.covered=rail.riding>=0;
   for(auto g:portals)r.draw(*g);
   tunnels.draw(r);
  }

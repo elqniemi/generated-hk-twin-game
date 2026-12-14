@@ -96,7 +96,8 @@ inline void dress(const retail::Shopfront& bay){
 
 // Called only for Ultra near faces. This appends to the existing mesh before
 // bake, so it shares the face's lifetime, draw calls, culling and shadows.
-inline void ultraStreet(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t){
+inline void ultraStreet(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,
+                        const vector<u32>&walkIns={}){
  if(!e.shop||e.clipped||t.gallery||t.house||(f.id==macchina::block&&i==0))return;
  auto run=retail::run(f,i,e,t);
  std::set<string> observed;
@@ -108,6 +109,7 @@ inline void ultraStreet(Mesh& m,const Feature& f,int i,const Edge& e,const Archi
  size_t stride=max(size_t(1),(slots.size()+15)/16);
  for(size_t j=hash32(e.id)%stride;j<slots.size();j+=stride){
   const auto& slot=slots[j];
+  if(std::find(walkIns.begin(),walkIns.end(),slot.id)!=walkIns.end())continue;
   if(slot.kind>retail::Bakery&&slot.kind!=retail::General)continue;
   if(slot.kind==retail::Jewellery)continue;
   auto p=db.floorPoint(run.b+run.r*slot.x,.132f);

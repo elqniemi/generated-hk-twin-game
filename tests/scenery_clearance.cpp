@@ -1,0 +1,112 @@
+#include "terrain.hpp"
+
+namespace {
+void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+
+void volumes(){
+ scenery::Field field;
+ field.id={-1,0};
+ field.add({{-96,47,82},{-64,55,82},1.7f,scenery::Deck,1});
+ require(!field.path({-80,45,82},.18f,2.1f,true),"clear under a sloping deck");
+ require(field.path({-80,45,82},.18f,6.1f,true),"tree passing through a sloping deck");
+ require(!field.path({-80,54,82},.18f,5.f,true),"clear planting on a higher terrace");
+ require(!field.path({-80,51,84},.22f,1.8f,true),"deck edge over-reaches");
+ require(field.path({-80,51,84},.33f,1.8f,true),"missed deck edge");
+ auto f=db.blocks.load({3,-1}).at(0);
+ f.id=418;f.a=6;f.b=18;
+ f.p={{-80,0,40},{-70,0,40},{-70,0,50},{-75,0,50},{-75,0,45},{-80,0,45}};
+ field.mass.emplace_back(f);
+ require(field.built({-74,5,47},.12f,2),"missed soffit");
+ require(!field.built({-74,1,47},.12f,4),"underpass lost");
+ require(!field.built({-78,6,47},.12f,5),"filled the notch of a concave building");
+ require(field.built({-75.2f,6,47},.24f,5),"missed grazing footprint");
+ require(!field.built({-75.2f,6,47},.24f,5,418),"owner exemption lost");
+}
+
+void remote(){
+ // The first point of the path is nineteen tiles west. A conventional
+ // neighbour search misses the entire route near its opposite end.
+ vec3 p=db.floorPoint({-449.6683f,0,-22207.0742f});
+ const auto&field=scenery::local(p);
+ require(field.test(p,.03f,[](const scenery::Span&s,vec3,float d2){
+  return s.id==290031516u&&s.kind==scenery::Link&&d2<.01f;
+ }),"long outdoor path lost across tile seams");
+ require(trailConflict(p,.03f),"remote path was not protected");
+ for(int i=1;i<=16;i++)scenery::local(p+X*(8*T*i));
+ require(trailConflict(p,.03f),"clearance changed after cache eviction");
+}
+
+void trailCentres(){
+ size_t tested=0;
+ for(Key k:{Key{20,25},Key{21,25},Key{26,26},Key{-12,28},Key{-10,32}}){
+  for(const auto&f:db.streets.load(k)){
+   if(f.k!=2||f.sub<7||f.sub>8||(f.flags&64)||!nature::habitat().ways.count(f.id))continue;
+   if((f.flags&32)&&f.id!=nature::lugardViaduct)continue;
+   for(size_t j=1;j<f.p.size();j++){
+    vec3 a=f.p[j-1],b=f.p[j];
+    if(dist(a,b)<.26f)continue;
+    auto p=db.floorPoint((a+b)*.5f);
+    require(!nature::Tree(p,f.id,7.3f).fit(),"tree growing in a trail");
+    require(!nature::Tree(p,f.id,8.2f).fit(true),"survey trunk occupying trail centre");
+    require(!scenery::bench(p,unit(horiz(b-a))),"bench blocks a trail");
+    Mesh m;
+    nature::shrub(m,p,f.id,1.18f,5);
+    nature::rock(m,p,f.id,.73f);
+    nature::fern(m,p,f.id,.84f,X,4);
+    nature::rosette(m,p,f.id,.78f);
+    require(m.v.empty()&&m.boxes.empty(),"verge clump grows into another trail");
+    ++tested;
+   }
+  }
+ }
+ require(tested>50,"trail coverage");
+ std::cout<<tested<<" trail segments free of solid fixtures and understorey at their centres\n";
+}
+
+// An independent pass over actual retained positions. Check all measured
+// tree records with --all, or a deterministic sample in the ordinary suite.
+void trees(bool all){
+ size_t count=0,retained=0,pruned=0,paths=0,built=0;
+ auto plant=[&](vec3 p,float h,float rad,float w,u32 id){
+  ++count;
+  nature::Tree t(p,id,h);
+  t.radius=rad;t.width=w;
+  bool kept=t.fit(true),walk=false;
+  const auto& field=scenery::local(p);
+  for(auto&s:field.spans)if(s.walk()){
+   auto q=foot(p,s.a,s.b);
+   if(dist(p,q)<s.width(true)+rad-.00001f&&s.crosses(p,h,q)){walk=true;break;}
+  }
+  paths+=walk;
+  bool inside=field.built(p,rad,h);
+  built+=inside;
+  if(!kept)return;
+  ++retained;pruned+=t.pruned;
+  require(!walk&&!inside,"retained a blocked trunk");
+  require(!streets::LaneClearance::blocksTraffic(p,rad,h),"retained a trunk on a vehicle sweep");
+  require(t.p==p&&t.h==h&&t.radius==rad,"changed surveyed position or dimensions");
+  require(t.width<=w+.0001f&&t.width>0&&t.branchPoint().y<p.y+h,"invalid crown trim");
+ };
+ auto sample=[&](Key k){return all||hash32(u32(k.first)*4571u+u32(k.second))%19==2;};
+ auto&parks=scenery::parkSurvey();
+ for(auto&entry:parks.index)if(sample(entry.first)){
+  for(auto&f:parks.load(entry.first))if(f.k==70)
+   plant(db.floorPoint(f.p[0]),f.a,clamp(.0005f*f.flags,.045f,.62f),f.b,f.id);
+ }
+ for(auto&entry:streets::survey().index)if(sample(entry.first)){
+  streets::Map survey;survey.load(entry.first,true);
+  for(auto&f:survey.marks)if(f.layer==streets::Tree){
+   float h=clamp(f.type*.25f,1.72f,28.f);
+   plant(db.floorPoint(f.p),h,clamp(f.radius,.041f,.66f),clamp(f.spread*1.05f,.97f,h*1.47f),f.id);
+  }
+ }
+ std::cout<<retained<<" / "<<count<<" surveyed trees kept in place, "<<pruned<<" pruned, "
+          <<paths<<" roots in walking corridors, "<<built<<" roots in buildings\n";
+ require(count>1000&&retained>count*.94&&paths>10&&pruned>20,"poor survey retention or coverage");
+}
+}
+
+int main(int argc,char**argv){
+ db.init();
+ volumes();remote();trailCentres();trees(argc>1&&string(argv[1])=="--all");
+}

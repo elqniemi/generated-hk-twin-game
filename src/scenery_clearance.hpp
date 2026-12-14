@@ -27,7 +27,7 @@ inline float spread(vec3 p,float height,float reach,bool soft,u32 self=0){
  auto&field=local(p);
  if(field.built(p,min(.17f,reach),height))return 0;
  field.test(p,reach,[&](const Span&s,vec3 q,float d2){
-  if(self&&self==s.id)return false;
+  if(self&&self==s.id&&s.kind==Fixture)return false;
   if(s.kind==Tree&&soft)return false;
   float inset=soft&&height<.41f&&s.walk()?min(.19f,s.half*.24f):0;
   float gap=sqrt(d2)-s.half+inset;

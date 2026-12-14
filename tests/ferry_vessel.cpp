@@ -190,6 +190,27 @@ void wakes(){
   }
   if(speed!=0)require(behind>85&&turn>26,"propeller wash ignores signed speed or curved course");
  }
+
+ // Look down the departing wake without keeping the boat itself in
+ // view. Turning away should discard only the current boat's ribbons.
+ Camera c;
+ c.eye=center-Z*45.f+Y*4.f;c.dir=unit(-Z-Y*.16f);c.update(1.7f);
+ require(!c.intersects(center-vec3(22,1,22),center+vec3(22,15,22)),"test hull is still on camera");
+ m.clear();int calls=0;
+ auto pan=[&](){
+  wake::draw(m,c,false,center,Z,7.f,40.f,10.5f,true,3,45.f,[&](float age){
+   ++calls;return center-Z*(7.f*age+age*age*.75f);
+  });
+ };
+ pan();validate(m);
+ require(!m.transparent.empty()&&calls>1&&calls<24,"wake lost behind camera or unbounded deceleration trace");
+ auto vertices=m.v.size(),indices=m.transparent.size();
+ c.eye=center+Z*40.f;c.dir=Z;c.update(1.7f);calls=0;
+ pan();
+ require(calls>0&&m.v.size()==vertices&&m.transparent.size()==indices,"hidden wake altered other streamed geometry");
+ c.eye=center+Z*350.f;c.update(1.7f);calls=0;
+ pan();
+ require(!calls,"culled waterline sampled route history");
 }
 }
 int main(){

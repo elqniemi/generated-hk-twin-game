@@ -106,15 +106,7 @@ struct Vessels {
   if(moving.v.empty())return;
   people.upload(moving,GL_STREAM_DRAW);r.model(frame);r.draw(people);
  }
- void draw(Renderer&r,const Spec&v,const mat4&frame,float signedSpeed,float openSide,bool aboard,
-           const std::function<vec3(float)>&history){
-  vec3 center(frame[3]),axis(frame[2]);
-  float d=distance(center,r.cam.eye),range=r.quality==0?2048.f:r.quality==1?3360.f:4700.f;
-  if(!aboard){
-   float half=v.length*.55f;
-   if(d>range||!r.cam.intersects(center-vec3(half,1,half),center+vec3(half,15,half)))return;
-  }
-  int level=detail(r,v,d,aboard);
+ void hull(Renderer&r,const Spec&v,const mat4&frame,float openSide,int level,float d){
   auto&cache=models[int(v.kind)];
   auto&model=cache.levels[level];
   if(!model.hull.vao){
@@ -144,12 +136,23 @@ struct Vessels {
   if(level>=2)doors(r,cache,v,frame,openSide);
   if(d<40.f)commuters(r,v,frame,visible);
   r.global();glFrontFace(GL_CCW);
+ }
+ void draw(Renderer&r,const Spec&v,const mat4&frame,float signedSpeed,float openSide,bool aboard,
+           const std::function<vec3(float)>&history){
+  vec3 center(frame[3]),axis(frame[2]);
+  float d=distance(center,r.cam.eye),range=r.quality==0?2048.f:r.quality==1?3360.f:4700.f;
+  if(!aboard&&d>range)return;
+  float half=v.length*.55f;
+  bool showHull=aboard||r.cam.intersects(center-vec3(half,1,half),center+vec3(half,15,half));
+  int level=detail(r,v,d,aboard);
+  if(showHull)hull(r,v,frame,openSide,level,d);
   if(d>v.length*38.f)return;
   moving.clear();
-  wake::append(moving,center,axis,signedSpeed,v.length,v.beam,!deck::star(v),level,d,[&](float age){
+  wake::draw(moving,r.cam,showHull,center,axis,signedSpeed,v.length,v.beam,!deck::star(v),level,d,[&](float age){
    return history?history(age):center-axis*(signedSpeed*age);
   });
   if(moving.transparent.empty())return;
+  if(!showHull)r.global();
   // Deferred glass and foam retain a pointer to the GPU stream until
   // finish(). Always use a different slot for each visible departure.
   for(auto&stream:wash){

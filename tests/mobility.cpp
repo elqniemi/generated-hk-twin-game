@@ -89,7 +89,7 @@ void water(){
   auto p=v.sample(33);
   require(dist(p.p,v.sample(3633).p)<.06f,"hourly route did not repeat");
   for(int lod=0;lod<4;lod++){
-   Mesh m;Ship ship(m,p,v.kind,127,lod,33);ship.draw();wake(m,v,p,33,lod,25,127);
+   Mesh m;Ship ship(m,p,v.kind,127,lod,33);ship.draw();wake(m,view(p.p,p.f),true,v,p,33,lod,25);
    validate(m,true);
   }
  }

@@ -81,7 +81,9 @@ inline const vector<Voyage>& fleet(){
     vec2 b=v.path[i+1<n?i+1:v.kind==Ferry?n-1:1].p;
     k.heading=flat(unit(unit(xyz(k.p-a),vec3(0))+unit(xyz(b-k.p),vec3(0))));
    }
-   float span=hulls[type].length*.6f;
+   // The stern follows the recorded centreline. Pad by the hull and
+   // the outer edge of the wash, including when a route leaves frame.
+   float span=hulls[type].length*.6f+ferry::wake::margin(hulls[type].length,hulls[type].beam);
    v.lo-=vec3(span,1,span);v.hi+=vec3(span,hulls[type].height+2,span);
   }
   return list;
@@ -561,13 +563,10 @@ inline void Ship::junk(){
  nav(2.879f,4.461f,2.266f,20.297f);
 }
 
-// SHADOW is the renderer's existing soft, elliptical alpha falloff. Tint
-// short overlapping splashes instead of allocating a foam texture or a
-// new shader branch. Sample the past path so the wake bends round turns.
-inline void wake(Mesh&m,const Voyage&v,Pose pose,float clock,int lod,float distance,u32){
+inline void wake(Mesh&m,const Camera&camera,bool showHull,const Voyage&v,Pose pose,float clock,int lod,float distance){
  auto dim=hulls[v.kind];
- ferry::wake::append(m,pose.p,pose.f,pose.speed,dim.length,dim.beam,v.kind==Cat,lod,distance,
-                     [&](float age){return v.sample(clock-age).p;});
+ ferry::wake::draw(m,camera,showHull,pose.p,pose.f,pose.speed,dim.length,dim.beam,v.kind==Cat,lod,distance,
+                   [&](float age){return v.sample(clock-age).p;});
 }
 } // detail
 
@@ -598,9 +597,11 @@ inline void marine(Mesh&m,const Camera&camera,float time,int quality){
    }))continue;
   }
   float span=dim.length*.56f;
-  if(!camera.intersects(pose.p-vec3(span,1,span),pose.p+vec3(span,dim.height+1,span)))continue;
+  bool showHull=camera.intersects(pose.p-vec3(span,1,span),pose.p+vec3(span,dim.height+1,span));
   float distance=sqrt(d2),relative=distance*scale/dim.length;
   int lod=relative<2.45f&&quality>0?3:relative<5.4f?2:relative<16?1:0;
+  if(relative<33.f)wake(m,camera,showHull,v,pose,clock,lod,distance);
+  if(!showHull)continue;
   u32 id=hash32(index^hash32(seed));
   Ship ship(m,pose,v.kind,id,lod,time);
   Span spanStart(m);
@@ -611,7 +612,6 @@ inline void marine(Mesh&m,const Camera&camera,float time,int quality){
    auto rotation=rotate(rotate(mat4(1),roll,ship.f),pitch,ship.r);
    spanStart.rotate(m,ship.p,mat3(rotation));
   }
-  if(relative<33.f)wake(m,v,pose,clock,lod,distance,id);
  }
 }
 } // mobility

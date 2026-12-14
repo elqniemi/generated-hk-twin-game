@@ -2,6 +2,11 @@
 #include "mesh.hpp"
 
 namespace ferry::wake {
+inline float traceLimit(float length){return 1.98f*length+52.f;}
+// The path centre never travels more than traceLimit behind the ship.
+// The widest ribbon then diverges by .338 metres per metre of travel.
+inline float margin(float length,float beam){return .862f*beam+.338f*traceLimit(length);}
+
 // Foam strips share edge vertices. Lateral UVs measure the distance
 // across a streak and longitudinal UVs measure metres along its course.
 // Negative emission on SHADOW marks a procedural wake for both renderers.
@@ -42,7 +47,7 @@ inline void append(Mesh&m,vec3 centre,vec3 bow,float signedSpeed,float length,fl
  float thrust=smoothstep(.15f,twin?8.2f:5.2f,speed);
  if(thrust<.008f)return;
  int steps=lod==3?24:lod==2?16:lod?9:5;
- float lifetime=min(12.f,(1.98f*length+52.f)/max(1.f,speed));
+ float lifetime=min(12.f,traceLimit(length)/max(1.f,speed));
  float dt=lifetime/steps;
  // Flaring bow wash continues past the transom in a pair of diverging
  // crests. Twin wave-piercing hulls also kick spray into the tunnel.
@@ -72,8 +77,14 @@ inline void append(Mesh&m,vec3 centre,vec3 bow,float signedSpeed,float length,fl
    // wake instead of drawing a strip through the harbour.
    if(gap<.012f||gap>max(5.f,34.f*dt)||dot(tangent,d)<.49f*gap)break;
    tangent=unit(mix(tangent,d/gap,.72f));
-   prev=past;
-   chain+=gap;
+   // A decelerating boat moved faster in the recent past. Clamp to
+   // the actual range budget, fading the final pair of edge vertices.
+   float remain=traceLimit(length)-chain;
+   if(gap>=remain){
+    prev=mix(prev,past,remain/gap);
+    chain=traceLimit(length);
+   }else{prev=past;chain+=gap;}
+   t=max(t,chain/traceLimit(length));
   }
   auto n=out(tangent),stern=prev-tangent*(.444f*length);
   float fade=thrust*(1.f-smoothstep(.075f,1.f,t));
@@ -89,6 +100,29 @@ inline void append(Mesh&m,vec3 centre,vec3 bow,float signedSpeed,float length,fl
    float power=fade*(twin?.785f:.678f)*(1.f-.48f*t);
    jet[j].emit(m,stern+n*offset,n,spread,chain,power);
   }
+  if(t>=1.f)break;
  }
+}
+
+// A pan can leave the hull behind but still look straight down its
+// propeller wash. When the hull fails the frustum, bound the whole trace,
+// then keep it only if the generated (possibly curved) path intersects.
+template<class View,class History>
+inline void draw(Mesh&m,const View&cam,bool showHull,vec3 centre,vec3 bow,float speed,
+                 float length,float beam,bool twin,int lod,float distance,History history){
+ if(!showHull){
+  float radius=traceLimit(length)+.572f*length+margin(length,beam);
+  vec3 extent(radius,1,radius);
+  if(!cam.intersects(centre-extent,centre+extent))return;
+ }
+ auto first=m.v.size(),mark=m.transparent.size();
+ append(m,centre,bow,speed,length,beam,twin,lod,distance,history);
+ if(showHull||first==m.v.size())return;
+ vec3 lo=m.v[first].pos,hi=lo;
+ for(size_t j=first+1;j<m.v.size();j++){
+  lo=min(lo,m.v[j].pos);hi=max(hi,m.v[j].pos);
+ }
+ if(cam.intersects(lo-Y*.22f,hi+Y*.22f))return;
+ m.v.resize(first);m.transparent.resize(mark);
 }
 } // ferry::wake

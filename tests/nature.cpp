@@ -139,6 +139,17 @@ void verifyPack(){
  auto&data=nature::habitat();
  require(data.ways.at(776756376)==3,"Lugard Road missing");
  require(data.ways.at(123533051)==1,"Summit access path missing");
+ require(data.routeIds.size()==data.routes.size()&&std::is_sorted(data.routeIds.begin(),data.routeIds.end()),
+         "Invalid route index");
+ array<int,4> count{};
+ for(auto id:data.routeIds){
+  auto mask=data.route(id);
+  for(int i=0;i<4;i++)if(mask&(1<<i))count[i]++;
+ }
+ require(count[0]>=210&&count[1]>=197&&count[2]>=277&&count[3]>=133,"Missing long-distance route stages");
+ require(data.route(30256309)==5&&data.route(25373204)==6,"Lost shared trail membership");
+ require(data.path(184728033)==2&&data.path(776756376)==3,"Lost paved track or contour path");
+ require(data.route(1191713168)==4&&data.path(1191713168)==0,"Reclassified covered sidewalk");
  size_t markers=0,steps=0,trees=0;
  for(const auto&[k,dir]:data.pack.index){
   if(k.first==-32768)continue;

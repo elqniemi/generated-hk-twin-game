@@ -128,12 +128,55 @@ PATH_FINISHES = {
     'pebblestone': 8, 'shingle': 8, 'wood': 9, 'wooden': 9,
 }
 
-def path_finishes(ways):
-    # Split the sorted ID and finish columns so the compact lookup is
+def lookup(items):
+    # Split the sorted ID and value columns so the compact lookup is
     # directly searchable without allocating a hash node per path.
-    items = sorted((idx, PATH_FINISHES[t['surface']]) for idx,_,t in ways
-                   if t.get('highway') in TRAILS and t.get('surface') in PATH_FINISHES)
+    items = sorted(items)
     return np.asarray([idx for idx,_ in items],dtype='<u4').tobytes()+bytes(v for _,v in items)
+
+def path_finishes(ways):
+    return lookup((idx, PATH_FINISHES[t['surface']]) for idx,_,t in ways
+                  if t.get('highway') in TRAILS and t.get('surface') in PATH_FINISHES)
+
+# Root relations in bit order, including their numbered stage relations.
+# Resolve members instead of matching names. Shared paths carry both bits.
+ROUTES = (1281208, 2919237, 3938721, 3971061)  # MacLehose, Hong Kong, Wilson, Lantau
+
+def memberships(ways):
+    class Stages(osm.SimpleHandler):
+        def relation(self, rel):
+            if rel.tags.get('type') in ('route','superroute','route_master'):
+                stages[rel.id] = [(m.type,m.ref) for m in rel.members if m.type in ('r','w')]
+    stages = {}
+    Stages().apply_file(str(SOURCE))
+    flags = defaultdict(int)
+    for bit,root in enumerate(ROUTES):
+        todo,seen = [root],set()
+        while todo:
+            stage = todo.pop()
+            if stage in seen:
+                continue
+            seen.add(stage)
+            for kind,idx in stages[stage]:
+                if kind=='r':
+                    todo.append(idx)
+                else:
+                    flags[idx] |= 1<<bit
+    # The high nibble fills in missing terrain classes for mapped outdoor
+    # paths. Leave roads, decks, sheltered pavement and stairs to their
+    # own geometry systems. A named trail can use all of these surfaces.
+    for idx,_,t in ways:
+        hw = t.get('highway')
+        if (idx not in flags or hw not in ('path','footway','pedestrian','track')
+            or t.get('area')=='yes' or t.get('indoor')=='yes' or t.get('covered')=='yes'
+            or t.get('bridge','no')!='no' or t.get('tunnel','no')!='no'
+            or t.get('footway')=='sidewalk' or idx==85201030):
+            continue
+        surface = t.get('surface','')
+        earth = (surface in ('unpaved','dirt','earth','ground','fine_gravel','gravel','sand','compacted')
+                 or (not surface and hw!='pedestrian'))
+        flags[idx] |= (1 if earth else 2)<<4
+    return lookup(flags.items())
 
 def compile_map():
     areas,nodes,ways = observations()
@@ -267,11 +310,12 @@ def compile_map():
     tiles[-32768,-32765] = np.asarray(cover,dtype='<u4').tobytes()
     tiles[-32768,-32768] = b''.join(struct.pack('<IB',idx,kind) for idx,kind in sorted(main.items()))
     tiles[-32768,-32764] = path_finishes(ways)
+    tiles[-32768,-32763] = memberships(ways)
     print('Steps, beacons, rocks, posts, signs',counts,flush=True)
     pack('data/nature.hk.tmp',tiles)
     Path('data/nature.hk.tmp').replace('data/nature.hk')
 
-def update_finishes():
+def update_metadata(finishes,routes):
     # Keep every terrain and route record of an existing release intact.
     # A full rebuild would also apply any local changes to the input DEM.
     import zlib
@@ -283,14 +327,20 @@ def update_finishes():
         if len(tile)!=raw:
             raise ValueError(f'Corrupt nature tile {(x,z)}')
         tiles[x,z] = tile
-    tiles[-32768,-32764] = path_finishes(observations()[2])
+    ways = observations()[2]
+    if finishes:
+        tiles[-32768,-32764] = path_finishes(ways)
+    if routes:
+        tiles[-32768,-32763] = memberships(ways)
     pack('data/nature.hk',tiles)
 
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--finishes', action='store_true', help='Refresh only mapped path finishes')
-    if parser.parse_args().finishes:
-        update_finishes()
+    parser.add_argument('--routes', action='store_true', help='Refresh only long-distance trail membership')
+    args = parser.parse_args()
+    if args.finishes or args.routes:
+        update_metadata(args.finishes,args.routes)
     else:
         compile_map()

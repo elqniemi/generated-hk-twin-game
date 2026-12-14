@@ -1,6 +1,7 @@
 #pragma once
-#ifndef __EMSCRIPTEN__
+#if defined(HARBOUR_FILM_MASTER)&&!defined(__EMSCRIPTEN__)
 #include "night_uniform.hpp"
+#include "night_recognition.hpp"
 #include "ferry_deck.hpp"
 
 // Native filming helper for One Frame Ahead. The director supplies local
@@ -15,16 +16,18 @@ inline void take(Shot scene,float localSeconds){
 inline bool checkoutShot(){return shot==Shot::Register||shot==Shot::Notice||shot==Shot::Strip;}
 inline bool onBoard(){return shot==Shot::Portrait||shot==Shot::Reverse;}
 
+inline void camera(Camera&,const mat4&);
+
 // Follow the three pictures from left to right with the irises. The face
 // is skinned normally. Only the lids, cheeks and small muscles around the
 // lips move relative to the head during the recognition shot.
-inline void glance(const Cycle&rig,const retail::FixtureMesh&counter,const Cycle::Pose&pose,
+inline void glance(const recognition::Actor&actor,const retail::FixtureMesh&counter,const Cycle::Pose&pose,
                    size_t start,float time,float raise){
  static const Cycle::Look look(employee,false);
  auto head=Cycle::headPose(pose[4],look,false);
  auto basis=mat3(counter.r,Y,counter.n);
  mat3 local=mat3(head),axes=basis*local;
- auto&skin=rig.mesh[0][Cycle::Body].samples;
+ auto&skin=actor.crowd.people[0].mesh[0][Cycle::Body].samples;
  auto&m=counter.m;
  float blink=smoothstep(.439f,.506f,time)-smoothstep(.525f,.651f,time);
  float follow=smoothstep(.232f,.34f,time)+smoothstep(.872f,1.003f,time)+smoothstep(1.46f,1.572f,time);
@@ -52,11 +55,17 @@ inline void glance(const Cycle&rig,const retail::FixtureMesh&counter,const Cycle
    if(s.n.z<-.9f){
     // Keep the reflection of the low till light on the corneal dome.
     // The four original catchlight vertices face into the eyeball.
-    shifted.y-=.00172f;
-    shifted.z+=.00029f;
+    shifted.y-=.00219f;
+    shifted.x+=.00079f;
+    shifted.z+=.00033f;
     normal=-normal;
-    v.color=Paint(0xd5eee6).pack();
-    v.emit=.522f;
+    v.color=Paint(0xfff5dc).pack();
+    v.emit=1.08f;
+   }else{
+    auto radius=length(vec2(q));
+    auto tint=s.c*vec3(1.09f,.985f,1.002f);
+    if(radius>.0031f&&radius<.0055f)tint=vec3(117,64,33);
+    v.color=Paint(tint/255.f,Cycle::Cornea).pack();
    }
    v.pos+=axes*(shifted-q-Z*(.012f*blink));
    v.normal=packSnorm4x8(vec4(unit(axes*normal),0));
@@ -74,21 +83,28 @@ inline void glance(const Cycle&rig,const retail::FixtureMesh&counter,const Cycle
    v.pos+=axes*(push*area);
   }
  }
- // The game uses an open acetate frame. Fit a shallow prescription
- // lens to each rim for the close-up, reflecting the moving shop lamps.
+ Camera cam;camera(cam,mat4(1));
+ auto worldHead=basis*head;worldHead[3]+=counter.attendant();
+ recognition::fringe(m,actor.wisps,cam,worldHead);
+ // Fit low-iron prescription lenses to the rims. The register and
+ // backstock light reflect across them at different grazing angles.
  for(float side:{-1.f,1.f}){
-  constexpr int facets=24;
+  constexpr int facets=64,rings=16;
   u32 center=u32(m.v.size());
-  for(int ring=0;ring<=3;ring++)for(int k=0;k<(ring?facets:1);k++){
-   float a=2*PI*k/facets,radius=ring/3.f;
+  for(int ring=0;ring<=rings;ring++)for(int k=0;k<(ring?facets:1);k++){
+   float a=2*PI*k/facets,radius=float(ring)/rings;
    float u=radius*sign(cos(a))*pow(abs(cos(a)),.67f);
    float v=radius*sign(sin(a))*pow(abs(sin(a)),.72f);
    float x=side*.035f+.0254f*u;
    auto p=vec3(x,1.655f+.0177f*v,.167f-.012f*sq(x/.062f)+.00183f*(1.f-sq(radius)));
    vec3 normal=unit(axes*vec3(6.244f*x+.126f*u,.182f*v,1.f));
-   m.vertex(counter.attendant()+basis*(head*vec4(p,1)),normal,{u,v},{0x799794,47});
+   auto world=counter.attendant()+basis*(head*vec4(p,1));
+   auto ray=reflect(unit(world-cam.eye),normal);
+   float reflection=.63f*exp(-sq((ray.y+.34f)/.067f))+.89f*exp(-sq((ray.y-.267f)/.029f));
+   auto tint=vec3(.096f,.16f,.143f)+vec3(.68f,.83f,.77f)*reflection;
+   m.vertex(world,normal,{u,v},{tint,47,1.f});
   }
-  for(int k=0;k<facets;k++)for(int ring=0;ring<3;ring++){
+  for(int k=0;k<facets;k++)for(int ring=0;ring<rings;ring++){
    u32 a=center+1+ring*facets+k,b=center+1+ring*facets+(k+1)%facets;
    if(!ring)m.transparent.insert(m.transparent.end(),{center,a,b});
    else m.transparent.insert(m.transparent.end(),{a-facets,a,b,b,b-facets,a-facets});
@@ -102,7 +118,8 @@ inline bool checkout(const Crowd&extras,const retail::FixtureMesh&counter){
  if(counter.piece.id!=employee)return false;
  if(shot==Shot::Crossing)return true;
  if(!checkoutShot())return false;
- const auto&crowd=wardrobe::cast(extras);
+ const auto*actor=shot==Shot::Notice?&recognition::actor(extras):nullptr;
+ const auto&crowd=actor?actor->crowd:wardrobe::cast(extras);
  bool react=shot==Shot::Notice||shot==Shot::Strip;
  float t=seconds;
  float phase=react?.753f+.094f*(1.f-exp(-(t+(shot==Shot::Notice?6.f:0.f))*.96f)):.073f+.136f*t;
@@ -119,8 +136,14 @@ inline bool checkout(const Crowd&extras,const retail::FixtureMesh&counter){
  }
  auto&m=counter.m;auto start=m.idx.size(),first=m.v.size();
  sale.draw(crowd,counter,employee,false,0,phase);
- if(shot==Shot::Notice)glance(crowd.people[0],counter,sale.pose,first,t,raise);
- wardrobe::tailor(m,start);return true;
+ // Apply the cloth trim before refining skin. The extra close-up
+ // triangles never need testing against the shoulder stripes.
+ wardrobe::tailor(m,start);
+ if(actor){
+  glance(*actor,counter,sale.pose,first,t,raise);
+  recognition::detail(m,crowd.people[0],first,start);
+ }
+ return true;
 }
 
 // The actor catches warm edge light from the fluorescent backstock

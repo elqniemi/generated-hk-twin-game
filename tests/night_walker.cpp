@@ -16,6 +16,23 @@ void validate(const Mesh&m){
  check(tape>80,"missing shoulder stripes");
  for(auto j:m.idx)check(j<m.v.size(),"invalid actor index");
 }
+void recognitionModel(const Crowd&extras,const Cycle&rig){
+ auto&close=recognition::actor(extras);
+ auto&mesh=close.crowd.people[0].mesh[0];
+ check(!close.wisps.empty(),"missing hair coverage");
+ for(auto&w:close.wisps){
+  check(std::isfinite(length(w.root+w.d+w.bend))&&w.width>0&&w.width<.002f,"invalid hair ribbon");
+ }
+ check(mesh[Cycle::Body].samples.size()==rig.mesh[0][Cycle::Body].samples.size(),
+       "recognition rig no longer shares the clerk's facial controls");
+ for(auto part:{Cycle::Crop,Cycle::Specs}){
+  auto&piece=mesh[part];
+  check(piece.samples.size()>rig.mesh[0][part].samples.size()&&piece.samples.size()<65536,
+        "lost close detail or exceeded packed index");
+  for(auto index:piece.indices)check(index<piece.samples.size(),"invalid close accessory index");
+  for(auto&v:piece.samples)check(std::isfinite(length(v.p))&&length(v.n)>.6f,"invalid close accessory");
+ }
+}
 void counterShot(const Crowd&extras,const Cycle&rig){
  // Build the ordinary Mong Kok fixtures. The measured branch uses the
  // same aisle widths, keyboard and scanner positions in every film take.
@@ -37,6 +54,7 @@ void counterShot(const Crowd&extras,const Cycle&rig){
  for(auto shot:{Shot::Register,Shot::Strip,Shot::Notice}){
   int frames=shot==Shot::Register?50:shot==Shot::Notice?30:60;
   vec3 last{};
+  vector<vec3> fringe;
   for(int j=0;j<=frames;j++){
    float seconds=j*.1f;
    take(shot,seconds);night_walker::camera(cam);
@@ -45,7 +63,15 @@ void counterShot(const Crowd&extras,const Cycle&rig){
    m.clear();
    check(checkout(extras,counter),"lost clerk in a checkout take");
    validate(m);
-   for(auto i:m.transparent)check(i<m.v.size(),"invalid lens index");
+   int glass=0,hair=0;
+   for(auto i:m.transparent){
+    check(i<m.v.size(),"invalid transparent actor index");
+    auto&v=m.v[i];
+    if((v.color>>24)==47&&v.emit>.5f)glass++;
+    if((v.color>>24)==SHADOW&&v.emit==2.f)hair++;
+   }
+   if(shot==Shot::Notice)check(glass>=2*120*3&&hair,"lost prescription glass or hair coverage");
+   else check(!glass&&!hair,"close optics leaked into another setup");
    for(auto&v:m.v){
     check(distance(cam.eye,v.pos)>cam.nearPlane,"actor passed through lens");
     if(abs(v.pos.y-strip.center.y)>.021f)continue;
@@ -57,6 +83,16 @@ void counterShot(const Crowd&extras,const Cycle&rig){
     check(dot(q,out(across()))>-.263f&&abs(dot(q,across()))<desk.w*.49f,"lens in steamer or side wall");
    }
    if(shot!=Shot::Notice)continue;
+   // The viewpoint moves relative to each wisp. Its filtered edges
+   // may widen, but the fibre must remain continuous through the nod.
+   size_t tips=0;
+   for(auto&v:m.v)if((v.color>>24)==SHADOW&&v.emit==2.f&&v.uv.x==0.f){
+    check(v.uv.y>=.75f&&v.uv.y<=1.f,"hair coverage outside the falloff");
+    if(!j)fringe.push_back(v.pos);
+    check(tips<fringe.size()&&distance(fringe[tips],v.pos)<.045f,"fringe jumped");
+    fringe[tips++]=v.pos;
+   }
+   check(tips&&tips==fringe.size(),"transient hair topology");
    cam.update(16.f/9);
    vec3 gaze[2]{};
    int count[2]{};
@@ -73,13 +109,29 @@ void counterShot(const Crowd&extras,const Cycle&rig){
     auto p=cam.vp*vec4(gaze[eye]-cam.eye,1.f);
     check(p.w>cam.nearPlane&&abs(p.x)<.75f*p.w&&abs(p.y)<.64f*p.w,"eyes outside close up");
    }
-   check(m.transparent.size()>=2*120*3,"lost prescription glass");
    float gap=distance(gaze[0],gaze[1]);
    check(gap>.055f&&gap<.069f,"eye positions diverged");
    if(j)check(distance(last,gaze[1])<.034f,"pupil movement discontinuity");
    last=gaze[1];
   }
  }
+ // At the real counter the scene already contains geometry before the
+ // actor. Verify both index buffers against a standalone performance.
+ take(Shot::Notice,2.625f);
+ Mesh loaded;
+ loaded.tri(X,Y,Z,0xffffff);
+ retail::FixtureMesh placed(loaded,branch,desk,2);
+ m.clear();checkout(extras,counter);checkout(extras,placed);
+ wardrobe::Portrait photo;
+ if(photo.pixels&&photo.w>=64&&photo.h>=64){
+  auto count=std::count_if(m.v.begin(),m.v.end(),[](auto&v){return (v.color>>24)==Cycle::Flesh;});
+  check(count>65535,"skin refinement did not reach the 32-bit film mesh");
+ }
+ check(loaded.v.size()==m.v.size()+3&&loaded.idx.size()==m.idx.size()+3&&
+       loaded.transparent.size()==m.transparent.size(),"refinement discarded surrounding geometry");
+ check(loaded.v[0].pos==X&&loaded.idx[0]==0&&loaded.idx[2]==2,"refinement overwrote a fixture");
+ for(size_t i=0;i<m.idx.size();i++)check(loaded.idx[i+3]==m.idx[i]+3,"skinned triangle offset");
+ for(size_t i=0;i<m.transparent.size();i++)check(loaded.transparent[i]==m.transparent[i]+3,"lens or fringe offset");
 }
 void photographs(){
  for(auto shot:{keepsake::Shot::Checkout,keepsake::Shot::Ferry}){
@@ -123,7 +175,7 @@ void film(){
   check(piece.samples.size()<65536,"actor exceeded packed index");
   for(auto index:piece.indices)check(index<piece.samples.size(),"invalid rest index");
  }
- counterShot(extras,rig);photographs();
+ recognitionModel(extras,rig);counterShot(extras,rig);photographs();
  Cycle::Look clerk(employee,false);
  check(clerk.glasses&&clerk.hair==Cycle::Crop,"changed clerk identity");
  auto&v=ferry::spec(ferry::Vessel::Star);

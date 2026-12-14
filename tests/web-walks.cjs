@@ -1,0 +1,85 @@
+// Test the packed offline guide with no network. Selecting a take should
+// be instantaneous and never instantiate a second copy of the game.
+const {chromium}=require('playwright-core')
+const {resolve,join}=require('node:path')
+const {pathToFileURL}=require('node:url')
+const {mkdirSync}=require('node:fs')
+const assert=require('node:assert/strict')
+const file=resolve(process.argv[2]||'dist/Harbour-Walks.html')
+const folder=resolve(process.argv[3]||'shots/walks')
+async function test(){
+ mkdirSync(folder,{recursive:true})
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined})
+ try{
+  const page=await browser.newPage({viewport:{width:1586,height:992}})
+  page.setDefaultTimeout(7500)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(String(e).slice(0,200)))
+  page.on('request',req=>{if(/^https?:/.test(req.url()))errors.push('External resource')})
+  await page.goto(pathToFileURL(file).href)
+  const shot=async label=>page.screenshot({path:join(folder,label+'.png')})
+  const title=()=>page.locator('#title').textContent()
+  const launch=async()=>new URL(await page.locator('#play').evaluate(e=>e.href))
+  const rows=page.locator('button.item')
+  const active=()=>page.locator('.item[aria-pressed=true]').getAttribute('value')
+  assert.equal(await rows.count(),24)
+  assert.equal(await title(),'Victoria Harbour')
+  assert.equal((await launch()).searchParams.get('weather'),'0')
+  await shot('desktop')
+  const urls=new Set()
+  for(let i=0;i<24;i++){
+   await rows.nth(i).click()
+   const id=await active()
+   assert.equal(new URL(page.url()).hash,'#'+id)
+   assert.ok(await page.locator('#photograph').evaluate(async img=>{
+    await img.decode()
+    return img.naturalWidth===1440&&img.naturalHeight===810
+   }))
+   const link=await launch()
+   assert.ok(link.pathname.endsWith('/Harbour.html'))
+   assert.ok(['ground','at','surface','place'].some(k=>link.searchParams.has(k)),id)
+   urls.add(link.search)
+  }
+  assert.equal(urls.size,24)
+  await page.locator('#next').click()
+  assert.equal(await title(),'Victoria Harbour')
+  await page.locator('#prev').click()
+  assert.equal(await active(),'shop')
+  for(const [section,start] of [['Streets','street'],['Hills','flight'],['Harbour','harbour']]){
+   await page.getByRole('button',{name:section,exact:true}).click()
+   assert.equal(await active(),start)
+   assert.equal(new URL(page.url()).hash,'#'+start)
+   await page.keyboard.press('ArrowDown')
+   assert.notEqual(await active(),start)
+   await page.keyboard.press('ArrowUp')
+   assert.equal(await active(),start)
+  }
+  await page.locator('[value="star"].item').click()
+  assert.equal((await launch()).searchParams.get('surface'),'ferry-star-1')
+  for(const mode of ['film80','bodycam','camcorder','']){
+   await page.selectOption('#lens',mode)
+   assert.equal((await launch()).searchParams.get('lens'),mode||null)
+  }
+  await page.locator('#tools').click()
+  assert.equal(await page.locator('#help').isVisible(),true)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('#help').isVisible(),false)
+  await page.evaluate(()=>location.hash='harbour')
+  await page.waitForFunction(()=>document.querySelector('#title').textContent==='Victoria Harbour')
+  for(const [width,height] of [[390,844],[320,568],[844,390],[1024,768],[640,480]]){
+   await page.setViewportSize({width,height})
+   await shot('device-'+width)
+   for(const selector of ['#play','#lens','#prev','#next','#tools']){
+    const b=await page.locator(selector).boundingBox()
+    assert.ok(b&&b.x>=0&&b.x+b.width<=width+1&&b.y>=0&&b.y+b.height<=height+1,
+              width+' '+selector+' '+JSON.stringify(b))
+   }
+   await page.locator('#tools').click()
+   if(width===390)await shot('controls')
+   await page.locator('#close').click()
+  }
+  assert.deepEqual(errors,[])
+  console.log('24 local pictures, routes, filters, scene hashes, all lenses, keyboard, controls and five responsive sizes passed')
+ }finally{await browser.close()}
+}
+test().catch(e=>{console.error(e);process.exitCode=1})

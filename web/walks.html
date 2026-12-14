@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06131c">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/svg+xml" href="@icon@">
+<title>Harbour 香港 · Scene guide</title>
+<style>
+:root{color-scheme:dark;--navy:#06131d;--line:#2c3f4e;--muted:#bdc9d6;--amber:#ffc347;--pad:clamp(18px,1.77vw,30px);--type:clamp(14px,1.24vw,21px);--narrow:Arial,"Noto Sans TC","PingFang HK","Microsoft JhengHei",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:500 var(--type)/1.4 var(--narrow)}
+main{display:grid;grid-template-columns:clamp(334px,29vw,510px) 1fr;height:100vh;height:100dvh;overflow:hidden}
+button,a,select{font:inherit;color:inherit;cursor:pointer;text-decoration:none;touch-action:manipulation}
+button{border:0;background:none;text-align:inherit;padding:0}
+svg{display:block;flex-shrink:0}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid white;outline-offset:-3px}
+aside{display:flex;flex-direction:column;min-height:0;padding:var(--pad) 0;color:#eef3f8}
+header,nav{margin:0 var(--pad)}
+header{display:flex;align-items:center;gap:clamp(12px,1vw,19px)}
+header>svg{width:3.05em;height:3.05em}
+.brand{font-size:1.55em;line-height:1.12;font-weight:720;letter-spacing:-.02em;color:white}
+.brand span{letter-spacing:.01em}
+header p{font-size:1.13em;color:var(--muted);margin:4px 0 0;line-height:1.2}
+nav{display:flex;justify-content:space-between;margin-top:.62em;border-bottom:1px solid #3c5262}
+nav button{position:relative;text-align:center;padding:.5em .76em .57em;min-height:40px;color:#d4deea;transition:color .15s}
+nav button:hover{color:var(--amber)}
+nav button[aria-pressed=true]{color:white}
+nav button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:4px;border-radius:3px 3px 0 0;background:var(--amber)}
+#catalogue{min-height:0;overflow:auto;scrollbar-color:#506076 #122333;scrollbar-width:thin;margin:1.11em 4px 0 calc(var(--pad)*.5);padding-right:5px;overscroll-behavior:contain}
+.item{position:relative;width:100%;display:grid;grid-template-columns:40.7% minmax(0,1fr) 1.35em;align-items:center;gap:.93em;padding:.49em .68em;min-height:4.7em;transition:background .15s}
+.item:after{content:"";position:absolute;left:.68em;right:.68em;bottom:0;height:1px;background:var(--line)}
+.item:hover{background:#10222f}
+.item[aria-pressed=true]{background:#1b2b38}
+.item[aria-pressed=true]:before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--amber);border-radius:3px 0 0 3px}
+.item[aria-pressed=true]:after{display:none}
+.item img{width:100%;aspect-ratio:2.06;object-fit:cover;border-radius:2px;background:#102330}
+.item strong,.item small{display:block}
+.item strong{color:white;font-weight:700;letter-spacing:-.018em;line-height:1.19}
+.item small{font-size:.875em;color:#d3dce6;margin-top:.26em;line-height:1.22}
+.item .number{text-align:center;font-size:.86em;font-variant-numeric:tabular-nums;color:#d9e3ed}
+section#stage{isolation:isolate;position:relative;display:flex;align-items:flex-end;min-width:0;background:#08121b}
+#photograph,#stage:after{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+#photograph{object-fit:cover;color:transparent}
+#stage:after{content:"";background:linear-gradient(to bottom,#010917aa 0%,transparent 18%,transparent 56%,rgba(5,14,25,.22) 67%,rgba(4,14,24,.94) 91%,#050f18 100%)}
+#tools,.arrows button,#close{display:flex;align-items:center;justify-content:center;min-height:42px;border:1.2px solid #e8f0f8;border-radius:8px;transition:background .15s;background:#03101b8c}
+#tools{position:absolute;top:var(--pad);right:var(--pad);gap:.9em;padding:.43em .82em;font-size:.94em}
+#tools svg{width:1.55em;height:1.13em}
+#tools:hover,.arrows button:hover,#close:hover{background:#304352}
+#summary{padding:0 var(--pad) clamp(34px,6.1vh,75px) calc(var(--pad)*1.3);width:100%;max-height:100%;overflow:auto}
+h1{font-size:clamp(32px,2.88vw,54px);line-height:1.14;letter-spacing:-.026em;display:flex;flex-wrap:wrap;gap:.15em .35em;align-items:center;margin:0;text-shadow:0 1px 5px #07152266}
+#zh{font-size:.72em;letter-spacing:.025em;color:var(--amber);font-weight:600}
+#note{margin:.41em 0 0;font-size:1.035em;text-shadow:0 1px 5px #000;max-width:48em;text-wrap:pretty}
+.actions,.arrows,#play,.lens{display:flex;align-items:center}
+.actions{margin-top:clamp(20px,3.55vh,40px);gap:clamp(12px,1.62vw,28px)}
+.actions>*{flex-shrink:0}
+#play,.lens{height:clamp(46px,3.77vw,65px);border-radius:8px}
+#play{background:var(--amber);color:#080e13;font-size:1.21em;font-weight:700;gap:.85em;padding:0 1.05em;letter-spacing:-.02em}
+#play svg{width:1.08em;height:1.08em}
+#play:hover{background:#ffd479}
+.lens{position:relative;color:#dce7f1;border:1px solid #748696;background:#0e1b27b3;padding-left:1em;font-size:.94em}
+.lens select{height:100%;background:none;border:0;padding:0 1.85em 0 1.22em;font-size:1.17em;font-weight:600;appearance:none;color:white;width:7.3em}
+.lens option{background:#142331}
+.lens svg{pointer-events:none;width:1em;height:1em;position:absolute;right:.95em}
+.arrows{margin-left:auto;gap:1em}
+.arrows button{width:2.95em;height:2.42em;min-width:42px;border-radius:10px}
+.arrows svg{width:1.2em;height:1.2em}
+dialog{background:var(--navy);color:white;max-width:min(93vw,800px);width:100%;max-height:92dvh;border:1px solid #587083;border-radius:12px;padding:0;font-size:16px}
+dialog::backdrop{background:#030b13cb}
+#top{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--navy);padding:18px 26px;border-bottom:1px solid var(--line);z-index:1}
+h2,h3{margin:0;letter-spacing:-.02em}
+h2{font-size:26px}
+#close{width:42px}
+#close svg{height:20px}
+#keys{padding:24px 26px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 32px}
+h3{font-size:18px;color:var(--amber);margin-bottom:10px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:9px 14px}
+dt{font-weight:700}
+dd{color:var(--muted);margin:0}
+#help p{margin:0 26px 26px;color:var(--muted)}
+#help b{color:white}
+@media(min-width:781px) and (max-width:1100px){
+ main{grid-template-columns:310px 1fr}
+ .item{gap:.65em}
+ #summary{padding:0 20px 34px}
+ .arrows{gap:7px}.arrows button{min-width:36px;width:36px}
+ #play{font-size:1.15em;padding:0 .82em;gap:.44em}
+ .lens{padding-left:.65em}.lens select{font-size:1em;width:6.4em;padding-left:.62em}
+ .lens svg{right:.63em}
+}
+@media(max-height:570px) and (min-width:781px){
+ #stage:after{background:linear-gradient(transparent 25%,#03111bf2 94%)}
+ #summary{padding-bottom:18px}h1{font-size:26px}
+ .actions{margin-top:14px}
+}
+@media(max-width:780px){
+ main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(317px,55%) minmax(210px,1fr);height:100dvh;min-height:570px}
+ #stage{grid-row:1}aside{grid-row:2;padding:11px 0 0}
+ header{gap:9px}.brand{font-size:18px}header p{font-size:14px;margin:0 0 0 auto}
+ header>div{display:flex;gap:12px;align-items:baseline;width:100%}header>svg{width:30px;height:30px}
+ nav{margin-top:2px}
+ #catalogue{margin-top:4px}
+ .item{grid-template-columns:minmax(99px,27%) 1fr 30px;padding:8px 10px;gap:14px;min-height:70px}
+ .item img{max-height:78px}.item strong{font-size:16px}.item small{font-size:14px}
+ #summary{padding:0 17px 18px}
+ h1{font-size:clamp(24px,6vw,32px)}
+ #zh{font-size:16px}
+ #tools{font-size:13px;top:14px;right:14px;gap:7px;min-height:36px;padding:6px 10px}
+ #stage:after{background:linear-gradient(#0712254a,transparent 23%,transparent 39%,#041425c2 67%,#04111cf5 99%)}
+ #note{font-size:14px;max-width:37em;line-height:1.32}
+ .actions{margin-top:16px;gap:8px}
+ #play,.lens{height:42px;border-radius:6px}
+ #play{font-size:15px;gap:8px;padding:0 14px}
+ .lens{padding:0}
+ .lens span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+ .lens select{font-size:14px;width:103px;padding:0 20px 0 11px}
+ .lens svg{right:7px}
+ .arrows{gap:6px}.arrows button{min-width:36px;width:39px;height:41px;border-radius:6px}
+ #keys{grid-template-columns:1fr;padding:18px}
+ #top{padding:12px 18px}
+ #help p{margin:0 18px 20px}
+}
+@media(max-width:375px){
+ #summary{padding-left:12px;padding-right:12px}
+ .actions{gap:6px}.arrows{gap:4px}.arrows button{width:34px;min-width:34px}
+ #play{font-size:14px;padding:0 9px;gap:4px}
+ .lens select{width:90px;padding-left:7px;font-size:13px}
+}
+@media(max-width:350px){
+ #play svg{display:none}
+}
+@media(min-width:781px) and (max-width:930px){
+ .lens span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+ .lens{padding:0}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m8 4 8 8-8 8" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+<main>
+ <aside aria-label="Scenes">
+  <header>
+   <svg viewBox="0 0 64 64" aria-hidden="true">
+    <circle cx="32" cy="32" r="32" fill="#c73726"/>
+    <path d="M17 47 34 15M33 48l16-33M13 36c9-6 28-6 38-7" stroke="white" fill="none" stroke-width="3.3" stroke-linecap="round"/>
+   </svg>
+   <div><div class="brand">Harbour <span lang="zh-Hant">香港</span></div><p>Scene guide</p></div>
+  </header>
+  <nav aria-label="Filter scenes">
+   <button aria-pressed="true">All</button><button>Streets</button><button>Harbour</button><button>Hills</button>
+  </nav>
+  <div id="catalogue" role="group" aria-label="Choose a scene"></div>
+ </aside>
+ <section id="stage" aria-label="Selected scene">
+  <img id="photograph" alt="">
+  <button id="tools" aria-haspopup="dialog">
+   <svg viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+    <rect x="1" y="2" width="26" height="16" rx="2.2"/>
+    <path d="M5 6h.5m4 0h.5m4 0h.5m4 0h.5m4 0h.5M5 10h.5m4 0h.5m4 0h.5m4 0h.5m4 0h.5M5 14h.5m4 0h9m4 0h.5"/>
+   </svg>Controls
+  </button>
+  <div id="summary">
+   <div aria-live="polite" aria-atomic="true">
+    <h1><span id="title"></span><span id="zh" lang="zh-Hant"></span></h1>
+    <p id="note"></p>
+   </div>
+   <div class="actions">
+    <a id="play" href="Harbour.html">Play this scene
+     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h19m-8-8 8 8-8 8"/></svg>
+    </a>
+    <label class="lens"><span>Lens</span>
+     <select id="lens"><option value="">Eyes</option><option value="bodycam">Bodycam</option><option value="film80">35 mm</option><option value="camcorder">Tape</option></select>
+     <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 8 8 8-8"/></svg>
+    </label>
+    <div class="arrows">
+     <button id="prev" aria-label="Previous scene"><svg aria-hidden="true" style="transform:rotate(180deg)"><use href="#chevron"/></svg></button>
+     <button id="next" aria-label="Next scene"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+    </div>
+   </div>
+  </div>
+ </section>
+</main>
+<dialog id="help" aria-labelledby="help-title">
+ <div id="top"><h2 id="help-title">Controls</h2><button id="close" aria-label="Close controls" autofocus>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14m0-14L5 19"/></svg>
+ </button></div>
+ <div id="keys">
+  <div><h3>Walk</h3><dl>
+   <dt>WASD</dt><dd>Move and strafe</dd>
+   <dt>Mouse</dt><dd>Look around</dd>
+   <dt>1</dt><dd>Walk or jog</dd>
+   <dt>Shift / Q</dt><dd>Sprint or boost</dd>
+   <dt>Space / C</dt><dd>Jump or crouch</dd>
+   <dt>E</dt><dd>Doors, lifts and boarding</dd>
+  </dl></div>
+  <div><h3>Look</h3><dl>
+   <dt>B</dt><dd>Cycle the four lenses</dd>
+   <dt>Wheel</dt><dd>Adjust field of view</dd>
+   <dt>H / F3</dt><dd>Hide HUD or show performance</dd>
+   <dt>V / F</dt><dd>Change weather or toggle drone</dd>
+   <dt>Esc</dt><dd>Softness, motion blur, sway, doors and Mid-Levels service</dd>
+  </dl></div>
+  <div><h3>Explore</h3><dl>
+   <dt>M / K</dt><dd>City map or rail network</dd>
+   <dt>P / L</dt><dd>Places or building finder</dd>
+   <dt>I / J</dt><dd>Floor plan or cancel directions</dd>
+   <dt>R</dt><dd>Return to the street</dd>
+   <dt>X</dt><dd>Sit or stand</dd>
+  </dl></div>
+  <div><h3>Take a ferry</h3><dl>
+   <dt>Y then 5</dt><dd>Show ferry routes</dd>
+   <dt>R</dt><dd>Reverse in the planner</dd>
+   <dt>Enter</dt><dd>Board from the planner</dd>
+   <dt>T</dt><dd>Wait at a berth or speed up a crossing</dd>
+   <dt>C</dt><dd>Deck, rail or wake view</dd>
+  </dl></div>
+ </div>
+ <p><b>In the guide</b> use the arrow keys to browse. Choose a lens and press Play this scene, then start the game. Keep this guide beside <b>Harbour.html</b> for offline play. On touchscreens use the left stick and swipe to look.</p>
+</dialog>
+<script>
+'use strict'
+const scenes=@scenes@
+const $=id=>document.getElementById(id)
+const tabs=Array.from(document.querySelectorAll('nav button'))
+let current=0,visible=[],rows=[]
+function launch(){
+ const scene=scenes[current],lens=$('lens').value
+ $('play').href='Harbour.html?'+scene.query+(lens?'&lens='+lens:'')
+}
+function choose(index,focus=false,mark=true){
+ current=index
+ const scene=scenes[index]
+ $('photograph').src=scene.picture
+ $('photograph').style.objectPosition=scene.id==='harbour'?'74% center':'center'
+ for(const key of ['title','zh','note'])$(key).textContent=scene[key]
+ for(const row of rows)row.setAttribute('aria-pressed',String(row.value===scene.id))
+ const active=rows.find(row=>row.value===scene.id)
+ if(active){
+  if(focus)active.focus({preventScroll:true})
+  const list=$('catalogue'),p=active.offsetTop-rows[0].offsetTop
+  if(p<list.scrollTop)list.scrollTop=p
+  if(p+active.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=p+active.offsetHeight-list.clientHeight
+ }
+ launch()
+ if(mark)history.replaceState(null,'','#'+scene.id)
+}
+function filter(section,index=current,mark=false){
+ for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.textContent===section))
+ visible=[]
+ rows=[]
+ const stack=document.createDocumentFragment()
+ scenes.forEach((s,i)=>{
+  if(section!=='All'&&s.section!==section)return
+  visible.push(i)
+  const row=document.createElement('button')
+  row.className='item'
+  row.value=s.id
+  row.innerHTML='<img alt=""><span><strong></strong><small></small></span><span class="number" aria-hidden="true"></span>'
+  row.querySelector('img').src=s.picture
+  row.querySelector('strong').textContent=s.title
+  row.querySelector('small').textContent=s.caption
+  row.querySelector('.number').textContent=String(i+1).padStart(2,'0')
+  row.addEventListener('click',()=>choose(i))
+  rows.push(row)
+  stack.appendChild(row)
+ })
+ $('catalogue').replaceChildren(stack)
+ $('catalogue').scrollTop=0
+ choose(visible.includes(index)?index:visible[0],false,mark)
+}
+function move(by,focus=false){
+ choose(visible[(visible.indexOf(current)+by+visible.length)%visible.length],focus)
+}
+for(const button of tabs)button.addEventListener('click',()=>filter(button.textContent,-1,true))
+$('next').onclick=()=>move(1)
+$('prev').onclick=()=>move(-1)
+$('lens').onchange=launch
+$('tools').onclick=()=>$('help').showModal()
+$('close').onclick=()=>$('help').close()
+$('help').addEventListener('click',event=>{
+ if(event.target!==$('help'))return
+ const b=$('help').getBoundingClientRect()
+ if(event.clientX<b.left||event.clientX>b.right||event.clientY<b.top||event.clientY>b.bottom)$('help').close()
+})
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||$('help').open||e.target.tagName==='SELECT')return
+ if(e.key==='?'){$('help').showModal();return}
+ const arrows={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}
+ if(arrows[e.key]){
+  e.preventDefault()
+  move(arrows[e.key],e.target.classList.contains('item'))
+ }
+})
+const restore=()=>filter('All',scenes.findIndex(s=>s.id===location.hash.slice(1)))
+addEventListener('hashchange',restore)
+restore()
+</script>
+</body>
+</html>

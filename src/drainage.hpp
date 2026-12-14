@@ -1,18 +1,19 @@
 #pragma once
 #include "pavement.hpp"
 #include "roadside.hpp"
+#include "scenery_field.hpp"
 
 // Clip castings to the surveyed paving, then drape both. A grate straddling a
 // raised kerb must never project a horizontal shelf into the roadway.
 // Everything here belongs to the existing close-detail batches. The
 // height grid and pedestrian/bicycle clearance stay exactly as surveyed.
 namespace streets {
-inline vector<u32> streetTriangles(const Shape&f){
+inline vector<u32> streetTriangles(const vector<vec3>&p,const vector<u16>&ends){
   vector<vector<array<float,2>>> rings;
   int start=0;
-  for(int end:f.ends){
+  for(int end:ends){
    auto&ring=rings.emplace_back();ring.reserve(end-start);
-   for(int j=start;j<end;j++)ring.push_back({f.p[j].x,f.p[j].z});
+   for(int j=start;j<end;j++)ring.push_back({p[j].x,p[j].z});
    start=end;
   }
   return mapbox::earcut<u32>(rings);
@@ -22,7 +23,7 @@ struct Drainage {
   array<vec2,4> rim;
   vec2 origin,axis,lo,hi;
   float phase,kind;
-  int tested=0;
+  int tested=0,mask=-1;
  };
  static constexpr int side=16;
  static constexpr float channelHalf=.217f;
@@ -34,6 +35,9 @@ struct Drainage {
  vector<std::pair<vec3,vec3>> edges;
  std::set<Key> borders;
  vector<vec3> polygon;
+ using Wall=array<vec2,3>;
+ vector<vector<Wall>> masks;
+ vector<array<vec2,4>> stencils;
  int serial=0;
  static vec2 normal(vec2 v){return {-v.y,v.x};}
  static float area(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
@@ -126,7 +130,8 @@ struct Drainage {
    v.uv={dot(q,normal(f.axis)),dot(q,f.axis)+f.phase};
   }
  }
- template<class Layout>Drainage(const Layout&layout,const vector<Feature>&ways,Groups&details,const vector<Post>&posts)
+ template<class Layout>Drainage(const Layout&layout,const vector<Feature>&ways,Groups&details,
+                               const vector<Post>&posts,const vector<scenery::Building>*walls=nullptr)
  :origin(flat(layout.map.origin)),close(details){
   auto&map=layout.map;
   if(!map.counts[Channel]&&!map.counts[Drain])return;
@@ -151,27 +156,28 @@ struct Drainage {
    vec2 r=normal(d)*(round?.347f:.27f),l=d*(round?.347f:.307f);
    float kind=round?-3.f:-1.f;
    add(p,d,p-l,p+l,r,r,0,kind);
-   // Unclassified plots have no Land geometry to receive a decal.
-   // Where a survey patch partially covers this bed its higher
-   // triangles hide the corresponding part of the fallback.
-   auto&f=plates.back();
-   bool bare=!map.atPoint(obs.p);
+  }
+  resolveOverlaps();
+  if(walls)for(auto&wall:*walls)mask(wall);
+  // Unclassified plots have no Land geometry to receive a decal.
+  // Where a survey patch partially covers this bed its higher
+  // triangles hide the corresponding part of the fallback.
+  for(auto&f:plates)if(f.kind==-1||f.kind==-3){
+   bool bare=!map.atPoint(xyz(f.origin));
    for(auto q:f.rim)bare|=!map.atPoint(xyz(q));
    if(bare){
-    auto&m=close.get(db.floorPoint(obs.p),19);
-    size_t start=m.v.size();
-    Surface::groundPoly(m,{xyz(f.rim[0]),xyz(f.rim[1]),xyz(f.rim[2]),xyz(f.rim[3])},
-                        {0x686966,DRAIN_IRON,kind},.006f,1);
-    finish(m,start,f);
+    polygon.clear();
+    for(auto q:f.rim)polygon.push_back(xyz(q));
+    project(f,f.kind,.006f);
    }
   }
   // A point observation has one owner even if the cover straddles
   // two or four terrain tiles. Draw its other half on the adjoining
   // survey. No neighbours are loaded for interior observations.
   for(auto k:borders){
-   Map next;next.load(k,false,true);
+   Map next;next.load(k,Map::Part::Boundary);
    for(auto&f:next.paths){
-    auto idx=streetTriangles(f);
+    auto idx=streetTriangles(f.p,f.ends);
     for(size_t j=0;j<idx.size();j+=3)
      overlay(f.p[idx[j]],f.p[idx[j+1]],f.p[idx[j+2]],f.type,true);
    }
@@ -179,7 +185,10 @@ struct Drainage {
  }
  // Four sides clipped by three half-planes leave at most seven corners.
  static int trim(const Plate&f,array<vec2,8>&ring,vec2 a,vec2 b,vec2 c){
-  std::copy(f.rim.begin(),f.rim.end(),ring.begin());
+  // Keep the intermediate splits local. Clipping a long, narrow stroke
+  // in world coordinates can round its two edges to the same point.
+  for(int j=0;j<4;j++)ring[j]=f.rim[j]-f.origin;
+  a-=f.origin;b-=f.origin;c-=f.origin;
   int count=4;
   if(area(b-a,c-a)<0)std::swap(a,b);
   for(auto end:{b,c,a}){
@@ -195,7 +204,164 @@ struct Drainage {
    std::copy_n(clipped.begin(),n,ring.begin());count=n;
    a=end;
   }
+  for(int j=0;j<count;j++)ring[j]+=f.origin;
   return count;
+ }
+ void cut(Plate&f,vec2 a,vec2 b,vec2 c,const scenery::Building*wall=nullptr){
+  if(area(b-a,c-a)<0)std::swap(a,b);
+  array<vec2,8> ring;
+  int n=trim(f,ring,a,b,c);if(!n)return;
+  float overlap=0;
+  for(int k=2;k<n;k++)overlap+=abs(area(ring[k-1]-ring[0],ring[k]-ring[0]));
+  if(overlap<.00002f)return;
+  if(wall){
+   vec2 centre(0);
+   for(int k=0;k<n;k++)centre+=ring[k];
+   float floor=db.ground(xyz(centre/float(n)));
+   if(wall->lo.y>floor+.51f||wall->hi.y<floor+.05f)return;
+  }
+  if(f.mask<0){f.mask=int(masks.size());masks.emplace_back();}
+  masks[f.mask].push_back({a,b,c});
+ }
+ // At a junction the wider collector replaces the channel slots.
+ // A fixed collar takes precedence over either, and coincident
+ // observations of the same kind draw only once in survey order.
+ void resolveOverlaps(){
+  for(int i=0;i<int(plates.size());i++){
+   auto&f=plates[i];
+   ++serial;
+   visit(f.lo,f.hi,[&](const Bin&bin){
+    for(int j:bin.plates){
+     auto&other=plates[j];
+     if(j>=i||other.tested==serial)continue;
+     other.tested=serial;
+     if(f.hi.x<=other.lo.x||f.hi.y<=other.lo.y||f.lo.x>=other.hi.x||f.lo.y>=other.hi.y)continue;
+     auto&below=f.kind<other.kind?other:f;
+     auto&rim=f.kind<other.kind?f.rim:other.rim;
+     cut(below,rim[0],rim[1],rim[2]);
+     cut(below,rim[0],rim[2],rim[3]);
+    }
+   });
+  }
+ }
+ // The channel and building surveys come from different sources.
+ // Cut only their actual overlap at pedestrian height. A podium or
+ // upper floor spanning the alley must leave its drains untouched.
+ void mask(const scenery::Building&wall){
+  auto lo=flat(wall.lo),hi=flat(wall.hi);
+  vector<int> candidates;
+  ++serial;
+  visit(lo,hi,[&](const Bin&bin){
+   for(int j:bin.plates){
+    auto&f=plates[j];if(f.tested==serial)continue;
+    f.tested=serial;
+    if(f.hi.x>lo.x&&f.hi.y>lo.y&&f.lo.x<hi.x&&f.lo.y<hi.y)candidates.push_back(j);
+   }
+  });
+  if(candidates.empty())return;
+  auto&p=wall.outline;
+  auto idx=streetTriangles(p,{u16(p.size())});
+  for(size_t i=0;i<idx.size();i+=3){
+   vec2 a=flat(p[idx[i]]),b=flat(p[idx[i+1]]),c=flat(p[idx[i+2]]);
+   lo=min(a,min(b,c));hi=max(a,max(b,c));
+   for(auto j:candidates){
+    auto&f=plates[j];
+    if(f.hi.x<=lo.x||f.hi.y<=lo.y||f.lo.x>=hi.x||f.lo.y>=hi.y)continue;
+    cut(f,a,b,c,&wall);
+   }
+  }
+ }
+ // Only a casting that meets a wall needs this second clip. Split
+ // the visible pieces from the hidden centre of one triangle at a
+ // time, keeping each visible piece convex for terrain projection.
+ void project(const Plate&f,float kind,float lift){
+  auto emit=[&](const vector<vec3>&piece){
+   vec3 centre(0);for(auto p:piece)centre+=p;
+   auto&m=close.get(db.floorPoint(centre/float(piece.size())),19);
+   size_t start=m.v.size();
+   Surface::groundPoly(m,piece,{0x686966,DRAIN_IRON,kind},lift,1);
+   finish(m,start,f);
+  };
+  if(f.mask<0)emit(polygon);
+  else subtract(polygon,masks[f.mask],emit);
+ }
+ template<size_t N,class Emit>
+ static void subtract(const vector<vec3>&polygon,const vector<array<vec2,N>>&cuts,Emit emit){
+  vector<vector<vec3>> pieces{polygon},next;
+  vector<vec3> inside,outside;
+  for(auto&wall:cuts){
+   next.clear();
+   for(auto&piece:pieces){
+    auto a=wall.back();
+    bool separate=false;
+    for(auto b:wall){
+     if(std::none_of(piece.begin(),piece.end(),[&](vec3 p){return area(b-a,flat(p)-a)>0;})){
+      separate=true;break;
+     }
+     a=b;
+    }
+    if(separate){next.push_back(std::move(piece));continue;}
+    for(auto b:wall){
+     if(piece.size()<3)break;
+     inside.clear();outside.clear();
+     auto from=piece.back();float s=area(b-a,flat(from)-a);
+     for(auto to:piece){
+      float t=area(b-a,flat(to)-a);
+      if((s<0&&t>0)||(s>0&&t<0)){
+       vec3 q=from+(to-from)*(s/(s-t));
+       inside.push_back(q);outside.push_back(q);
+      }
+      if(t>=0)inside.push_back(to);
+      if(t<=0)outside.push_back(to);
+      from=to;s=t;
+     }
+     if(outside.size()>=3)next.push_back(std::move(outside));
+     piece.swap(inside);a=b;
+    }
+   }
+   pieces.swap(next);
+   if(pieces.empty())return;
+  }
+  for(auto&piece:pieces){
+   // The two sides of a shared wall diagonal can round to slightly
+   // different floats. Discard slivers below the survey precision.
+   float size=0;
+   for(size_t i=2;i<piece.size();i++)size+=abs(area(flat(piece[i-1]-piece[0]),flat(piece[i]-piece[0])));
+   if(size>2.e-5f)emit(piece);
+  }
+ }
+ // Interrupt road markings at the metal frame while retaining the
+ // measured stroke, dash phase and ground projection on either side.
+ void paint(Mesh&m,std::initializer_list<vec3> points,Paint color,float lift,float scale=.235f){
+  polygon.assign(points);
+  auto emit=[&](const vector<vec3>&piece){Surface::groundPoly(m,piece,color,lift,scale);};
+  if(plates.empty()){emit(polygon);return;}
+  auto lo=flat(polygon.front()),hi=lo;
+  for(auto q:polygon){lo=min(lo,flat(q));hi=max(hi,flat(q));}
+  stencils.clear();
+  // Test the same bedding margin we cut out. At the western islands
+  // world-coordinate rounding can move a grazing stroke by a millimetre.
+  lo-=.024f;hi+=.024f;
+  ++serial;
+  visit(lo,hi,[&](const Bin&bin){
+   for(int j:bin.plates){
+    auto&f=plates[j];
+    if(f.tested==serial||(f.kind!=-1&&f.kind!=-3))continue;
+    f.tested=serial;
+    if(f.hi.x<=lo.x||f.hi.y<=lo.y||f.lo.x>=hi.x||f.lo.y>=hi.y)continue;
+    array<vec2,8> ring;
+    Plate bed=f;
+    for(auto&q:bed.rim)q=f.origin+(q-f.origin)*1.046f;
+    for(size_t i=2;i<polygon.size();i++){
+     if(!trim(bed,ring,flat(polygon[0]),flat(polygon[i-1]),flat(polygon[i])))continue;
+     std::reverse(bed.rim.begin(),bed.rim.end());
+     stencils.push_back(bed.rim);
+     break;
+    }
+   }
+  });
+  if(stencils.empty())emit(polygon);
+  else subtract(polygon,stencils,emit);
  }
  void overlay(vec3 p,vec3 q,vec3 r,int land,bool border=false){
   if(plates.empty())return;
@@ -215,14 +381,10 @@ struct Drainage {
     array<vec2,8> ring;
     int count=trim(f,ring,a,b,c);if(!count)continue;
     polygon.clear();
-    vec2 centre(0);
-    for(int k=0;k<count;k++){polygon.push_back(xyz(ring[k]));centre+=ring[k];}
+    for(int k=0;k<count;k++)polygon.push_back(xyz(ring[k]));
     float kind=!f.kind&&land==8?-2.f:f.kind;
-    auto&m=close.get(db.floorPoint(xyz(centre/float(count))),19);
-    size_t start=m.v.size();
     float lift=kind==-4.f?.011f:kind==-3.f?.0095f:kind==-1.f?.008f:.004f;
-    Surface::groundPoly(m,polygon,{0x686966,DRAIN_IRON,kind},top(land)+lift,1);
-    finish(m,start,f);
+    project(f,kind,top(land)+lift);
    }
   });
  }

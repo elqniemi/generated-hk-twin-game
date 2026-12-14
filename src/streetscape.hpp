@@ -368,7 +368,7 @@ struct Build:Layout{
  }
  void patch(const Shape&f,Drainage*drainage=nullptr){
   if(f.p.size()<3||f.ends.empty())return;
-  auto idx=streetTriangles(f);
+  auto idx=streetTriangles(f.p,f.ends);
   int finish=f.finish?f.finish:f.type;
   Paint color=material(finish);
   float level=top(f.type);
@@ -402,7 +402,8 @@ struct Build:Layout{
    auto a=f.p[idx[i]],b=f.p[idx[i+1]],c=f.p[idx[i+2]];
    auto&g=roads.get((a+b+c)/3.f,22);
    size_t start=g.v.size();
-   Surface::groundPoly(g,{a,b,c},color,level,scale);
+   if(drainage&&f.layer==Crossing)drainage->paint(g,{a,b,c},color,level,scale);
+   else Surface::groundPoly(g,{a,b,c},color,level,scale);
    if(drainage&&f.layer==Land)drainage->overlay(a,b,c,f.type);
    if(f.finish)for(size_t j=start;j<g.v.size();j++){
     auto&v=g.v[j];
@@ -411,7 +412,7 @@ struct Build:Layout{
   }
   if(f.layer==Land&&raised(f.type))kerb(f);
  }
- void line(const Shape&f){
+ void line(const Shape&f,Drainage&drainage){
   int code=f.type;
   bool amber=code==40||code==41||code==43||f.layer==YellowBox;
   Paint color=amber?yellow:white;
@@ -435,7 +436,9 @@ struct Build:Layout{
    if(l<.014f)continue;
    auto segment=[&](vec3 p,vec3 q,float off){
     auto&m=roads.get((p+q)*.5f,22);
-    Surface::strip(m,p+r*off,q+r*off,r,width,amber?.083f:.086f,color);
+    auto h=r*(width*.5f);
+    p+=r*off;q+=r*off;
+    drainage.paint(m,{p-h,p+h,q+h,q-h},color,amber?.083f:.086f);
    };
    auto stroke=[&](vec3 p,vec3 q){
     if(dual){segment(p,q,width*.91f);segment(p,q,-width*.91f);}
@@ -454,14 +457,15 @@ struct Build:Layout{
    phase+=l;
   }
  }
- void symbol(const Mark&f){
+ void symbol(const Mark&f,Drainage&drainage){
   auto p=f.p,d=vec3(cos(f.angle),0,sin(f.angle)),r=out(d);
   int code=f.type;
   auto&m=roads.get(p,22);constexpr float h=.096f;
   auto strip=[&](vec3 a,vec3 b,float w){
-   Surface::strip(m,p+a,p+b,out(unit(b-a)),w,h,white);
+   auto u=out(unit(b-a))*(w*.5f);
+   drainage.paint(m,{p+a-u,p+a+u,p+b+u,p+b-u},white,h);
   };
-  auto tri=[&](vec3 a,vec3 b,vec3 c){Surface::groundPoly(m,{p+a,p+b,p+c},white,h,.34f);};
+  auto tri=[&](vec3 a,vec3 b,vec3 c){drainage.paint(m,{p+a,p+b,p+c},white,h,.34f);};
   if(code>=17&&code<=30){
    int kind=(code-17)/2;
    bool straight=kind==0||kind==3||kind==4||kind==6;
@@ -601,16 +605,17 @@ struct Build:Layout{
    else if(item.kind==Lamp&&quality>0)item.lamp(fixtures.get(item.p,24),&close.get(item.p,11),quality);
    else item.build(fixtures.get(item.p,24),quality);
   }
-  Drainage drainage(*this,ways,close,batch?*batch:local);
+  auto walls=map.counts[Channel]||map.counts[Drain]?&scenery::local(map.origin).mass:nullptr;
+  Drainage drainage(*this,ways,close,batch?*batch:local,walls);
   for(auto&f:map.paths){
    if(f.layer<=3)patch(f,&drainage);
-   else if(f.layer==PaintLine||f.layer==YellowBox)line(f);
+   else if(f.layer==PaintLine||f.layer==YellowBox)line(f,drainage);
    else if((f.layer==Fence&&f.type==2)||f.layer==Planter)rail(f,limits);
   }
   for(auto&f:map.marks){
    if(f.layer==Tree&&inApproach(seat(f.p),f.radius+.28f))continue;
    switch(f.layer){
-    case Arrow:symbol(f);break;
+    case Arrow:symbol(f,drainage);break;
     case Tree:planting(f,limits);break;
    }
   }

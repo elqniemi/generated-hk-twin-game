@@ -104,7 +104,13 @@ struct Map{
   }
   return false;
  }
+ enum class Part {All,Marks,Land,Boundary};
  void load(Key k,bool marksOnly=false,bool landOnly=false){
+  load(k,marksOnly?Part::Marks:landOnly?Part::Land:Part::All);
+ }
+ void load(Key k,Part part){
+  bool marksOnly=part==Part::Marks;
+  bool landOnly=part==Part::Land||part==Part::Boundary;
   origin=corner(k);
   string buf=survey().decode(k);Reader data(buf);
   while(data.more()){
@@ -129,7 +135,7 @@ struct Map{
      f.p.push_back(origin+vec3((x&32767)*.02f,0,z*.02f));
      if(x&32768)f.ends.push_back(j+1);
     }
-    if(layer==Land)fill(f);
+    if(layer==Land&&part!=Part::Boundary)fill(f);
    }else if(layer==LaneFinish){
     // Optional side/back lane surface and orientation. Older packs use
     // the same Land class, elevation and footprint but omit the finish.

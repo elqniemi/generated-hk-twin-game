@@ -788,7 +788,8 @@ struct Harbour: Explore {
     ui.notify(player.flying&&!lens?"Drone":cameraMode::name[lens]);break;
    case GLFW_KEY_1:walking=!walking;ui.notify(walking?"Walking pace":"Jogging pace");break;
    case GLFW_KEY_R:
-    if(rooms.active())leaveBuilding();
+    if(!player.flying&&ozone::inside(player.p))visitOzone(true,true);
+    else if(rooms.active())leaveBuilding();
     else if(!leaveShop())visitStreet(player.mode>=0?player.mode:db.nearest(player.p));
     break;
    case GLFW_KEY_V:r.weather=(r.weather+1)%std::size(skies);ui.notify(skies[r.weather]);break;

@@ -47,7 +47,13 @@ void journey(Explore&g,int index){
  g.wait();
  for(int i=0;i<8*120&&!g.surfaceStop().open(g.r.time);i++)g.tick({},dt);
  require(g.surfaceStop().open(g.r.time),l.id+" boarding");
- g.interact();require(ride.ship()&&ride.route==index,"ship boarding");
+ auto gate=player.p;
+ g.interact();require(ride.ship()&&ride.route==index&&g.crossing.active(),"ship boarding");
+ require(distance(player.p,gate)<.01f,"teleported off the pier");
+ for(int k=0;k<220&&g.crossing.active();k++){
+  auto from=player.p;g.tick({},dt);require(distance(from,player.p)<.052f,"gangway discontinuity");
+ }
+ require(!g.crossing.active()&&distance(player.p,ride.deck.hull.point(ride.deck.feet))<.003f,"gangway endpoint");
  auto&v=ride.vessel();auto&feet=ride.deck.feet;
  auto step=[&](vec3 at,float angle,float seconds){
   feet=at;ride.deck.velocity=player.v={};player.yaw=ride.heading+angle;
@@ -73,11 +79,13 @@ void journey(Explore&g,int index){
  require(abs(g.r.visualTime()-now-5.f)<.13f,l.id+" accelerated visual clock");
  require(ride.state.speed>.04f&&ride.deck.seated&&feet==saved,"drifting seat");
  g.sit();require(!ride.deck.seated,"rise");
+ float facing=player.yaw;
  for(int k=0;k<3;k++){
   Camera camera;player.setCamera(camera);ride.camera(camera,player,1);
   require(abs(length(camera.dir)-1.f)<.001f&&length(camera.eye-player.p)<68.f,"ship camera");
   ride.cycle(player);
  }
+ require(abs(player.yaw-facing)<.001f,"deck view not restored");
  int ticks=0;
  while(ride.active&&ticks++<150*120)g.tick({},dt);
  require(!ride.active&&distance(player.p,l.stops[1].p)<.01f,l.id+" did not reach the other pier");

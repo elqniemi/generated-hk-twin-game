@@ -8,6 +8,7 @@ struct Passenger {
  vec3 feet{},velocity{},standing{};
  Pose hull{};
  bool seated=false;
+ float look=0,tilt=0;
  int nearest(const Spec&v)const{
   // Restrict access to a seat on the same deck. A person in an aisle
   // must not snap through several passengers to a far window.
@@ -77,7 +78,10 @@ struct Passenger {
    cam.eye=aim-gaze*(v.length*1.03f);
    cam.eye.y=max(waterline+1.6f,cam.eye.y);cam.dir=unit(aim-cam.eye);cam.roll=0;
   }else if(view==1){
-   cam.eye=hull.point({0,v.upper+1.63f,deck::start(v,true)+.83f});
+   // The double-ended ferry has a wheelhouse at both ends. Stand in
+   // the open corner outside its footprint, between the gallery posts.
+   bool star=deck::star(v);
+   cam.eye=hull.point({star?3.395f:0.f,v.upper+1.61f,deck::start(v,true)+(star?.47f:.83f)});
    cam.dir=forward(w.yaw)*cos(w.pitch)+Y*sin(w.pitch);cam.roll=0;
   }else{
    // Follow the physical deck with the feet while the eyes compensate

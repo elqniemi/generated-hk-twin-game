@@ -325,6 +325,7 @@ struct Explore{
    return;
   }
   if(surfaceRide.ship()){
+   if(crossing.active())return;
    if(!surfaceRide.seat(player))ui.notify("Stand beside an empty seat on the passenger deck");
    return;
   }
@@ -725,13 +726,19 @@ struct Explore{
  void tick(Controls in,float dt){
   in.walk=walking;
   float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
-  if(surfaceRide.active)speed=surfaceRide.rate();
+  if(surfaceRide.active&&!crossing.active())speed=surfaceRide.rate();
   float phase=player.phase;
   float wasAirborne=player.jump;
   if(surfaceRide.ship())r.advance+=dt*(speed-1);
   r.time+=dt*speed;rail.tick(dt*speed);
   if(surfaceDriver.active){surfaceDriver.tick(city,player,in,dt,r.time);return;}
   if(surfaceRide.active){
+   if(crossing.active()){
+    surfaceRide.state=surfaceRide.line().state(r.time-surfaceRide.start);
+    crossing.advance(player,dt);
+    if(int(phase/PI)!=int(player.phase/PI))sound.step=1;
+    return;
+   }
    if(surfaceRide.follow(player,r.time,in,dt,presets[r.weather].rain,r.advance)){leaveSurface();return;}
    if(surfaceRide.ship()&&int(phase/PI)!=int(player.phase/PI))sound.step=1;
    auto&state=surfaceRide.state;

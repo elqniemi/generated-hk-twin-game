@@ -77,8 +77,11 @@ struct Passenger {
  }
  void cycle(Walker&w){
   if(ship()){
+   if(view==0){deck.look=w.yaw-heading;deck.tilt=w.pitch;}
    view=(view+1)%3;
-   w.yaw=heading+(view==1?PI:view==2?-.67f:0.f);w.pitch=view==2?-.205f:-.068f;
+   float rail=ferry::deck::star(vessel())?2.585f:PI;
+   w.yaw=heading+(view==1?rail:view==2?-.67f:deck.look);
+   w.pitch=view==2?-.205f:view==1?-.068f:deck.tilt;
    w.v=deck.velocity={};w.motion={};return;
   }
   view=(view+1)%3;w.yaw=heading+(view==1?-1.28f:0.f);w.pitch=view==2?-.23f:-.085f;

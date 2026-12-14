@@ -59,9 +59,21 @@ inline void Explore::boardSurface(surface::Call call){
  bool planned=call.route==waitingFor.route&&call.stop==waitingFor.stop&&waitingTo>call.stop;
  if(planned)planner.select(call.route,call.stop,waitingTo);
  else if(planner.route!=call.route||planner.from!=call.stop)planner.select(call.route,call.stop);
+ auto from=player;
  startSurfaceRide(call,planner.to,planned?waitingGoal:Destination{});
+ if(surfaceRide.ship()&&surfaceRide.state.remaining>2.88f){
+  auto&pier=call.line().pier(0);
+  auto edge=pier.boardingPoint(surfaceRide.vessel());
+  auto gate=pier.gate;
+  if(distance(from.p,gate)<2.78f){
+   auto approach=gate+unit(edge-gate)*max(0.f,dot(from.p-gate,unit(edge-gate)));
+   player.yaw=from.yaw;player.pitch=from.pitch;player.phase=from.phase;
+   crossing.startWalk(player,from.p,approach,edge,player.p);
+  }
+ }
 }
 inline void Explore::leaveSurface(){
+ if(crossing.active())return;
  if(surfaceDriver.active){
   if(!surfaceDriver.exit(city,player)){ui.notify("Stop in a clear place before leaving");return;}
   publishTraffic();reload=true;r.temporal.reset();return;
@@ -82,7 +94,14 @@ inline void Explore::leaveSurface(){
   // completed service. Use the same clear arrival search as the atlas.
   auto point=Destination::pin(stop.p,stop.name);
   if(!warp(point,false))return;
- }else{reset();player=target;}
+ }else{
+  if(line.kind==surface::Kind::Ferry){
+   auto&pier=line.pier(state.stop);
+   // On arrival face down the public pier, not into the receding vessel.
+   target.yaw=yawOf(pier.axis*(line.inbound==bool(state.stop)?-1.f:1.f));
+  }
+  reset();player=target;
+ }
  if(onward){
   setWaypoint(onward);
   if(ui.atlas.nav.active())ui.notify("Walk to "+onward.title+"    /    "+wayfinding::distanceText(ui.atlas.nav.remaining));

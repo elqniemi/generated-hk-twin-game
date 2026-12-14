@@ -22,6 +22,8 @@
 #include "times_square.hpp"
 #include "temple_street.hpp"
 #include "surface_world.hpp"
+#include "ferry_piers.hpp"
+#include "ferry_fleet.hpp"
 #include "ozone.hpp"
 #include "street_light.hpp"
 #include "shop_street.hpp"
@@ -102,6 +104,7 @@ struct Tile{
   }
   auto&g=ground.get(center(k),160.f);
   Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod,&bank);
+  ferry::pierMesh(g,k,lod);
   if(harbour&&lod==0)for(auto&f:roads){
    if(f.k==2&&f.sub<=5)Surface::road(g,f,0);
    if(f.k==5&&!naturePark(f))Surface::park(g,f);
@@ -310,14 +313,15 @@ struct City{
  }
  float surfaceHeight(vec3 p)const{
   auto it=tiles.find(key(p));
-  float y=db.ground(p);if(it==tiles.end())return y;
+  float y=db.ground(p);if(it==tiles.end())return ferry::pierFloor(p,y);
   auto&tile=*it->second;
   float floor=tile.bank.pedestrian(p,y,streets::top(tile.survey.atPoint(p)));
-  return tile.hiking.support(p,floor);
+  return ferry::pierFloor(p,tile.hiking.support(p,floor));
  }
  vec3 surfacePoint(vec3 p)const{return at(p,surfaceHeight(p));}
  Railway rail;
  surface::Fleet surfaceFleet;
+ ferry::Fleet ferries;
  Crowd crowd;
  GPU peopleGPU,carsGPU;
  Mesh peopleMesh,carsMesh;
@@ -527,7 +531,8 @@ struct City{
   });
   r.mark("shadow");
   r.indirect.update(r,streaming,damage.down.size(),[&](Irradiance&v,float day){streetLight(v,*this,day);});
-  r.mark("irradiance");rail.prepare(r.cam,quality);r.mark("rail_build");populate(r);r.mark("crowd");
+  r.mark("irradiance");rail.prepare(r.cam,quality);r.mark("rail_build");
+  ferries.prepare(r,surfaceFleet.aboard);populate(r);r.mark("crowd");
   r.world.set("doorCount",int(rail.portals.size()));r.world.list("doors",rail.portals);
   vector<GPU*> draws;vector<Light> lights;vector<RectHole> holes;
   bool inShaft=rail.riding>=0&&rail.services[rail.riding].inTunnel(rail.carS(rail.services[rail.riding],rail.onboard,rail.currentCar));
@@ -627,6 +632,7 @@ struct City{
   for(auto g:portals)r.draw(*g);
   tunnels.draw(r);
   if(!below){
+   ferries.draw(r,crowd);
    ozoneBar.render(r,crowd);
    if(ozone::inside(c.eye)){
     r.streetRain=ozone::terrace(c.eye);

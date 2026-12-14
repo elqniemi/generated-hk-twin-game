@@ -318,6 +318,8 @@ struct Walker{
  bool supports(City&city,vec3 q,float&y,int&next,float&stance){
   if(mode==-1){
    if(ozone::inside(p)){next=-1;y=ozone::level;return ozone::clear(q);}
+   if(ferry::pierBlocked(p,q))return false;
+   if(ferry::pierSupport(p,q,y)){next=-1;return true;}
   }
   float ground=city.surfaceHeight(q);float current=p.y;
   if(mode==-1&&!surface::trackMap().support(p,q,ground))return false;

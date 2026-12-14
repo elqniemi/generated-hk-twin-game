@@ -120,6 +120,34 @@ void obstruction(City&city,const Plan&v){
  tile.buildings.pop_back();
 }
 
+void sight(const Plan&v){
+ Camera c;
+ c.eye=v.entry(1.34f)+Y*1.63f;
+ for(float aspect:{.622f,1.4f,2.4f}){
+  c.dir=-v.n;c.update(aspect);
+  check(Street::enclosed(c,v),"retained outdoor geometry while looking down a closed aisle");
+  for(float x:{-.45f,0.f,.45f}){
+   c.dir=unit(v.at(x*v.width,1.17f,0)-c.eye);c.update(aspect);
+   check(!Street::enclosed(c,v),"culled a visible part of the window");
+  }
+ }
+ c.eye=v.entry(.14f)+Y*1.63f;c.dir=-v.n;c.update(1.6f);
+ check(!Street::enclosed(c,v),"culled city while straddling a door");
+}
+
+void singleLeaf(){
+ Lot v;v.width=5.56f;v.trade=Electronics;
+ for(float side:{-1.f,1.f}){
+  check(v.setDoor(side*.75f)&&v.slide()==-side,"sliding panel lacks a pocket");
+  Door door;door.travel=.5f;
+  vec3 center{v.door,0,.083f};
+  check(!door.clear(v,center),"half open panel let walker pass through centre");
+  check(door.clear(v,center+X*(side*v.gap*.25f)),"empty side of single door blocked");
+  door.travel=1;
+  check(door.clear(v,center),"single leaf failed to retract");
+ }
+}
+
 void walk(Explore&game,retail::Shop&shop,bool automatic){
  auto&city=game.city;auto&w=game.player;auto&v=shop.plan;
  auto&door=shop.door;door={};
@@ -172,6 +200,7 @@ void walk(Explore&game,retail::Shop&shop,bool automatic){
 void local(){
  Explore game;auto&city=game.city;
  game.rooms.init();surface::load();
+ singleLeaf();
  for(int market=0;market<2;market++){
   vec3 p=market?vec3(490.175f,0,-120.942f):vec3(509.261f,0,-19.958f);
   neighbourhood(city,p);
@@ -180,11 +209,20 @@ void local(){
   auto&v=site->plan;
   check(v.trade==Grocery&&(market||v.measured),"lost measured grocery name");
   dimensions(v);
+  sight(v);
   auto pieces=[&](Fixture kind){
    return std::count_if(v.furniture.begin(),v.furniture.end(),[&](const Piece&piece){return piece.kind==kind;});
   };
   check(pieces(Fixture::Checkout)&&pieces(Fixture::Chiller)&&pieces(Fixture::Shelves),"grocery fixtures missing");
   if(market)check(pieces(Fixture::Produce)&&pieces(Fixture::Island),"missing supermarket aisles");
+  else{
+   check(pieces(Fixture::HotDrinks)&&pieces(Fixture::Baskets),"missing convenience store counter");
+   // The optional browser landing must be on the public pavement.
+   auto spawn=city.surfacePoint({508.377f,0,-19.7887f});
+   check(streets::raised(city.tiles.at(key(spawn))->survey.atPoint(spawn)),"store spawn is in road");
+   game.player.place(spawn,yawOf(-v.n));
+   check(game.player.move(city,-v.n*2.74f),"store approach blocked");
+  }
   auto far=geometry(v,0),mid=geometry(v,1),near=geometry(v,2);
   check(far<mid&&mid<near&&near<90000&&far<16000,"room draw budget");
   std::cout<<v.name<<"  "<<v.width<<" x "<<v.depth<<" m, "<<far<<" / "<<mid<<" / "<<near<<" triangles\n";
@@ -198,4 +236,5 @@ int main(int argc,char**argv){
  db.init();
  if(argc==2&&string(argv[1])=="--world")world();
  else{check(argc==1,"usage: harbour_retail [--world]");local();}
+ return 0;
 }

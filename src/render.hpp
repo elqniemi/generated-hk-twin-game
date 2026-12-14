@@ -87,6 +87,7 @@ struct Renderer{
  float ratio=1,time=0,fade=1;int weather=0,lens=0;
  Shader world,spare,sky,post,ui,precipitation;
  bool streetRain=false,covered=false;
+ vec3 rainFront{0,0,1};
  bool fast=false,hdr=false,skyPending=false;
  int flushedTriangles=0;
  bool streetField=false;
@@ -353,7 +354,7 @@ struct Renderer{
   flushedTriangles=triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
   glClearColor(.055f,.065f,.08f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-  skyPending=cam.interior<.99f;streetRain=false;
+  skyPending=cam.interior<.99f;streetRain=false;rainFront={0,0,1};
   glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);uniforms(world);world.set("hasStationMask",0);world.set("volumeScale",vec3(0));
   district.bind(world,cam.eye,cam.interior<.99f,quality);mark("sky");
  }
@@ -408,6 +409,7 @@ struct Renderer{
   shader.set("volumeOrigin",indirect.minimum);
   shader.set("volumeScale",indirect.valid&&indirect.enabled?indirect.inverseExtent:vec3(0));
   shader.set("viewport",vec2(w,h));shader.set("nearFade",covered?3.8f:.48f);
+  shader.set("rainFront",rainFront);
   shader.set("alphaScale",(quality==1?1.26f:quality==3?.79f:1.f)*(1.f-cam.interior));
   shader.set("zenithVP",sunlight.sky);shader.set("lightCenter",sunlight.anchor);
   glDepthMask(GL_FALSE);glEnable(GL_BLEND);

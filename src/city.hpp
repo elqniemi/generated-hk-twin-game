@@ -465,6 +465,7 @@ struct City{
  void draw(Renderer&r){
   auto&c=r.cam;
   if(tunnels.drawEnclosed(r))return;
+  if(stores.renderEnclosed(r,crowd)){r.mark("shop");return;}
   if(damage.revision)for(auto&[k,t]:tiles)
    if(t->lod==2&&t->posts.sync(damage,quality))r.sunlight.dirty=true;
   debris.clear();
@@ -590,7 +591,11 @@ struct City{
   r.world.set("hasStationMask",0);r.world.set("numHoles",0);
   r.mark("land");
   if(!below)night.render(r,&damage);
-  r.streetRain=!macchina::inside(c.eye)&&!stores.inside(c.eye);r.covered=rail.riding>=0;
+  r.streetRain=!macchina::inside(c.eye);r.covered=rail.riding>=0;
+  if(auto*shop=stores.inside(c.eye)){
+   auto&v=shop->plan;
+   r.rainFront=vec3(flat(v.n),dot(c.eye-v.p,v.n));
+  }
   for(auto g:portals)r.draw(*g);
   tunnels.draw(r);
  }

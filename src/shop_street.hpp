@@ -182,7 +182,33 @@ struct Street {
   return quality&&near<(quality==3?6.f:quality==2?4.7f:2.72f)?2:
            near<(quality==3?12.f:quality==2?9.f:quality?7.f:3.f)?1:0;
  }
- void render(Renderer&r,const Crowd&crowd,vector<RectHole>&holes){
+ // The only view to the city is the glazed opening. Reject it only when
+ // one entire frustum plane separates all four corners, with extra space
+ // for temporal jitter and trim. No screen readback or stale depth map.
+ static bool enclosed(const Camera&c,const Lot&v){
+  auto q=v.local(c.eye);
+  if(q.y<.151f||q.y>v.ceiling-.142f||q.z<.246f||
+     q.z>v.depth-.153f||abs(q.x)>v.width*.5f-.143f)return false;
+  vec3 center=v.p+Y*(v.front*.5f)-c.eye;
+  for(auto plane:c.planes){
+   auto normal=vec3(plane);
+   float extent=abs(dot(normal,v.r))*v.width*.5f+abs(normal.y)*v.front*.5f;
+   if(dot(normal,center)+plane.w+extent<-.218f)return true;
+  }
+  return false;
+ }
+ bool renderEnclosed(Renderer&r,const Crowd&crowd){
+  auto*room=inside(r.cam.eye);
+  if(!room||!enclosed(r.cam,room->plan))return false;
+  // Interior lighting depends on retained fixtures only. Continue the
+  // same city simulation, but do not submit its geometry or shadow maps.
+  r.skyPending=false;r.streetRain=false;
+  r.world.set("doorCount",0);
+  vector<RectHole> unused;
+  render(r,crowd,unused,true);
+  return true;
+ }
+ void render(Renderer&r,const Crowd&crowd,vector<RectHole>&holes,bool enclosed=false){
   if(live.empty())return;
   auto&c=r.cam;
   vector<Light> lights;
@@ -192,7 +218,7 @@ struct Street {
   for(auto&[id,s]:live){
    auto&v=s->plan;
    if(s.get()!=occupied){
-    if(v.local(c.eye).z>.16f)continue;
+    if(enclosed||v.local(c.eye).z>.16f)continue;
     auto center=v.p+v.r*(v.pier*.5f)+Y*(v.front*.5f);
     auto radius=abs(v.r)*((v.width+abs(v.pier))*.5f)+abs(v.n)*.751f+Y*(.5f*v.front+.26f);
     if(!c.intersects(center-radius,center+radius))continue;

@@ -2,6 +2,7 @@
 // A short strip approximates each trajectory over a finite shutter time.
 uniform float rain,day,time,nearFade,seed,alphaScale;
 uniform vec3 eye,lightCenter;
+uniform vec3 rainFront;
 uniform vec2 viewport;
 uniform mat4 vp,zenithVP;
 uniform sampler2DShadow zenithDepth;
@@ -25,6 +26,12 @@ void main(){
  float len=length(p);
  float strength=smoothstep(nearFade,nearFade+1.4,len)*(1.-smoothstep(8.7,14.,len));
  strength*=1.-smoothstep(6.7,9.,abs(p.y));
+ // A shop window still looks onto the rainy street. Keep both ends of
+ // each streak on the public side, even when the wind blows inward.
+ float shutter=.014+.023*s.z;
+ vec2 tail=p.xz-speed.xz*shutter;
+ float outside=min(dot(p.xz,rainFront.xy),dot(tail,rainFront.xy))+rainFront.z;
+ strength*=smoothstep(.01,.12,outside);
  vec4 a=vp*vec4(p,1.);
  if(a.w<.14||strength<.001||any(greaterThan(abs(a.xy),vec2(a.w+.87)))){
   gl_Position=vec4(0.,0.,-2.,1.);st=vec2(0.);tint=vec4(0.);return;
@@ -33,7 +40,6 @@ void main(){
  // Vertex sampling already uses the base level. Explicit LOD on a shadow
  // sampler can lower to an invalid SampleCmp instruction in D3D11 ANGLE.
  strength*=texture(zenithDepth,vec3(overhead.xy,overhead.z-.000071));
- float shutter=.014+.023*s.z;
  vec4 b=vp*vec4(p-speed*shutter,1.);
  vec2 direction=(b.xy/max(.01,b.w)-a.xy/a.w)*viewport;
  vec2 across=vec2(direction.y,-direction.x)/max(.001,length(direction));

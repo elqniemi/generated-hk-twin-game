@@ -148,6 +148,69 @@ void ship(const Spec&v){
  require(!gate.boxes.empty(),"missing gate leaf");
  std::cout<<"triangles, "<<seats(v).size()<<" seats\n";
 }
+// The exterior is built in the same frame on both ends. Check the
+// triangles actually submitted to the vessel cache, including on Fast.
+void starExterior(){
+ using namespace vessel;
+ const auto&v=spec(Vessel::Star);
+ for(int lod:{2,3}){
+  Mesh m;
+  Model shell(m,v,lod);shell.starHull();shell.starRoof();
+  validate(m);
+  int bottoms=0,roof=0,aprons=0,rails=0;
+  array<int,4> names{};
+  for(auto&u:m.v){
+   auto p=u.pos;
+   auto kind=u.color>>24;
+   if(p.y<0.f){
+    // Retain the moulded stations and flare below the boot stripe.
+    bool match=false;
+    for(vec2 q:{vec2(16.88f,.094f),vec2(16.13f,1.386f),vec2(14.54f,2.705f),
+                vec2(12.97f,3.719f),vec2(11.35f,4.267f),vec2(8.f,4.3f)})
+     if(abs(p.y+1.07f)<.0001f&&abs(abs(p.z)-q.x*.945f)<.0001f&&
+        abs(abs(p.x)-q.y*.74f)<.0001f)match=true;
+    require(match,"the exterior changed the submerged hull");
+    ++bottoms;
+   }
+   if(kind==roofPaint){
+    require(length(flat(p)-u.uv)<.0001f,"roof joints or vent shading lost registration");
+    ++roof;
+   }
+   if(kind==hullPaint){
+    require(p.y>=.216f,"enamel crossed the waterline");
+    if(u.emit>.18f){
+     require(abs(u.uv.x-p.z)<.0001f&&abs(p.z)>=11.35f,"bulwark left the mooring deck");
+     ++rails;
+    }
+   }
+   if(kind==housePaint){
+    require(abs(p.y-v.upper-Topside::ringY-u.uv.y)<.0001f,"buoy floats off its mounting");
+    ++aprons;
+   }
+   if(kind==LABEL){
+    require(abs(p.z)>14.54f&&abs(p.z)<16.17f,"vessel name overlaps a fairlead");
+    ++names[(p.z>0?2:0)+(p.x>0?1:0)];
+   }
+  }
+  require(bottoms==48&&roof>100&&aprons==4*4*Topside::bays&&rails==4*4*4,
+          "incomplete Star Ferry exterior on a playable LOD");
+  for(int count:names)require(count>20&&count==names[0],"unequal paint at the two ends");
+  require(m.transparent.size()==6*4*(Topside::bays+1),"missing clear pilot house lights");
+  for(auto i:m.transparent){
+   auto&u=m.v.at(i);
+   require((u.color>>24)==saloonGlass&&abs(u.pos.z)>=Topside::join-.0001f&&
+           u.pos.y>v.upper+.9f,"wheelhouse glass crossed the end rail");
+  }
+  for(const auto&b:m.boxes){
+   auto extent=(abs(b.r)+abs(b.u)+abs(b.n))*.5f;
+   if(abs(b.center.x)-extent.x>=deck::sideWall(v,true)-deck::radius||
+      abs(b.center.z)-extent.z>=deck::end(v,true)-deck::radius)continue;
+   require(b.center.y-extent.y>v.upper+2.f||b.center.y+extent.y<v.deck,
+           "new exterior fitting enters a passenger aisle");
+  }
+ }
+}
+
 // The passenger's palms and the print in the native scene share two
 // physical game landmarks. Check the actual triangles, including Fast.
 void starLandmarks(){
@@ -293,6 +356,6 @@ void wakes(){
 }
 int main(){
  try{
-  db.init();for(auto&v:ferry::vessels)ship(v);starLandmarks();silhouettes();waterGrid();wakes();
+  db.init();for(auto&v:ferry::vessels)ship(v);starExterior();starLandmarks();silhouettes();waterGrid();wakes();
  }catch(std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -382,14 +382,14 @@ struct StarFittings:Model {
    return vec3(sign*r*cos(q.x),base+y,r*sin(q.x));
   };
   auto point=[&](int i){
-   return vec2(sin(i*PI*.2f),cos(i*PI*.2f))*(i%2?.279f:.656f);
+   return vec2(sin(i*PI*.2f),cos(i*PI*.2f))*(i%2?.227f:.532f);
   };
   for(int j=0;j<10;j++){
    auto a=point(j)/3.f,b=point(j+1)/3.f;
    for(int u=0;u<3;u++)for(int w=0;w<3-u;w++){
     vec2 p=a*float(u)+b*float(w);
-    m.tri(project(p),project(p+a),project(p+b),white);
-    if(u+w<2)m.tri(project(p+a),project(p+a+b),project(p+b),white);
+    m.tri(project(p),project(p+a),project(p+b),rubber);
+    if(u+w<2)m.tri(project(p+a),project(p+a+b),project(p+b),rubber);
    }
   }
  }
@@ -412,21 +412,8 @@ struct StarFittings:Model {
   float base=top+2.406f;
   for(float s:sides){
    emblem(base,s);lifebuoy(s);
-   // Paired louvres and their dark ventilation slots. The faint
-   // standing seams curve down to a weathered metal drip edge.
-   for(int j=-4;j<=4;j++){
-    float z=1.519f*j;
-    box(s*2.942f,base+.412f,z,.845f,.068f,1.48f,{0x404f50,shipPaint,.04f});
-    for(int k=-3;k<=3;k++)
-     m.rect({s*2.942f,base+.609f,z+k*.151f},X*.561f,-Z*.052f,{0x616664,shipPaint,.051f});
-   }
    guardLine(s*(half-.039f),base-.149f,-11.381f,11.381f,.053f,{0xb7b9ac,shipPaint,.044f});
    for(float d:sides){
-    // End-on views pick out the wheelhouse mullion, lamp hoods and
-    // drum of line on each crew foredeck. The last passenger rail is
-    // at 11.31 metres, well behind the drums.
-    m.block({.968f*s,top+2.164f,d*12.764f},.081f,.072f,2.707f,cream);
-    m.rod({2.236f*s,top+1.967f,d*11.356f},{2.236f*s,top+2.014f,d*14.387f},.034f,steel,6);
     auto centre=vec3(.764f*s,1.999f,14.622f*d);
     m.block(centre-Y*.171f,.634f,.177f,.628f,{0x4e5e56,shipPaint,.034f});
     for(float side:sides){

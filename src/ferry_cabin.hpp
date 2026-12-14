@@ -171,7 +171,19 @@ struct Cabin:Model {
             {0x143457,LABEL,.232f},3.988f);
     }
    }
-   if(nearby&&star)for(float z:{-7.936f,7.936f})ring({x+s*.174f,y+.403f,z},.289f);
+   if(nearby&&star){
+    if(upper){
+     // Continue the dark green rubbing band under both wheelhouses.
+     m.rect({x+s*.093f,y-.079f,0},Z*22.622f,Y*.236f,pine);
+     Topside gear{m,v,lod};
+     for(float d:sides)for(int j=0;j<6;j++){
+      float z=d*(4.011f+1.268f*j);
+      m.rect({x+s*.073f,y+.41f,z},Z*1.268f,Y*.742f,{cream.c,housePaint,cream.e},
+             {-.634f,.781f-Topside::ringY},{.634f,.039f-Topside::ringY});
+      gear.buoy({x+s*.088f,y+Topside::ringY,z},Z*s,X*s);
+     }
+    }else for(float z:{-7.936f,7.936f})ring({x+s*.174f,y+.403f,z},.289f);
+   }
   }
   ends(upper,a,b);
  }

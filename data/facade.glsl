@@ -2,23 +2,6 @@
 // A residential shell has one quarter of an atlas repeat per measured bay.
 // Its offset (>=64) distinguishes it from individual atlas inserts.
 // Explicit gradients keep neighbouring rooms out of each other's mip choice.
-// The same cell address is used by a fitted lower sash and the single
-// elevation quad. A neighbour's light shouldn't jump when a mesh streams in.
-float facadeCircuit(vec2 cell,uint salt){
- uvec2 c=uvec2(max(cell,vec2(0.)));
- uint a=(c.x*0x9e3779b9u)^(c.y*0x94d049bbu)^uint(floor(seed*100.+.5))^salt;
- a^=a>>16u;a*=0x7feb352du;a^=a>>15u;a*=0x846ca68bu;a^=a>>16u;
- return float(a>>8u)*(1./16777216.);
-}
-float flatCircuit(vec2 cell, out float roll, out float suite){
- roll=facadeCircuit(cell,0u);
- suite=facadeCircuit(floor(cell*vec2(.5,1.)),31u);
- return smoothstep(.57,.76,suite*.7+roll*.3);
-}
-vec3 flatLamp(float suite,float roll){
- vec3 warm=mix(vec3(1.,.452,.163),vec3(1.,.817,.463),roll);
- return mix(warm,vec3(.62,.85,1.),smoothstep(.795,.924,suite));
-}
 float trimBox(vec2 delta,vec2 size,float blur){
  vec2 edge=1.-smoothstep(size-blur,size+blur,abs(delta));
  return edge.x*edge.y;
@@ -229,18 +212,6 @@ vec3 roomRadiance(sampler2D atlas,vec2 st,vec2 ray,vec2 span,float old,vec3 refl
  // Fresnel return and a dark gasket in contact with the frame.
  float fres=.089+.474*grazing+.094*day;
  return mix(source,reflected*reflected,fres)*(.57+.43*smoothstep(.0,.043,border));
-}
-
-// Area of a repeated narrow strip under the pixel. Once a period is
-// subpixel, the visible fraction tends to its exact mean. In particular
-// thin bright fins must not flicker or grow thick at skyline distances.
-float facadeStrip(float x,float period,float width,float pixel){
- float d=abs(mod(x+.5*period,period)-.5*period);
- pixel=clamp(pixel,.0005,period);
- float halfSpan=.5*(pixel+width);
- // At the seam a broad strip can cover the pixel from both sides.
- float cover=clamp(halfSpan-d,0.,min(width,pixel))+max(halfSpan+d-period,0.);
- return mix(cover/pixel,width/period,smoothstep(period*.67,period,pixel));
 }
 
 // Once a cluster spans less than a pixel, its mean energy is stable as
@@ -462,8 +433,8 @@ vec3 towerAccent(float pattern){
 // a roof-relative address, while each bay's address encodes its fin phase.
 void towerScreen(vec2 st,vec2 fw,vec3 glass,float band,inout vec3 surface,inout vec3 light){
  if(st.y<256.)return;
- float style=floor((st.y-256.)/128.),pattern=floor(st.x/256.);
- float floors=st.y-256.-style*128.;
+ float row=floor((st.y-256.)/128.),style=mod(row,5.);
+ float pattern=floor(st.x/256.),floors=st.y-256.-row*128.;
  bool fluted=style==1.,visor=style==2.,frame=style==3.,lantern=style==4.;
  float stride=fluted?2.:frame?4.:lantern?5.:6.;
  float width=frame?.183:lantern?.157:fluted?.116:.072;
@@ -645,11 +616,8 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  // depth follows the physical floor band. Zero is used by standalone panes.
  float spandrel=emit;
  vec2 cell=floor(st),p=fract(st);
- float roll=facadeCircuit(cell,0u);
- vec2 group=floor(cell/vec2(3.,1.));
- float suite=facadeCircuit(group,99u);
- float floorKey=facadeCircuit(vec2(floor(tint.g*255.+.5),cell.y),73u);
- float lit=smoothstep(.57,.74,suite*.599+floorKey*.316+roll*.085);
+ float roll,suite,floorKey;vec3 light;
+ float lit=officeCircuit(cell,floor(tint.g*255.+.5),roll,suite,floorKey,light);
  vec2 fw=clamp(fwidth(st),vec2(.0001),vec2(.45));
  vec2 edge=smoothstep(vec2(.012,.008)-fw,vec2(.028,.019)+fw,min(p,1.-p));
  float pane=edge.x*edge.y;
@@ -658,8 +626,6 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  float sill=smoothstep(1.-spandrel-fw.y,1.-spandrel+fw.y,p.y);
  float post=facadeStrip(st.x+.46,3.,.147,fw.x);
  float lamp=0.;
- float warm=facadeCircuit(group,27u);
- vec3 light=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
  float reveal=smoothstep(.018,.19+fw.y,p.y)*(1.-smoothstep(.68,.918+fw.y,p.y));
  // Keep reflected daylight independent of which side of a tower is in sun.
  vec3 coating=mix(tint,vec3(.435,.513,.539),.25);
@@ -754,13 +720,9 @@ void skylineSurface(vec2 st,vec3 p,vec3 n,vec3 v,vec3 tint,float tag,
   return;
  }
  if(office){
-  vec2 cell=floor(st),group=floor(cell/vec2(3.,1.));
-  float floorKey=facadeCircuit(vec2(bytes.y,cell.y),73u);
-  float roll=facadeCircuit(cell,0u),suite=facadeCircuit(group,99u);
-  float lit=smoothstep(.57,.74,suite*.599+floorKey*.316+roll*.085);
-  float warm=facadeCircuit(group,27u);
-  vec3 lamp=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
-  float style=floor((st.y-256.)/128.);
+  float roll,suite,floorKey;vec3 lamp;
+  float lit=officeCircuit(floor(st),bytes.y,roll,suite,floorKey,lamp);
+  float style=mod(floor((st.y-256.)/128.),5.);
   float band=style==1.?.174:style==2.?.296:.233;
   float wall=facadeStrip(st.y+band*.5,1.,band,fw.y);
   float frame=facadeStrip(st.x,1.,.067,fw.x);

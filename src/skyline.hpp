@@ -318,7 +318,9 @@ struct Skyline {
    auto p=roof[j],q=roof[(j+1)%roof.size()];
    float w=dist(p,q),bays=max(1.f,round(w/bay));
    vec3 c=tint;
-   if(w<3.6f)c*=.78f;
+   // Office circuits use the original green byte as a floor key. A
+   // darkened end wall must not change its occupants in the far mesh.
+   if(w<3.6f&&!glass)c*=.78f;
    source+=1+(f.k==15?int(f.p[j].y):0);
    u32 edge=hash32(f.id^hash32(u32(source)+174));
    vec2 address=glass?finish.towerAddress(edge):

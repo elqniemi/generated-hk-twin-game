@@ -78,16 +78,20 @@ void cladding(){
   frontage::tower(near,e,t,e.podium,false);frontage::tower(far,e,t,e.podium,true);
   require(far.v.size()==4&&far.boxes.empty(),"distant curtain wall grew heavy trim");
   auto start=frontage::towerGrid(e,t);
-  require(start==far.v.at(3).uv&&int(start.y)==256+128*j,"skipped office profile");
+  require(start==far.v.at(3).uv&&(int(start.y)-256)/128%5==j,"skipped office profile");
   for(int i=0;i<4;i++)require(near.v[i].uv==far.v[i].uv,"shifted glazing at detail boundary");
   for(int variant=0;variant<8;variant++){
    auto finish=t;
    finish.pattern=variant;
-   for(int phase=0;phase<=66;phase++){
-    auto p=finish.towerAddress(u32(phase)<<8);
+   std::set<int> rows;
+   for(int wing=0;wing<16;wing++)for(int phase=0;phase<=88;phase++){
+    auto p=finish.towerAddress((u32(phase)<<8)|(u32(wing)<<20));
+    int row=int(p.y+120-256)/128;
+    rows.insert(row);
     require(int(p.x)%finish.screenStride()==0&&int(p.x)/256==variant&&
-            int(p.x+160)/256==variant&&int(p.y+120-256)/128==j,"overlapping wall addresses");
+            int(p.x+160)/256==variant&&row%5==j&&p.y+120<32768,"overlapping wall addresses");
    }
+   require(rows.size()==16,"lost independent wing circuits");
   }
   variants.insert(near.v.size());
   for(auto& v:near.v)require(v.pos.y>=e.podium-.001f&&v.pos.y<=e.top+.001f,"fin crosses roof or lintel");
@@ -137,6 +141,8 @@ void registration(bool all){
     vec2 grid=t.curtain?frontage::towerGrid(e,t):frontage::roomGrid(e)+vec2(0,512*(1+int(t.skin)));
     auto corner=m.v.at(base+4*j+3).uv;
     require(grid==corner,"distant room circuit moved");
+    if(t.curtain)require(m.v.at(base+4*j+3).color==Paint(frontage::towerGlass(t),45).pack(),
+                         "office floor key changed at skyline distance");
     require(m.v.at(base+4*j+2).uv.x-corner.x==frontage::modules(e,t),"distant window spacing drifted");
     matched++;
    }
@@ -144,6 +150,36 @@ void registration(bool all){
  }
  require(exact>300&&reindexed>100&&matched>200,"insufficient skyline registration coverage");
  std::cout<<exact<<" retained survey edges, "<<reindexed<<" renumbered, "<<matched<<" aligned apartment or office circuits\n";
+}
+
+// Several wings of one block can have identical widths and finishes.
+// Check the lights along the elevation, including narrow end panels.
+void officeCircuits(){
+ int buildings=0,edges=0,repeated=0,stacks=0,overlap=0;
+ std::set<int> addresses;
+ for(auto&entry:db.blocks.index){
+  for(const auto&f:db.blocks.load(entry.first)){
+   if(f.b-f.a<20||f.p.size()<3||!townscape::curtainWall(f))continue;
+   Architecture t(f);
+   buildings++;
+   std::set<int> starts,columns;
+   for(int j=0;j<int(f.p.size());j++){
+    Edge e(f,j,t);
+    if(e.w<1.6f)continue;
+    int count=frontage::modules(e,t);
+    vec2 start=frontage::towerGrid(e,t);
+    int base=int(start.x)+int(start.y)*2048;
+    addresses.insert(base);
+    edges++;repeated+=!starts.insert(base).second;
+    stacks+=count;
+    for(int col=0;col<count;col++)overlap+=!columns.insert(base+col).second;
+   }
+  }
+ }
+ require(buildings>2000&&edges>25000&&addresses.size()>10000,"insufficient office address variation");
+ require(repeated*10<edges&&overlap*10<stacks,"repeated office circuits on neighbouring wings");
+ std::cout<<buildings<<" towers, "<<edges<<" glazing edges, "<<addresses.size()<<" room starts, "
+          <<repeated<<" duplicate starts and "<<overlap<<"/"<<stacks<<" stacks repeated within one building\n";
 }
 
 void wings(){
@@ -354,6 +390,7 @@ int main(int argc,char** argv){
  try{
   db.init();geography();cladding();wings();fittings();workplaces();roofPads();signs();
   registration(argc>1);
+  if(argc>1)officeCircuits();
   if(argc>1&&string(argv[1])=="--scan")scan();
   std::cout<<"District facade checks passed\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

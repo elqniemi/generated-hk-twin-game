@@ -191,10 +191,13 @@ struct Finish {
   return screen==Fluted?mix(1.22f,1.53f,u):screen==Frame?mix(1.59f,1.98f,u):mix(1.31f,1.88f,u);
  }
  vec2 towerAddress(u32 edge)const{
-  // 256 columns per pattern leave room for a 66-bay phase, rounding
-  // to a complete structural bay and all 160 visible window modules.
-  int offset=256*pattern+int((edge>>8)%67),stride=screenStride();
-  return vec2(((offset+stride-1)/stride)*stride,256+128*int(screen));
+  // The horizontal phase rounds up to the nearest complete structural
+  // bay. Even with 160 panes it never spills into the next pattern.
+  int offset=256*pattern+int((edge>>8)%89),stride=screenStride();
+  // Five screen profiles share sixteen vertical phases. Separate wings
+  // used to inherit identical offices wherever the fin intervals matched.
+  int row=int(screen)+5*int((edge>>20)&15);
+  return vec2(((offset+stride-1)/stride)*stride,256+128*row);
  }
  explicit Finish(const Feature& f){
   bool curtain=curtainWall(f);

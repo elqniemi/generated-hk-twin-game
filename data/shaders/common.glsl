@@ -19,6 +19,46 @@ float noise(vec2 p){
 }
 uniform sampler2D dome;
 uniform int weather;
+// The same cell address is used by a fitted lower sash and the single
+// elevation quad. A neighbour's light shouldn't jump when a mesh streams in.
+float facadeCircuit(vec2 cell,uint salt){
+ uvec2 c=uvec2(max(cell,vec2(0.)));
+ uint a=(c.x*0x9e3779b9u)^(c.y*0x94d049bbu)^uint(floor(seed*100.+.5))^salt;
+ a^=a>>16u;a*=0x7feb352du;a^=a>>15u;a*=0x846ca68bu;a^=a>>16u;
+ return float(a>>8u)*(1./16777216.);
+}
+float flatCircuit(vec2 cell, out float roll, out float suite){
+ roll=facadeCircuit(cell,0u);
+ suite=facadeCircuit(floor(cell*vec2(.5,1.)),31u);
+ return smoothstep(.57,.76,suite*.7+roll*.3);
+}
+vec3 flatLamp(float suite,float roll){
+ vec3 warm=mix(vec3(1.,.452,.163),vec3(1.,.817,.463),roll);
+ return mix(warm,vec3(.62,.85,1.),smoothstep(.795,.924,suite));
+}
+float officeCircuit(vec2 cell,float greenByte,out float roll,out float suite,
+                    out float floorKey,out vec3 lamp){
+ vec2 group=floor(cell/vec2(3.,1.));
+ roll=facadeCircuit(cell,0u);
+ suite=facadeCircuit(group,99u);
+ floorKey=facadeCircuit(vec2(greenByte,cell.y),73u);
+ float warm=facadeCircuit(group,27u);
+ lamp=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
+ return smoothstep(.57,.74,suite*.599+floorKey*.316+roll*.085);
+}
+
+// Area of a repeated narrow strip under the pixel. Once a period is
+// subpixel, the visible fraction tends to its exact mean. In particular
+// thin bright fins must not flicker or grow thick at skyline distances.
+float facadeStrip(float x,float period,float width,float pixel){
+ float d=abs(mod(x+.5*period,period)-.5*period);
+ pixel=clamp(pixel,.0005,period);
+ float halfSpan=.5*(pixel+width);
+ // At the seam a broad strip can cover the pixel from both sides.
+ float cover=clamp(halfSpan-d,0.,min(width,pixel))+max(halfSpan+d-period,0.);
+ return mix(cover/pixel,width/period,smoothstep(period*.67,period,pixel));
+}
+
 // Maritime haze scatters the lamps around the harbour. Keep darker skies
 // high on the hills and away from the core of the two urban shores.
 float harbourSky(){

@@ -71,7 +71,11 @@ async function check(){
   assert.deepEqual(blocks,expected)
   assert.equal(scripts,1)
   assert.equal(wasm,1)
-  assert.equal(await page.locator('#station optgroup option').count(),98)
+  const station=page.locator('#station')
+  assert.equal(await station.locator('optgroup[label^="MTR"] option').count(),98)
+  const services=station.locator('optgroup[label="Trams and buses"] option')
+  assert.deepEqual(await services.evaluateAll(options=>options.map(o=>o.value)),
+   ['tram-kt-skw-1','lrt-761p-1','gmb-27m-1','bus-2-1'])
   console.log(browser.version(),blocks.size,'unique blocks',faults?'including retry after HTTP 503 and incorrect SHA-256':'')
   await page.screenshot({path:join(folder,'launch.png')})
   for(const width of [320,390,720,1366]){

@@ -2,6 +2,8 @@
 
 # Harbour 香港
 
+[Play hongkongtwinthegame](https://hongkongtwinthegame.elmeriniemi.com/) · [Windows compatibility mode](https://hongkongtwinthegame.elmeriniemi.com/?safe=1) · [Start at Macchina](https://hongkongtwinthegame.elmeriniemi.com/?place=macchina&enter)
+
 A first-person, seed-driven Hong Kong city and MTR explorer. Walk a street, explore a building floor by floor, ride a train, drive across the harbour or fly over it. The native C++17 client loads compact geographic data offline and builds nearby scenery while you move.
 
 ![Sixteen views captured from the game](data/places.jpg)

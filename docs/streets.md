@@ -52,12 +52,25 @@ Ground-level traffic drawings supply the geometry of lane separators, box juncti
 
 The source of the 31,119 bilingual plate locations is the Highways Department. The compiler finds the closest centreline with a matching normalized street name within 53 m, obtains both names there and estimates bearing from the local tangent. It collapses repeated and full-width spaces before glyph lookup. This avoids assigning a nearby intersecting road's name. Unmatched records are omitted. Some positions come from the fallback junction rules where the survey is absent. See the [data credits](sources.md) and [Transport Department manual](https://www.td.gov.hk/en/publications_and_press_releases/publications/tpdm/index.html).
 
+### Side and back lanes
+
+The [pavement survey](https://data.gov.hk/en-data/dataset/hk-hyd-csdi-pavement-polygon) records a separate finish for 1,531 of the 1,541 ground-level side and back lanes in this edition. The game uses rigid concrete on 1,327 lanes, pavers on 190 and asphalt on 14. Ten work sites retain the generic finish. The longest edge of each lane sets the direction of the joints before the compiler splits the polygon into tiles. All finishes share the surveyed lane footprint and height.
+
+The compiler reads 23,437 ground-level lines from the [surface channel inventory](https://data.gov.hk/en-data/dataset/hk-hyd-csdi-surface-channel). On covered portions of paths, side lanes and cycle tracks, the renderer clips the ironwork to the paving, preserves island holes and follows the same terrain triangles as the adjoining surface. The channel position is measured. The width, finish and fittings are estimates based on Highways Department drawings [H3156B](https://www.hyd.gov.hk/en/technical_references/standard_drawings/hyd_standard_drawings/doc/section_3/pdf/h3156b.pdf), [H3118C](https://www.hyd.gov.hk/en/technical_references/standard_drawings/hyd_standard_drawings/doc/section_3/pdf/h3118c.pdf) and [H3116A](https://www.hyd.gov.hk/en/technical_references/standard_drawings/hyd_standard_drawings/doc/section_3/pdf/h3116a.pdf). The half-metre modules use oblique bars on pedestrian surfaces and square apertures on cycle tracks. Gully and inspection cover centres come from separate point surveys. Their openings follow the nearest channel or kerb. The slots and raised edges are shaded on the fitted surface, so they add no bumps to walking or driving.
+
+To inspect both channel runs and the concrete finish in Mong Kok, start on foot and look towards the far opening. Turn slightly right to face down the passage. The second view looks along a clay-paved lane in Tsim Sha Tsui.
+
+```sh
+build/harbour --ground 540.466 18.552 2.788 -.289 --weather 5 --time 17 --fov 62
+build/harbour --ground 727.36 2558.72 1.286 -.289 --weather 5 --time 17 --fov 62
+```
+
 ### Rebuilding the ground-level survey
 
 Run from the root with GeoPandas, Shapely 2.1 or later, NumPy, pandas, pyogrio and an OpenFileGDB-capable GDAL installed.
 
 ```sh
-python tools/survey.py names plates trees lamps drains manholes planters pavement aids
+python tools/survey.py names plates trees lamps channels drains manholes planters pavement aids
 python tools/streetscape.py
 python tools/letters.py
 ```
@@ -81,6 +94,8 @@ build/harbour_roadside
 ```
 
 ## Regression test
+
+Run `build/harbour_lane_drainage` to check a sloping test patch with a kerb, an interior hole and a cycle track. It also walks six real passages in both directions in Central, Mong Kok, Tsim Sha Tsui and Sham Shui Po, including the narrow passage beside lamp AF3549.
 
 Run `build/harbour_streetscape` to validate every tile, both languages of all surveyed plates, and a distributed sample of generated surfaces. Run `build/harbour_street` from the repository root. The test scans the packed game data, samples the interpolated road surfaces, checks continuity across bridge chunks, checks glyph coverage and tests walking above and beneath a bridge. It does not check every possible walking route or verify the ground truth of inferred geometry.
 

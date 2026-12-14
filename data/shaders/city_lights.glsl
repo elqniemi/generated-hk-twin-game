@@ -238,7 +238,16 @@ void drainFinish(vec3 point,vec2 st,float shape,float dist,inout vec3 n,
  float t=dot(st,vec2(.707107,.707107));
  float stepT=max(.0004,fwidth(t));
  float wear=noise(point.xz*3.13);
- if(shape< -2.5){
+ if(shape< -3.5){
+  // Where a surveyed lamp touches a channel, the slots stop at a
+  // mortared socket with a retaining ring and four galvanised heads.
+  float r=length(st),bolt=length(q-vec2(.124));
+  edge=1.-smoothstep(.004-fw,.004+fw,min(abs(r-.148),abs(r-.196)));
+  edge=max(edge,1.-smoothstep(.003-fw,.003+fw,abs(bolt-.014)));
+  outer=smoothstep(.196-fw,.196+fw,r);
+  lip=1.-smoothstep(.005-fw,.005+fw,abs(r-.188));
+  lip+=1.-smoothstep(.012-fw,.012+fw,bolt);
+ }else if(shape< -2.5){
   // Circular inspection cover. Raised lozenges, bedding ring and keys.
   float r=length(st);
   float joint=abs(r-.291);
@@ -256,9 +265,11 @@ void drainFinish(vec3 point,vec2 st,float shape,float dist,inout vec3 n,
   if(gully){
    gap=q-vec2(.179,.235);
    float split=abs(dot(st,vec2(.76746,-.64110)));
+   gap.x=max(gap.x,.011-split);
    edge=1.-smoothstep(.002-fw,.002+fw,split);
    float notch=max(q.x-.219,q.y-.263);
    edge=max(edge,1.-smoothstep(.003-fw,.003+fw,abs(notch)));
+   lip=1.-smoothstep(.004-fw,.004+fw,abs(notch+.009));
    cut=1.-smoothstep(-fw,fw,max(abs(q.x-.216)-.014,q.y-.03));
    outer=smoothstep(.0,.019,notch);
   }else{
@@ -268,6 +279,10 @@ void drainFinish(vec3 point,vec2 st,float shape,float dist,inout vec3 n,
    edge=max(1.-smoothstep(.004-fw,.004+fw,abs(q.x-.19)),facadeStrip(st.y,.50,.006,span.y));
    outer=smoothstep(.191-fw,.191+fw,q.x);
    lip=1.-smoothstep(.004-fw,.004+fw,abs(q.x-.181));
+   // Each module weathers separately. Stop varying individual
+   // castings once the half-metre repeat becomes hard to resolve.
+   float casting=hash(vec2(floor(2.*st.y),17.));
+   colour*=1.+.26*(casting-.5)*(1.-smoothstep(.04,.31,span.y));
   }
   float panel=1.-smoothstep(-fw,fw,max(gap.x,gap.y));
   if(shape< -1.5){
@@ -278,18 +293,21 @@ void drainFinish(vec3 point,vec2 st,float shape,float dist,inout vec3 n,
    if(dist<8.){
     float bevel=facadeStrip(t-slot*.54,period,.003,stepT)-facadeStrip(t+slot*.54,period,.003,stepT);
     vec3 u=cross(dFdy(point),n)*dFdx(t)+cross(n,dFdx(point))*dFdy(t);
-    n=normalize(n-u*inversesqrt(max(1.e-14,dot(u,u)))*(.183*panel*bevel));
+    n=normalize(n-u*inversesqrt(max(1.e-14,dot(u,u)))*(.284*panel*bevel));
     lip+=.7*abs(bevel)*panel;
    }
   }
  }
  float dark=clamp(max(cut,edge*.77),.0,1.);
  float oxide=dist<17.?noise(point.xz*24.3):.5;
- colour*=vec3(1.,.959,.913)*(.91+.204*wear+.126*oxide+.259*lip);
- colour=mix(colour,vec3(.397,.386,.362)*(.89+.227*wear+.124*oxide),outer);
+ float grit=dist<6.?noise(point.xz*111.):.5;
+ float rust=smoothstep(.53,.81,.56*wear+.32*oxide+.12*grit)*(1.-lip*.63);
+ colour*=vec3(1.,.972,.941)*(.68+.254*wear+.21*oxide+.157*grit+.334*lip);
+ colour*=mix(vec3(1.),vec3(1.09,.72,.56),rust);
+ colour=mix(colour,vec3(.397,.386,.362)*(.61+.312*wear+.334*oxide+.222*grit),outer);
  colour*=1.-.84*dark;
- rough=mix(.462-.181*wet,.879,max(dark,outer));
- shine=(.104+.425*wet)*(1.-dark)*(1.-.72*outer);
+ rough=mix(.462-.181*wet+.221*rust,.879,max(dark,outer));
+ shine=(.104+.425*wet)*(1.-dark)*(1.-.72*outer)*(1.-.62*rust);
 }
 
 // Rigid-paving survey. Longitudinal UVs follow the lane, including on

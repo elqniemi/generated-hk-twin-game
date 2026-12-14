@@ -1,5 +1,6 @@
 #pragma once
 #include "pavement.hpp"
+#include "drainage.hpp"
 #include "lane_clearance.hpp"
 #include "lamp_catalog.hpp"
 #include "footway_collision.hpp"
@@ -365,16 +366,9 @@ struct Build:Layout{
    start=end;
   }
  }
- void patch(const Shape&f){
+ void patch(const Shape&f,Drainage*drainage=nullptr){
   if(f.p.size()<3||f.ends.empty())return;
-  vector<vector<array<float,2>>> rings;
-  int start=0;
-  for(int end:f.ends){
-   auto&ring=rings.emplace_back();ring.reserve(end-start);
-   for(int j=start;j<end;j++)ring.push_back({f.p[j].x,f.p[j].z});
-   start=end;
-  }
-  auto idx=mapbox::earcut<u32>(rings);
+  auto idx=streetTriangles(f);
   int finish=f.finish?f.finish:f.type;
   Paint color=material(finish);
   float level=top(f.type);
@@ -409,6 +403,7 @@ struct Build:Layout{
    auto&g=roads.get((a+b+c)/3.f,22);
    size_t start=g.v.size();
    Surface::groundPoly(g,{a,b,c},color,level,scale);
+   if(drainage&&f.layer==Land)drainage->overlay(a,b,c,f.type);
    if(f.finish)for(size_t j=start;j<g.v.size();j++){
     auto&v=g.v[j];
     v.uv=vec2(dot(v.pos,axis),dot(v.pos,out(axis)))*scale;
@@ -531,30 +526,6 @@ struct Build:Layout{
    if(limits)limits->push_back({p,q,f.layer==Planter?.165f:.055f,f.layer==Planter?.65f:.95f});
   });
  }
- void grating(const Mark&obs,const vector<Feature>&ways){
-  auto p=seat(obs.p);
-  float level=p.y-db.ground(p);
-  auto&m=close.get(p,13);
-  if(obs.type==1){
-   float size=.346f;
-   p.y+=.035f;
-   vec3 x=(db.floorPoint(p+X*size)-db.floorPoint(p-X*size))*.5f;
-   vec3 z=(db.floorPoint(p+Z*size)-db.floorPoint(p-Z*size))*.5f;
-   m.circle(p,x,z,{0x292d2e,METAL},18);
-   m.circle(p+Y*.003f,x*.94f,z*.94f,{0x656969,PLATE},18);
-   for(float k:{-.48f,.48f})m.rect(p+x*k+Y*.008f,x*.21f,z*.066f,rubber);
-   return;
-  }
-  vec3 n=towardRoad(p,ways),r=out(n);
-  auto cap=[&](float a,float b,float w,float h,float lift,Paint c){
-   auto v=p+r*a+n*b;
-   Surface::groundPoly(m,{v-r*w-n*h,v+r*w-n*h,v+r*w+n*h,v-r*w+n*h},c,level+lift,.84f);
-  };
-  cap(0,0,.323f,.25f,.028f,{0x555351,METAL});
-  cap(0,0,.296f,.214f,.031f,{0x141819,PLAIN});
-  for(int j=-4;j<=4;j++)cap(.061f*j,0,.011f,.21f,.035f,{0x656764,METAL});
-  cap(0,0,.292f,.015f,.038f,{0x555758,METAL});
- }
  void planting(const Mark&f,vector<Obstruction>*limits=nullptr){
   auto p=seat(f.p);
   auto&m=fixtures.get(p,22);
@@ -630,8 +601,9 @@ struct Build:Layout{
    else if(item.kind==Lamp&&quality>0)item.lamp(fixtures.get(item.p,24),&close.get(item.p,11),quality);
    else item.build(fixtures.get(item.p,24),quality);
   }
+  Drainage drainage(*this,ways,close,batch?*batch:local);
   for(auto&f:map.paths){
-   if(f.layer<=3)patch(f);
+   if(f.layer<=3)patch(f,&drainage);
    else if(f.layer==PaintLine||f.layer==YellowBox)line(f);
    else if((f.layer==Fence&&f.type==2)||f.layer==Planter)rail(f,limits);
   }
@@ -639,7 +611,6 @@ struct Build:Layout{
    if(f.layer==Tree&&inApproach(seat(f.p),f.radius+.28f))continue;
    switch(f.layer){
     case Arrow:symbol(f);break;
-    case Drain:grating(f,ways);break;
     case Tree:planting(f,limits);break;
    }
   }

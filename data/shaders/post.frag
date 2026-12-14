@@ -137,7 +137,8 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  float range=length(p);
  // The far plane is known to be level. Re-intersect it instead of
  // amplifying quantisation in the 24-bit depth buffer at low angles.
- if(d.y<-.00001&&range>82.){
+ float errorBound=clamp(.24+range*range*.00000039,.24,3.);
+ if(d.y<-.00001&&range>82.&&abs(p.y+eye.y-.69)<errorBound){
   float plane=(eye.y-.69)/(-d.y);
   p=mix(p,d*plane,smoothstep(82.,148.,range));
   range=length(p);
@@ -156,8 +157,9 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  vec4 h=vp*vec4(ray,0.);
  vec2 target=h.xy/max(.01,h.w)*.5+.5;
  vec2 delta=target-screen;
+ float lowView=1.-smoothstep(39.,225.,eye.y);
  float hit=1.;
- if(quality>0&&range<1550.){
+ if(quality>0&&range<1220.&&lowView>.01){
   float prev=0.;
   float limit=quality>=2?5.:3.;
   for(int j=0;j<5;j++){
@@ -184,10 +186,10 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  vec4 sampleColour=textureLod(scene,u,lod);
  vec3 spec=sampleColour.rgb;
  float fresnel=pow(max(0.,1.-abs(d.y)),2.35);
- float weight=(.143+.52*fresnel)*coverage;
+ float weight=(.144+.524*fresnel)*coverage*mix(.19,1.,lowView);
  weight*=1.-smoothstep(.74,.959,sampleColour.a);
  vec3 reflected=mix(colour,spec*vec3(.746,.828,.862),weight);
- if(day<.67&&quality>0){
+ if(day<.67&&quality>0&&range<3730.){
   // A second, rougher lobe picks up bright waterfront sources under a
   // wide range of facet angles. Use the actual HDR image, including ships.
   vec3 horizon=vec3(ray.x,.011+.036*chop.z+.031*chop.w,ray.z);
@@ -197,10 +199,25 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
   vec3 source=textureLod(scene,edge,1.257+abs(chop.z)*.761).rgb;
   vec3 bright=max(vec3(.0),source-(.212+.76*day));
   float sparkle=smoothstep(-.625,.466,chop.z+.653*chop.w);
-  float tail=(1.-smoothstep(.067,.578,abs(d.y)))*cov*(1.-day);
-  reflected+=bright*tail*(.088+.683*sparkle);
+  float tail=(1.-smoothstep(.067,.578,abs(d.y)))*cov*(1.-day)*mix(.13,1.,lowView);
+  reflected+=bright*tail*(.119+.817*sparkle);
+  // A low, luminous source such as a passenger saloon can occupy only
+  // one coarse ray interval. Integrate its broader reflection separately
+  // at ferry-window height, using the measured depth to reject sky hits.
+  if(range<321.&&lowView>.05&&ray.y>.013){
+   float t=(4.07+chop.z*3.1)/ray.y;
+   float f=t*h.w/max(.001,z+t*h.w);
+   vec2 nearUV=screen+delta*f;
+   float measured=linearDepth(textureLod(depthTex,nearUV,0.).x);
+   float agreement=abs(measured/(z+t*h.w)-1.);
+   float glow=1.-smoothstep(.041,.192,agreement);
+   float clip=smoothstep(.01,.06,min(min(nearUV.x,1.-nearUV.x),min(nearUV.y,1.-nearUV.y)));
+   vec3 picked=textureLod(scene,nearUV,1.854).rgb;
+   vec3 windows=max(vec3(.0),picked-(.217+.419*day));
+   reflected+=windows*glow*clip*up*lowView*(.334+.705*sparkle)*(1.-smoothstep(215.,321.,range));
+  }
  }
- reflected+=max(vec3(.0),spec-vec3(.44+.43*day))*coverage*(.275+.387*fresnel);
+ reflected+=max(vec3(.0),spec-vec3(.44+.43*day))*coverage*(.275+.387*fresnel)*mix(.148,1.,lowView);
  return reflected;
 }
 void main(){

@@ -300,26 +300,44 @@ vec4 waterlineShade(vec3 tint,vec2 st){
 // two phases and their amplitudes correspond to the displaced vertex grid.
 vec4 harbourChop(vec2 p,float range,float elevation){
  float wind=.71+.438*cloud;
- float footprint=range*.00113/max(.054,abs(elevation));
+ float footprint=range*.00107/max(.08,abs(elevation));
+ float aerial=smoothstep(43.,274.,eye.y);
+ float offshore=smoothstep(54.,135.,range);
+ if(quality==0){
+  // Four directions and one procedural current for the phone renderer.
+  vec4 phase=vec4(.117,.337,-.536,1.036)*p.x+vec4(.254,-.126,.671,.592)*p.y
+            -time*vec4(1.656,1.879,2.902,3.421);
+  float shear=noise(p*.103-time*vec2(.073,.111))-.5;
+  vec4 wave=cos(phase+shear*vec4(.788,1.471,3.146,5.873));
+  vec2 slope=vec2(dot(wave,vec4(.012,.017,-.022,.031)),dot(wave,vec4(.026,-.008,.026,.016)));
+  float gain=(1.-.77*aerial)*(1.-smoothstep(3.,16.,footprint));
+  return vec4(-wind*slope,dot(wave,vec4(.163)),shear)*gain;
+ }
+ // The long waves spread into irregular packets as wind and current
+ // vary across the harbour. The near mesh uses unwarped swell phases.
+ vec2 flow=vec2(noise(p*.031+time*vec2(.052,-.014)),
+                noise(p*.044-time*vec2(.024,.068)))-.5;
+ vec2 q=p+flow*(8.4*offshore);
  const vec4 kx=vec4(.117,.337,-.536,1.036);
  const vec4 kz=vec4(.254,-.126,.671,.592);
- vec4 phase=kx*p.x+kz*p.y-time*vec4(1.656,1.879,2.902,3.421);
+ vec4 phase=kx*q.x+kz*q.y-time*vec4(1.656,1.879,2.902,3.421);
+ phase.zw+=flow*5.16;
  vec4 crest=sin(phase);
- vec4 amplitude=vec4(.087,.049,.036,.024)*wind;
+ vec4 amplitude=vec4(.087,.049,.036,.024)*wind*(.849+flow.xyyx*vec4(.82,-.94,.72,-.65));
  vec4 fade=1.-smoothstep(vec4(3.21,2.89,1.58,.89),vec4(16.,13.,6.15,4.42),vec4(footprint));
  vec4 swell=amplitude*fade*cos(phase)*(1.+.263*crest);
  vec2 slope=-vec2(dot(swell,kx),dot(swell,kz));
  float height=dot(crest,fade*vec4(.29,.181,.227,.162));
  float grain=0.;
- if(footprint<2.71){
+ if(footprint<3.12){
   // Shorter waves refract around the larger crests. Their directions
   // are deliberately incommensurate to avoid a regular interference grid.
-  vec2 q=p+vec2(crest.x+.46*crest.y,crest.z-.62*crest.w)*.764;
+  q+=vec2(crest.x+.46*crest.y,crest.z-.62*crest.w)*.764;
   const vec4 a=vec4(1.723,-1.537,3.169,1.31);
   const vec4 b=vec4(1.418,2.802,-2.16,6.382);
   vec4 ripple=q.x*a+q.y*b-time*vec4(4.679,5.599,6.133,7.994);
   vec4 chop=cos(ripple);
-  vec4 shortFade=1.-smoothstep(vec4(.413,.236,.22,.11),vec4(2.71,1.631,1.219,.689),vec4(footprint));
+  vec4 shortFade=1.-smoothstep(vec4(.413,.236,.22,.11),vec4(3.12,2.15,1.42,.72),vec4(footprint));
   vec4 shortWave=vec4(.0131,.0093,.0069,.0038)*wind*shortFade*chop;
   slope-=vec2(dot(shortWave,a),dot(shortWave,b));
   height+=dot(shortFade*chop,vec4(.092,.074,.061,.053));
@@ -331,7 +349,16 @@ vec4 harbourChop(vec2 p,float range,float elevation){
    grain=dot(detail,vec2(.507,.61))*small;
   }
  }
- return vec4(slope,height,grain);
+ if(quality>0&&offshore>.0){
+  // Resolve short crosswind ripples into a broader lobe at low angles.
+  // Never leave an isolated pair of periodic waves on the distant sea.
+  vec2 drift=vec2(.143,-.081)*time;
+  vec2 ripple=vec2(noise(q*.367-drift),noise(q*.491+drift.yx))-.5;
+  float strength=offshore*(1.-smoothstep(6.,21.,footprint));
+  slope+=ripple*(.097*strength);
+  grain+=dot(ripple,vec2(.317,.223))*strength;
+ }
+ return vec4(slope*(1.-.73*aerial),height*(1.-.63*aerial),grain*(1.-.71*aerial));
 }
 
 vec3 harbourColour(vec3 p,vec3 toEye,float range,vec3 sunDirection,float visibility){
@@ -343,17 +370,28 @@ vec3 harbourColour(vec3 p,vec3 toEye,float range,vec3 sunDirection,float visibil
  vec3 skyLight=quality>0?sky(r):airColor();
  vec3 body=mix(vec3(.015,.052,.081),vec3(.046,.241,.247),day);
  body*=.88+.29*chop.z+.34*chop.w;
- float view=.113+.497*grazing;
+ float view=.133+.489*grazing;
  vec3 colour=mix(body,skyLight,view);
  // Surface facets turned away from the sky show the deeper water.
  float exposed=smoothstep(-.116,.068,r.y);
- colour*=.731+.269*exposed;
- float scatter=smoothstep(.363,.876,chop.z+chop.w*.53);
- colour+=vec3(.081,.161,.158)*scatter*(.51+.63*day);
+ colour*=.793+.207*exposed;
+ float scatter=smoothstep(.466,.819,chop.z+chop.w*.53);
+ colour+=vec3(.025,.056,.055)*scatter*(.51+.63*day);
  float alignment=clamp(dot(sunDirection,r),0.,1.);
  float glare=exp2((alignment-1.)*1291.)+.18*exp2((alignment-1.)*111.);
  vec3 sunTint=weather==4?vec3(1.,.643,.302):vec3(1.,.935,.795);
  colour+=sunTint*glare*(weather==4?1.197:1.518*day*day)*(1.-.918*cloud);
+ if(quality>0&&eye.y>32.){
+  // Patches of sheltered water between gusts are perceptible from
+  // towers even when the small waves cover less than a screen pixel.
+  vec2 drift=time*vec2(.0071,-.0024);
+  vec2 axis=mat2(.921,.39,-.39,.921)*p.xz;
+  float gust=noise(axis*vec2(.0064,.0166)-drift);
+  float streak=noise(axis*vec2(.0217,.131)+gust*.83-drift*2.7);
+  float aerial=smoothstep(32.,193.,eye.y);
+  float energy=.211*(gust-.5)+.172*(streak-.5)+.162*chop.w;
+  colour*=1.+aerial*energy;
+ }
  colour*=visibility;
  float density=weather==1?.000219:weather==3?.00101:.000526;
  return mix(colour,airColor(),1.-exp(-range*density));

@@ -1,4 +1,5 @@
 #pragma once
+#include "ferry_terminal.hpp"
 namespace ferry::pier {
 // Build the gate and the footway from the same mitred walk used for
 // collision. The door itself belongs to the vessel and retracts with it.
@@ -49,12 +50,13 @@ struct Concourse {
   auto d=unit(horiz(b-a)),n=out(d);
   bool covered=walk.stop.building==kowloon&&i==3;
   float run=dist(a,b);
-  auto material=i==1?Paint(0x909897,PLATE):covered?Paint(0xd2cabb,TERRAZZO):Paint(0xc3bfb0,SLAB);
+  auto material=i==1?Paint(0x909897,PLATE):covered?Paint(0xd2cabb,TERRAZZO):Paint(0xbab9b1,HILL_SLAB,-half);
   auto flr=[&](float x,float z,float y=0.f){return mix(a+u*x,b+v*x,z)+Y*y;};
   auto strip=[&](float x,float w,float y,Paint c){
    m.quad(flr(x-w,0,y),flr(x+w,0,y),flr(x+w,1,y),flr(x-w,1,y),c,{0,0},{2*w*half,run});
   };
-  m.quad(a-u,a+u,b+v,b-v,material,{0,0},{1.63f,run*.486f});
+  if(i==1||covered)m.quad(a-u,a+u,b+v,b-v,material,{0,0},{1.63f,run*.486f});
+  else m.quad(a-u,a+u,b+v,b-v,material,{-1,run},{1,0});
   m.quad(a-u-Y*.316f,b-v-Y*.316f,b+v-Y*.316f,a+u-Y*.316f,concrete);
   if(i==1){
    m.quad(a+u-Y*.316f,a-u-Y*.316f,a-u,a+u,concrete);
@@ -117,7 +119,7 @@ struct Concourse {
   if(!lod)return;
   m.rect(p+normal*.071f,r*width,Y*height,trim);
   m.rect(p+normal*.078f-Y*(height*.448f),r*width,Y*.039f,stripe);
-  if(lod==2&&!db.glyphs.empty())m.sign(p+normal*.085f+Y*.018f,r,width-.14f,height*.823f,text,0xfffcf4,1.27f);
+  if(lod==2&&!db.glyphs.empty())m.sign(p+normal*.085f+Y*.018f,r,width-.14f,height*.864f,text,0xfffcf4,.948f);
  }
  void canopy(){
   auto p=walk.stop.gate,d=walk.stop.axis,n=out(d)*walk.stop.side;
@@ -147,7 +149,7 @@ struct Concourse {
    for(float t:{-1.f,1.f})m.box(q+d*(t*1.536f)-Y*.212f,d,2.844f,.043f,.114f,lamp);
   }
   m.box(p+Y*3.335f,d,9.19f,.144f,.177f,inox);
-  board(p+front*3.82f+Y*2.675f,front,2.57f,.579f,dest.zh+"|"+dest.name);
+  board(p+front*3.82f+Y*2.675f,front,2.845f,.687f,dest.zh+"|"+dest.name);
   board(p+n*1.385f+Y*2.65f,-n,3.375f,.602f,walk.stop.zh+"|"+walk.stop.name);
   if(lod==2){
    m.light(p+Y*2.922f,rgb(0xffe6be)*.48f,5.15f);
@@ -169,12 +171,22 @@ struct Concourse {
   m.box(p+Y*(hallHeight+.063f),d,run+.27f,.18f,2*half+.48f,porcelain);
   for(float side:{-1.f,1.f}){
    auto w=p+r*(side*(half+.071f));
-   m.box(w+Y*(hallHeight*.5f),d,run+.19f,hallHeight+.18f,.234f,{0xe3dacc,SLAB,.092f});
+   m.box(w+Y*(hallHeight*.5f),d,run+.19f,hallHeight+.18f,.234f,{0xe3dacc,MOSAIC,.092f});
    m.box(w+Y*.47f-r*(side*.118f),d,run,.94f,.065f,trim);
    m.box(w+Y*.964f-r*(side*.124f),d,run,.064f,.067f,stripe);
    if(lod){
     m.bar(w-d*7.923f+Y*.887f-r*(side*.219f),w+d*7.923f+Y*.887f-r*(side*.219f),.065f,.071f,inox);
     for(int i=-4;i<=4;i++)m.box(w+d*(i*1.975f)+Y*1.4f-r*(side*.128f),d,.081f,2.81f,.071f,edge);
+    // Both signs are face-on to the passage. Their arrows always point
+    // to the physical destination, even along the opposite wall.
+    for(float sense:{-1.f,1.f}){
+     auto arrow=d*sense;
+     auto c=w-arrow*3.91f+Y*1.871f-r*(side*.212f);
+     board(c,-r*side,3.346f,.823f,sense>0?"出口|Salisbury Road":"中環|Central");
+     auto tip=c+arrow*1.437f-r*(side*.091f);
+     m.rect(tip-arrow*.218f,arrow*.294f,Y*.072f,stripe);
+     m.tri(tip,tip-arrow*.181f+Y*.174f,tip-arrow*.181f-Y*.174f,stripe);
+    }
    }
    auto end=p+d*(side*run*.5f);
    m.box(end+Y*2.775f,r,3.929f,.39f,.39f,trim);
@@ -192,6 +204,11 @@ struct Concourse {
  void build(){
   for(size_t i=1;i<walk.line.size();i++)walkway(i);
   canopy();passage();
+  if(lod)switch(walk.stop.building){
+   case kowloon:terminal::kowloon(m,lod==2);break;
+   case 1109182693:terminal::cheungChau(m,lod==2);break;
+   case 1103046964:terminal::pengChau(m,lod==2);break;
+  }
  }
 };
 }

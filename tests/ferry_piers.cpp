@@ -46,12 +46,13 @@ void sailing(){
 void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
  auto&stop=walk.stop;
  city.tiles.clear();pedestrianTiles(city,stop.shore);pedestrianTiles(city,stop.gate);
- Mesh pier;
- ferry::pierMesh(pier,key((stop.shore+stop.gate)*.5f),2);
- require(!pier.idx.empty(),"empty pier");
- std::cout<<stop.name<<" "<<pier.idx.size()/3<<" faces, "<<pier.boxes.size()<<" fixtures\n";
  vector<Mesh> objects;
- objects.push_back(std::move(pier));
+ for(int lod:{0,1,2}){
+  auto&pier=objects.emplace_back();
+  ferry::pierMesh(pier,key((stop.shore+stop.gate)*.5f),lod);
+  require(!pier.idx.empty(),"empty pier");
+  if(lod==2)std::cout<<stop.name<<" "<<pier.idx.size()/3<<" faces, "<<pier.boxes.size()<<" fixtures\n";
+ }
  int layer=stop.building==1108244376?24:stop.building==1103121045?59:
            stop.building==1103121206?60:stop.building==1103121430?61:0;
  if(layer){
@@ -87,7 +88,15 @@ void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
   }
   std::reverse(lane.begin(),lane.end());
  }
- auto dir=unit(horiz(stop.boardingPoint(ferry::spec(walk.crossing))-stop.gate));
+ auto handoff=stop.boardingPoint(ferry::spec(walk.crossing));
+ auto dir=unit(horiz(handoff-stop.gate));
+ // Probe across the waiting bay as well as along the approach. A post
+ // beside the ramp can otherwise pass a centreline-only walking test.
+ for(float shift:{0.f,-.74f,.74f}){
+  auto side=stop.axis*shift;
+  fitout::Passage through(stop.gate+side,handoff+side);
+  for(auto&object:objects)require(!through.obstructed(object),stop.name+" obstructed boarding bridge");
+ }
  Walker w;w.place(stop.gate,0);
  bool stopped=false;
  for(int i=0;i<60;i++)if(!w.move(city,dir*.055f)){stopped=true;break;}

@@ -1,4 +1,5 @@
 #pragma once
+#include "ferry_terminal.hpp"
 
 // On several public 3DS sheets the sea-facing end has only a flat grey
 // patch in the atlas. Use the actual limits of those walls and keep the
@@ -205,8 +206,20 @@ struct Piers {
  static void build(Mesh&m,int layer,bool close){
   switch(layer){
   case 58:arcade(m,{-610.5f,0,3406.19f},{-631.44f,0,3400.62f},14,6,close,false);break;
-  case 59:arcade(m,{-513.56f,0,3433.94f},{-533.06f,0,3428.38f},13.7f,6,close,false);break;
-  case 60:arcade(m,{-417.38f,0,3466.12f},{-436.62f,0,3459.56f},14,6,close,false);break;
+  case 59:
+   arcade(m,{-513.56f,0,3433.94f},{-533.06f,0,3428.38f},13.7f,6,close,false);
+   ferry::terminal::gallery(m,{-537.f,0,3431.1875f},{-557.5f,0,3499.125f},
+                           4.1f,13.735f,16,ferry::terminal::Hall::Central5,close);
+   ferry::terminal::gallery(m,{-531.875f,0,3503.4375f},{-511.625f,0,3438.8125f},
+                           4.1f,13.735f,15,ferry::terminal::Hall::Central5,close);
+   break;
+  case 60:
+   arcade(m,{-417.38f,0,3466.12f},{-436.62f,0,3459.56f},14,6,close,false);
+   ferry::terminal::gallery(m,{-440.875f,0,3462.5f},{-463.6875f,0,3525.5f},
+                           4.11f,13.965f,15,ferry::terminal::Hall::Central6,close);
+   ferry::terminal::gallery(m,{-441.25f,0,3541.0625f},{-416.0625f,0,3471.25f},
+                           4.11f,13.965f,17,ferry::terminal::Hall::Central6,close);
+   break;
   case 61:{
    vec3 a(-318.75f,0,3504.94f),b(-344.62f,0,3494.38f);
    arcade(m,a,b,15.37f,4,close,true);

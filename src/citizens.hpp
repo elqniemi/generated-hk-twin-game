@@ -96,7 +96,17 @@ struct Cycle {
    }
   }
  };
- void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,bool working=false,const Pose*practice=nullptr)const{
+ static Pose sample(const vector<Pose>&cycle,float t){
+  float phase=fract(t)*float(cycle.size());
+  int index=min(int(phase),int(cycle.size())-1);
+  const Pose&a=cycle[index],&b=cycle[(index+1)%cycle.size()];
+  Pose pose;
+  float s=phase-index;
+  for(int j=0;j<Bones;j++)pose[j]=a[j]+(b[j]-a[j])*s;
+  return pose;
+ }
+ void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,
+           bool working=false,const Pose*custom=nullptr,u32 shirt=0xd34f32)const{
   Look look(id,female);
   if(working){
    look.color[Top]=rgb(0x19191b);look.color[Pants]=rgb(0x262428);
@@ -108,18 +118,12 @@ struct Cycle {
   bool grip=clip==Grip||clip==GripPhone;
   bool phone=clip==Read||clip==Wait||clip==Browse||clip==GripPhone;
   const auto&cycle=working&&!service.empty()?service:motion[clip];
-  float phase=fract(t)*float(cycle.size());
-  int index=min(int(phase),int(cycle.size())-1);
-  const Pose&a=cycle[index],&b=cycle[(index+1)%cycle.size()];
-  Pose pose;
-  float s=phase-index;
-  for(int j=0;j<Bones;j++)pose[j]=a[j]+(b[j]-a[j])*s;
-  if(practice){
-   // A ball and the hand following it share the same world-scale rig.
-   pose=*practice;
+  Pose pose=custom?*custom:sample(cycle,t);
+  if(custom){
+   // World-scale poses keep hands aligned with the ball or register.
    look.width=look.height=look.depth=1.f;
    look.pack=look.jacket=look.tie=look.collar=look.mirror=false;
-   look.shortSleeves=true;look.color[Top]=rgb(0xd34f32);look.color[Pants]=rgb(0x263344);
+   look.shortSleeves=true;look.color[Top]=rgb(shirt);look.color[Pants]=rgb(0x263344);
   }
   vec3 pivot(0,female?1.553f:1.657f,female?.04f:.05f);
   vec3 fix=pose[4]*vec4(pivot,1);

@@ -14,7 +14,8 @@ struct FixtureMesh:Specialty {
  FixtureMesh(Mesh&m,const Plan&room,const Piece&item,int level):
   Specialty(m,room.at(item.x,0,item.z),item.face?rightOf(-float(item.face)*room.r):room.r),
   room(room),piece(item),lod(level),w(item.w),d(item.d),front(.5f*d),enamel(room.colors.bg),ink(room.colors.ink){}
- vec3 attendant()const{return at(-.099f,0,-front+.32f);}
+ vec3 attendant()const{return at(0,.002f,front-.926f);}
+ float tillX()const{return -w*.166f;}
  bool staffed()const{return piece.kind==Fixture::Checkout&&d>=1.215f&&w>=1.24f;}
  void checkout()const{
   // Register, split bagging counter and impulse purchases. The illuminated
@@ -30,7 +31,7 @@ struct FixtureMesh:Specialty {
    face(0,.521f,front-.031f,w-.12f,.526f,{0xece7db,PLAIN,.127f});
    signText(m,at(0,.527f,front-.021f),r,w-.216f,.266f,room.name,{pale(room.colors.bg)?room.colors.ink:room.colors.bg,LABEL,.084f});
   }
-  float screen=express?0.f:-w*.166f;
+  float screen=express?0.f:tillX();
   box(screen,.98f,mid-.041f,.341f,.061f,.245f,till);
   box(screen,1.076f,mid-.056f,.062f,.176f,.062f,trim);
   box(screen,1.212f,mid-.032f,.362f,.244f,.079f,till);
@@ -38,6 +39,19 @@ struct FixtureMesh:Specialty {
   label(screen,1.241f,mid+.017f,.274f,.043f,"WELCOME",0xeffeff,.983f);
   label(screen,1.183f,mid+.017f,.277f,.042f,"歡迎光臨",0xdffff8,.804f);
   if(!express){
+   // The inward-facing receipt display and keyboard are also visible
+   // through the end of the counter as a shopper passes the queue.
+   float keyboard=mid-.223f;
+   box(screen,.971f,keyboard,.242f,.043f,.108f,till);
+   if(lod){
+    face(screen,1.211f,mid-.077f,.331f,.212f,display);
+    m.text(at(screen,1.269f,mid-.082f),-r,Y,.043f,"TOTAL   $28.00",{0xe4f8d4,LABEL,.711f},.296f);
+    for(int k=0;k<3;k++){
+     face(screen,1.218f-k*.032f,mid-.082f,.251f-.044f*k,.009f,0x83a8ad);
+     for(int j=-4;j<=4;j++)m.rect(at(screen+.024f*j,.996f,keyboard+.031f*(k-1)),
+      r*.019f,n*.022f,j==4?Paint(0x5ba881):j==-4?Paint(0xd5a36d):Paint(0xd9d3be));
+    }
+   }
    box(screen+.36f,.966f,mid,.235f,.032f,.215f,rubber);
    m.rect(at(screen+.36f,.986f,mid),r*.178f,n*.149f,{0x355553,GLASS});
    m.rect(at(screen+.36f,.991f,mid),r*.171f,n*.006f,{0xf75b29,PLAIN,1.32f});

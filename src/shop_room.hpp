@@ -1,7 +1,7 @@
 #pragma once
 #include "shop_access.hpp"
 #include "shop_fixtures.hpp"
-#include "citizens.hpp"
+#include "shop_cashier.hpp"
 
 namespace retail {
 // One retained mesh per visible shop. The motor, glass leaves and clerk
@@ -165,6 +165,31 @@ struct RoomMesh {
   }
   // The door wash is separate from the lamp nearest the entrance.
   m.light(p(v.door,v.head()-.192f,.471f),v.tech()?vec3(.173f,.353f,.576f):vec3(.547f,.379f,.213f),3.57f);
+ }
+ // Suspend the department signs over the first metre of each island.
+ // They face shoppers entering the shop and people returning to the till.
+ void aisles()const{
+  if(!v.supermarket||v.ceiling<2.77f)return;
+  int i=0;
+  for(auto&piece:v.furniture){
+   if(piece.kind!=Fixture::Island)continue;
+   float x=piece.x,z=piece.z-.5f*piece.w+.389f;
+   float y=min(v.ceiling-.368f,2.452f),w=1.042f;
+   auto center=p(x,y,z);
+   for(float s:{-.342f,.342f})
+    box(x+s,(v.ceiling+y+.137f)*.5f,z,.008f,v.ceiling-y-.137f,.008f,metal);
+   box(x,y,z,w,.314f,.047f,edge);
+   for(float s:{1.f,-1.f}){
+    vec3 n=v.n*s,r=v.r*s;
+    auto front=center+n*.029f;
+    m.rect(front,r*(w-.019f),Y*.298f,{0xf4eedf,PLAIN,.293f});
+    m.rect(front-r*.361f+n*.004f,r*.281f,Y*.297f,belt);
+    m.text(front-r*.361f+n*.009f,r,Y,.176f,"0"+to_string(i+1),letter,.252f);
+    m.text(front+r*.137f+Y*.061f+n*.005f,r,Y,.112f,i%2?"乾貨":"零食",{0x192f3b,LABEL,.108f},.692f);
+    m.text(front+r*.137f-Y*.063f+n*.005f,r,Y,.071f,i%2?"NOODLES":"SNACKS",{0x264456,LABEL,.136f},.692f);
+   }
+   ++i;
+  }
  }
  // A small display card is attached to one pane. Technical and medical
  // shops keep the lower window clear for the equipment behind it.
@@ -344,13 +369,18 @@ struct RoomMesh {
    RNG rng(piece.id+1299);
    bool female=rng.yes(.57f);
    float phase=seconds*rng.range(.143f,.219f)+rng.f();
-   vec3 dir=unit(counter.n+v.n*rng.range(.09f,.31f));
-   crowd.people[female].draw(m,q,{out(dir),Y,dir},phase,piece.id,female,Crowd::level(d*(quality>=2?1.f:1.47f)),
-                             Cycle::Idle,0,true);
+   int detail=Crowd::level(d*(quality>=2?1.f:1.47f));
+   if(v.trade==Cafe){
+    vec3 dir=unit(counter.n+v.n*rng.range(.09f,.31f));
+    crowd.people[female].draw(m,q,{out(dir),Y,dir},phase,piece.id,female,detail,Cycle::Idle,0,true);
+   }else{
+    Cashier sale(crowd.people[female],female,phase,counter.tillX());
+    sale.draw(crowd,counter,piece.id,female,detail,phase);
+   }
   }
  }
  void build()const{
-  wall();floor();ceiling();glazing();
+  wall();floor();ceiling();aisles();glazing();
   for(auto&piece:v.furniture)FixtureMesh(m,v,piece,lod).build();
  }
 };

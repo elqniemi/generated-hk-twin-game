@@ -360,6 +360,33 @@ void passage(const Plan&v){
  check(trim(-5.4f,6.f)<3.35f,"rising walkway went through shop");
 }
 
+void checkoutMotion(){
+ Crowd crowd;crowd.load();
+ for(bool female:{false,true}){
+  auto&rig=crowd.people[female];
+  vec3 last{};
+  float x0=1,x1=-1,tap=0;
+  for(int i=0;i<=120;i++){
+   float t=i/120.f;
+   Cashier sale(rig,female,t,-.2573f);
+   auto&pose=sale.pose;
+   for(int side:{0,1}){
+    auto arm=anatomy::arm(female,side?-1.f:1.f);
+    int j=side?12:5;
+    auto offset=[&](int a,int b,vec3 p){return length((pose[a]-pose[b])*vec4(p,1));};
+    check(offset(2,j,arm.root)<.001f&&offset(j,j+1,arm.hinge)<.001f&&offset(j+1,j+2,arm.tip)<.001f,
+          "disconnected cashier arm");
+   }
+   auto p=sale.item;
+   if(i)check(distance(p,last)<.03f,"cashier animation pops");
+   check(p.y-.054f>1.f&&p.z>.39f&&p.z<.639f,"stock penetrated scanner or till");
+   x0=min(x0,p.x);x1=max(x1,p.x);tap=max(tap,sale.tap);
+   last=p;
+  }
+  check(x0<.04f&&x1>.213f&&tap>.94f,"cashier did not scan and key a price");
+ }
+}
+
 void businesses(Explore&game){
  // Actual map names and camera poses. Keep the routes discoverable at
  // normal walking height on the production surfaces, including two tight
@@ -407,6 +434,7 @@ void local(){
  Explore game;auto&city=game.city;
  game.rooms.init();surface::load();
  singleLeaf();
+ checkoutMotion();
  mappedStock();
  approach(game);district(game);
  for(int market=0;market<2;market++){

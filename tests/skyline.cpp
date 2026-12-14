@@ -43,6 +43,38 @@ bool same(const Mesh&a,const Mesh&b){
  }
  return true;
 }
+// The narrow fittings must still touch the source after simplification.
+// Test distance to the interior of a face as well as exposed roof edges.
+bool contact(const Mesh&host,vec3 p,float limit){
+ for(size_t i=0;i<host.idx.size();i+=3){
+  auto a=host.v[host.idx[i]].pos,b=host.v[host.idx[i+1]].pos,c=host.v[host.idx[i+2]].pos;
+  auto n=cross(b-a,c-a);
+  float area=len2(n);
+  if(area<1.e-10f||sq(dot(p-a,n))>area*sq(limit))continue;
+  auto edge=[&](vec3 u,vec3 v){
+   auto line=v-u;
+   return len2(p-u-line*clamp(dot(p-u,line)/len2(line),0.f,1.f))<sq(limit);
+  };
+  if(edge(a,b)||edge(b,c)||edge(c,a))return true;
+  if(dot(cross(b-a,p-a),n)>=0&&dot(cross(c-b,p-b),n)>=0&&dot(cross(a-c,p-c),n)>=0)return true;
+ }
+ return false;
+}
+void civic(const Mesh&host,int layer){
+ using L=landmark_detail::Lighting;
+ Mesh m;L::build(m,layer,1);
+ require(L::supported(layer)&&!m.idx.empty()&&m.idx.size()%6==0,"missing architectural lights");
+ require(m.boxes.empty()&&m.transparent.empty()&&m.lights.empty()&&m.idx.size()<=480,"civic light budget");
+ for(size_t i=0;i<m.idx.size();i+=6){
+  auto a=m.v[m.idx[i]].pos,b=m.v[m.idx[i+1]].pos,c=m.v[m.idx[i+2]].pos,d=m.v[m.idx[i+5]].pos;
+  require(len2(cross(b-a,d-a))>.0005f,"degenerate accent");
+  for(float t:{0.f,.5f,1.f}){
+   auto p=mix(a+d,b+c,t)*.5f;
+   require(contact(host,p,.116f),"unsupported fitting "+to_string(layer)+" #"+to_string(i/6));
+  }
+  for(auto p:{a,b,c,d})require(contact(host,p,.286f),"detached edge "+to_string(layer)+" #"+to_string(i/6));
+ }
+}
 void wheel(){
  using W=HarbourWheel;
  require(W::cabins==42,"gondola count");
@@ -214,6 +246,7 @@ int main(int argc,char**argv)try{
    auto b=bounds[lod]=checkMesh(mesh);
    require(all(greaterThanEqual(b.lo,s.lo-vec3(.8f)))&&all(lessThanEqual(b.hi,s.hi+vec3(.8f))),"geometry outside bounds "+s.name);
    if(!s.surveyed())continue;
+   if(s.layer==9||s.layer==10||s.layer==37)civic(mesh,s.layer);
    if(lod&&(s.layer==69||s.layer==147)){
     auto walk=s.geometry(skyline.models,1,true);
     auto wall=checkMesh(walk);

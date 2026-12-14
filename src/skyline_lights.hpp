@@ -1,4 +1,5 @@
 #pragma once
+#include "skyline_civic.hpp"
 
 // Small, untextured architectural lighting passes. The strip endpoints are
 // the ribs, floor breaks and crown vertices of the local survey meshes.
@@ -179,7 +180,7 @@ struct Lighting {
   band(m,ring,{-415.6f,0,4369.5f},287.2f,1.6f,{0xf6e0d1,PLAIN,2.23f});
  }
 
- static bool supported(int layer){return (layer>=0&&layer<=5)||layer==13||layer==Site::firstLayer+Site::PlusTower;}
+ static bool supported(int layer){return (layer>=0&&layer<=5)||layer==9||layer==10||layer==13||layer==37||layer==Site::firstLayer+Site::PlusTower;}
  static void build(Mesh&m,int layer,int quarter){
   switch(layer){
   case 0:bank(m);break;
@@ -188,6 +189,9 @@ struct Lighting {
   case 3:plaza(m,quarter);break;
   case 4:centre(m);break;
   case 5:cheungKong(m);break;
+  case 9:Civic::lantern(m);break;
+  case 10:Civic::exhibition(m);break;
+  case 37:Civic::museum(m);break;
   case Site::firstLayer+Site::PlusTower:Site::media(m,quarter!=0);break;
   }
  }

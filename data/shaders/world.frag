@@ -335,6 +335,7 @@ void main(){
   albedo=mix(photo,haze*(.68+.37*reflected.y),glass*fres*.53);
   if(E<0.){
    emit=.08-E*(1.-day);
+   windowsAtNight=civicLights(P,n,v,C.r,albedo,emit);
    albedo*=mix(vec3(1.,.84,.64),vec3(1.),day);
   }else{
    windowsAtNight=surveyLights(P,n,C,E,photo)*wall;

@@ -1,4 +1,4 @@
-# Victoria Harbour signs
+# Victoria Harbour signs and architectural lighting
 
 Look across the water from Tsim Sha Tsui at blue hour. The wide view shows the bands of light along Gloucester Road. On the Star Ferry from Central, the red Prudential sign marks the Kowloon end of the crossing. From Ozone, use the southern terrace for the Hong Kong Island elevations.
 
@@ -38,4 +38,23 @@ The test projects each post or wall bracket into both resolutions of its host. I
 ./build/harbour --at 623 91 3011 -3.09 .038 --drone --weather 0 --fov 47
 ./build/harbour --at 463 51 3005 0 .036 --drone --weather 5 --fov 51
 ./build/harbour --at 499 96 4171 3.112 .053 --drone --weather 2 --fov 36 --time 2
+```
+
+## Architectural lighting
+
+Watch the Hong Kong Convention and Exhibition Centre from a Star Ferry heading to Tsim Sha Tsui. The New Wing has an amber atrium under a dark curved roof, cooler reception bays and lights along the edge of the quay. At close range, the suspended lights shift behind the glass frames as the camera moves. The building shape comes from the survey. The lighting is an interpretation of [the waterfront roof](https://www.tourism.gov.hk/symphony/english/participating/participating_hk_05.html) and [a night view of the atrium](https://www.gmpmarmiegraniti.it/it/progetti/hong-kong-convention-and-exhibition-centre.asp).
+
+On the Kowloon side, look for the lantern above the [former railway clock tower](https://www.amo.gov.hk/en/historic-buildings/monuments/kowloon/monuments_43/index.html). Its four distant backlights align with the working clock seen on foot. Farther east, warm light catches the alternating facets of the Hong Kong Museum of Art. This adapts the [renovated cladding and glass galleries](https://design-anthology.com/story/hk-museum-art) to the older outline in the survey.
+
+The [light patterns](../data/shaders/city_lights.glsl) use the same metre coordinates in both material programs. They reuse the daytime texture and average subpixel features over the footprint of a pixel. These are exterior lighting effects. No interior room meshes, light maps or point lights are loaded. The [fittings](../src/skyline_civic.hpp) add 112 triangles at the convention centre, 40 at the museum and 16 at the clock tower. Each visible site adds one static batch after dusk. The [skyline check](../tests/skyline.cpp) verifies the attachment of each strip and marker to both resolutions of its host.
+
+Run these from the project root for the surface checks, the glass facade, the ferry view, the museum and the view from the Ozone terrace.
+
+```sh
+cmake --build build --target harbour_skyline
+./build/harbour_skyline
+./build/harbour --at 825 35 3620 3.05 .076 --drone --weather 0 --fov 47
+./build/harbour --surface ferry-star-1 --surface-ride --surface-time 229 --car-view 1 --yaw 1.04 --pitch .034 --weather 0 --fov 38
+./build/harbour --at 766 14 2912 .061 .044 --drone --weather 0 --fov 47
+./build/harbour --at -445.62 490 1765.28 2.595 -.17 --weather 0 --fov 45
 ```

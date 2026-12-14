@@ -74,3 +74,115 @@ vec3 surveyLights(vec3 P,vec3 n,vec3 C,float E,vec3 photo){
  float parapet=exp(-abs(P.y-E+.62)*1.89)*smoothstep(41.,95.,E-grade)*step(.26,style);
  return (suites+accent*parapet*1.04+baseWash)*timeOfDay;
 }
+
+// Integrate a repeated frame or light as its period drops below a pixel.
+// Dimensions are in metres on the host surface.
+float civicLine(float x,float pitch,float width,float pixel){
+ float t=abs(fract(x/pitch+.5)-.5)*pitch;
+ float coverage=clamp((.5*(width+pixel)-t)/pixel,0.,min(1.,width/pixel));
+ return mix(coverage,width/pitch,smoothstep(.35*pitch,1.08*pitch,pixel));
+}
+
+// Wan Chai. Local X runs along the harbour front and local Z goes
+// inland. Coordinates follow the survey axis and the atrium centre.
+vec3 conventionHall(vec3 P,vec3 n,vec3 view,vec3 photo){
+ vec2 v=P.xz-vec2(858.07,3820.235);
+ float x=dot(v,vec2(.99687,-.07906)),z=dot(v,vec2(.07906,.99687));
+ float a=abs(x),h=P.y;
+ vec3 dp=max(fwidth(vec3(x,h,z)),vec3(.035));
+ // At low resolution facet reduction tilts some lower windows by 30
+ // degrees. Keep these lit while rejecting the horizontal spandrels.
+ float tilt=smoothstep(27.5,33.5,h);
+ float wall=1.-smoothstep(mix(.565,.085,tilt),mix(.88,.51,tilt),abs(n.y));
+ float hall=(1.-smoothstep(31.3,34.4,a))*(1.-smoothstep(24.,30.,z));
+ // Reception lights show through the lower drum. The three
+ // spandrels fall at 12.2, 19.7 and 27.2 metres.
+ float canopy=civicLine(h-13.29,7.5,2.14,dp.y);
+ float bays=x+clamp(x,-1.,1.)*.63*z;
+ float pitch=dp.x+dp.z*.62;
+ float split=civicLine(bays+3.01,6.12,.42,pitch);
+ float mullion=civicLine(bays,1.53,.126,pitch);
+ float column=floor((bays+3.01)/6.12);
+ float circuit=hash(vec2(column,floor((h-6.92)/7.5)));
+ // A shallow second layer shifts behind the mullions on a crossing.
+ vec2 back=vec2(bays,h)-vec2(dot(view.xz,vec2(.99687,-.07906)),view.y)*3.81;
+ float strip=civicLine(back.y-11.04,7.5,.51,dp.y);
+ float spot=civicLine(back.x,2.945,.61,pitch);
+ float desk=civicLine(back.x+2.03,9.35,4.92,pitch);
+ float floorSlab=civicLine(back.y-5.73,7.5,1.25,dp.y);
+ float railings=civicLine(back.y-7.02,7.5,.117,dp.y);
+ float shade=1.-.84*floorSlab-.69*railings;
+ float service=smoothstep(.23,.553,circuit*.7+.46*desk);
+ float lamp=(.034+.276*circuit*service)*shade+strip*(.128+spot*3.88)*(.19+.81*service);
+ float room=(1.-.94*canopy)*(1.-.86*split)*(1.-.69*mullion)*lamp;
+ float glass=smoothstep(.085,.176,photo.b-photo.r);
+ vec3 cyan=mix(vec3(.051,.27,.54),vec3(.361,.97,.972),circuit);
+ float entry=1.-smoothstep(9.,31.,a);
+ vec3 front=mix(cyan*.68,vec3(1.,.352,.08)*(1.12+.56*desk),entry)*room*(.051+.949*glass);
+ float upper=smoothstep(29.1,29.8,h)*hall;
+ // Dark trusswork crosses a brighter set of suspended decks just
+ // inside the arch. The strongest light falls on the curved soffit.
+ float rib=civicLine(a,6.91,.944,dp.x)*smoothstep(3.,4.,a);
+ float transom=civicLine(h-30.19,7.60,.91,dp.y);
+ float brace=civicLine(h+abs(fract(x/6.91+.5)-.5)*5.9,7.60,.16,dp.y+.86*dp.x);
+ float steel=smoothstep(.206,.402,photo.r);
+ float frame=(1.-.91*rib)*(1.-.91*transom)*(1.-.79*steel)*(1.-.68*brace);
+ float ceiling=smoothstep(48.,66.,h+.0089*x*x);
+ float rail=civicLine(back.y-35.28,7.6,.68,dp.y);
+ float spread=1.-smoothstep(3.,31.,a);
+ float source=((.046+.36*spread)*shade+rail*(.34+2.85*spot))*(.65+.55*circuit);
+ vec3 amber=mix(vec3(1.,.28,.054),vec3(1.,.727,.385),ceiling);
+ vec3 lobby=amber*(source+.97*ceiling*ceiling)*(.015+.985*frame);
+ front=mix(front,lobby,upper);
+ float wing=smoothstep(28.,45.,a)*(1.-smoothstep(112.,157.,z));
+ float blue=smoothstep(34.,50.,h);
+ float roof=(.018+.52*wing)*blue*(1.-wall)*(.23+.77*abs(n.x));
+ vec3 flood=vec3(.036,.168,1.)*roof;
+ float lower=(1.-smoothstep(38.,50.,h))*(1.-smoothstep(75.,143.,z));
+ return front*wall*max(lower,upper)*smoothstep(5.3,6.6,h)+flood;
+}
+
+// HKMoA. The survey has a recessed central glazed gallery between a
+// straight stone wall on the west and a splayed east block.
+vec3 artMuseum(vec3 P,vec3 n){
+ float x=P.x;
+ float u=x<798.9?(x-720.625)*1.002:dot(P.xz-vec2(798.94,2840.19),vec2(.8589,-.5121));
+ float y=P.y;
+ vec2 pixel=max(fwidth(vec2(u,y)),vec2(.03));
+ float cove=smoothstep(752.76,753.11,x)*(1.-smoothstep(796.3,797.1,x));
+ float hall=cove*max(1.-smoothstep(758.,758.7,x),civicLine(y-16.5,5.,2.11,pixel.y));
+ float glass=max(hall,max(1.-smoothstep(12.12,12.41,y),smoothstep(31.28,31.67,y)));
+ float frame=(1.-.88*civicLine(u,1.8,.18,pixel.x))*(1.-.79*civicLine(y-12.31,1.48,.13,pixel.y));
+ float panel=floor(y/.938);
+ float relief=fract(y/.938);
+ float cut=fract(u/3.67+.5*mod(panel,2.));
+ float bounce=mix(max(0.,2.*relief-.5*cut),.794,smoothstep(.18,.93,pixel.y));
+ float light=.036+.229*bounce*bounce*(1.-smoothstep(14.,33.,y));
+ float suite=hash(vec2(floor(u/4.),floor(y/5.)));
+ vec3 box=mix(vec3(1.,.582,.237),vec3(.534,.756,1.),smoothstep(20.,34.,y));
+ vec3 windows=box*(.087+.58*suite)*(.11+.89*frame);
+ return mix(vec3(1.,.771,.54)*light,windows,glass)*smoothstep(.34,.88,n.z);
+}
+
+vec3 civicLights(vec3 P,vec3 n,vec3 view,float code,inout vec3 albedo,inout float emit){
+ int layer=int(code*255.+.5)-1;
+ if(day>=.71||(layer!=10&&layer!=37&&layer!=38&&layer!=9))return vec3(0.);
+ float night=1.-smoothstep(.09,.71,day);
+ vec3 light;
+ if(layer==9){
+  // At close range the live four-face clock covers these backlights.
+  vec2 q=P.xz-vec2(512.,2813.67);
+  float r=length(vec2(dot(q,n.zx*vec2(1.,-1.)),P.y-25.71));
+  float dial=1.-smoothstep(1.05,1.38,r);
+  float shaft=smoothstep(19.,33.,P.y)+exp(-abs(P.y-6.4)*.26);
+  float cornice=exp(-abs(P.y-30.62)*1.12)+exp(-abs(P.y-42.16));
+  light=vec3(1.,.409,.088)*(.011+.093*shaft+.22*cornice)+vec3(1.,.86,.52)*dial*1.58;
+  emit=mix(emit,.282,night);
+ }else{
+  light=layer==10?conventionHall(P,n,view,albedo):artMuseum(P,n);
+  if(layer==38)light*=smoothstep(719.,723.,P.x)*smoothstep(5.56,8.52,P.y)*.71;
+  emit=mix(emit,.026,night);
+  albedo*=mix(vec3(1.),layer==10?vec3(.31,.433,.639):vec3(.55,.614,.82),night);
+ }
+ return light*(night*night);
+}

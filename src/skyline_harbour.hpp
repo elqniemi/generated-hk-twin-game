@@ -15,6 +15,12 @@ struct Harbour {
   if(layer<56||layer>62)return {};
   return ferry::pier::edge(layer);
  }
+ static vec3 edgeNormal(const vector<vec3>&coast,size_t i){
+  auto p=coast[i];
+  auto a=out(unit(i?p-coast[i-1]:coast[1]-p));
+  auto b=out(unit(i+1<coast.size()?coast[i+1]-p:p-coast[i-1]));
+  return (a+b)/max(.84f,1.f+dot(a,b));
+ }
  static void quay(Mesh&m,int layer,bool close){
   auto coast=edge(layer);if(coast.empty())return;
   if(layer==61){
@@ -30,15 +36,9 @@ struct Harbour {
    wall(a,f);wall(f,c);wall(c,b);
   }
   float y=layer==10?4.65f:ferry::pier::quayHeight;
-  auto edgeNormal=[&](size_t i){
-   auto p=coast[i];
-   auto a=out(unit(i?p-coast[i-1]:coast[1]-p));
-   auto b=out(unit(i+1<coast.size()?coast[i+1]-p:p-coast[i-1]));
-   return (a+b)/max(.84f,1.f+dot(a,b));
-  };
-  auto a=at(coast.front(),y),u=edgeNormal(0);
+  auto a=at(coast.front(),y),u=edgeNormal(coast,0);
   for(size_t j=1;j<coast.size();j++){
-   auto b=at(coast[j],y),v=edgeNormal(j),r=unit(b-a);
+   auto b=at(coast[j],y),v=edgeNormal(coast,j),r=unit(b-a);
    float w=dist(a,b);
    auto l=at(a+u*.88f,y-.5f),h=at(b+v*.88f,y-.5f);
    auto endA=at(a+u*6.66f,-.87f),endB=at(b+v*6.66f,-.87f);

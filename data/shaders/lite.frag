@@ -90,7 +90,11 @@ void main(){
    a*=mix(vec3(.58,.68,.77),vec3(1.),day);
    emit=.08;
   }
-  if(E<0.){emit=.08-E*(1.-day);a*=mix(vec3(1.,.84,.64),vec3(1.),day);}
+  if(E<0.){
+   emit=.08-E*(1.-day);
+   windowsAtNight=civicLights(P,n,v,C.r,a,emit);
+   a*=mix(vec3(1.,.84,.64),vec3(1.),day);
+  }
  }else if(M==45||M==23){
   if(M==45&&length(diff.xz)<inner)discard;
   // Identical per-suite circuits in both material programs. Average a

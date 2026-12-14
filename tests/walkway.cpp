@@ -58,7 +58,11 @@ const Feature& feature(City&city,u32 id){
 }
 void shekO(City&city){
  load(city,{7290,47,8540});
- for(auto&entry:city.tiles)entry.second->hiking.load(entry.first,2,[](const nature::HillRun&,const nature::HillFlight*){});
+ for(auto&entry:city.tiles){
+  auto&t=*entry.second;
+  t.hiking.load(entry.first,2,[](const nature::HillRun&,const nature::HillFlight*){});
+  t.bank.load(entry.first);t.bank.fit(t.buildings);
+ }
  for(u32 id:{290009676u,290009678u}){
   auto&f=feature(city,id);
   auto path=f.p;
@@ -83,6 +87,45 @@ void shekO(City&city){
    std::reverse(path.begin(),path.end());walks++;
   }
  }
+ // Walk from the shore up the entire staircase, across the interface
+ // between the stair and deck and out onto the high trail, then back.
+ auto raw=nature::habitat().pack.decode({44,53});Reader reader(raw);
+ array<u8,1089> mask;reader.bytes(mask.data(),mask.size());
+ vector<vec3> rise;
+ while(reader.more()){
+  Feature f(reader);
+  if(f.sub==1&&f.id==406191507)rise=f.p;
+ }
+ auto&span=feature(city,290009676).p;
+ require(rise.size()==82&&dist(rise.back(),span.front())<.2f,"missing Shek O stair");
+ rise.insert(rise.end(),span.begin(),span.end());
+ rise.push_back(span.back()+unit(horiz(span.back()-span[span.size()-2]))*1.36f);
+ auto follow=[&](vector<vec3> path,float climb){
+  int contact=0;
+  for(int direction=0;direction<2;direction++){
+   Walker w;w.place(city.surfacePoint(path.front()),0);
+   float first=w.p.y;
+   for(size_t j=1;j<path.size();j++){
+    auto a=path[j-1],b=path[j];
+    int n=int(ceil(dist(a,b)/.05f));
+    for(int i=1;i<=n;i++){
+     auto p=mix(a,b,float(i)/n);float old=w.p.y;
+     require(w.move(city,horiz(p-w.p))&&dist(p,w.p)<.02f,"blocked village link");
+     require(w.mode==-1||(w.mode==-3&&dist(w.p,span.front())<4.8f),"left stair approach");
+     require(abs(old-w.p.y)<.27f,"discontinuous Shek O stair");
+     if(w.mode==-1)require(abs(w.p.y-city.surfaceHeight(p))<.002f,"missed Shek O contact");
+     contact+=w.p.y>db.ground(w.p)+.05f;samples++;
+    }
+   }
+   require(w.mode==-1&&abs(w.p.y-first)>climb,"incomplete village climb");
+   std::reverse(path.begin(),path.end());walks++;
+  }
+  return contact;
+ };
+ require(follow(rise,43.f)>6900,"lost stair treads");
+ vector<vec3> village;
+ for(auto&f:db.streets.load({45,53}))if(f.id==1307021992)village=f.p;
+ require(village.size()==13,"missing village approach");follow(village,16.f);
 }
 void route(City&city,u32 id,bool street=true){
  auto&f=feature(city,id);auto path=f.p;

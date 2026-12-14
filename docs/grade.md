@@ -10,6 +10,8 @@ The optional GIS step `python3 tools/hill_recovery.py` regenerates the source co
 
 Use `python3 tools/nature.py --routes` to replace only the trail membership table from the matching OpenStreetMap PBF snapshot. MacLehose, Hong Kong, Wilson and Lantau stage membership can overlap. A classified route also supplies a fallback for previously unmarked footways and tracks. Explicit surface tags keep precedence.
 
+The low coastal approach to the Shek O catchwater uses [stairway 406191507](https://www.openstreetmap.org/way/406191507), [footway 1307021992](https://www.openstreetmap.org/way/1307021992) and the [short link at the top](https://www.openstreetmap.org/way/658206232). The catchwater path is over 44 m above the lower landing. A full habitat bake includes these connections. To upgrade an older release, run `python3 tools/nature.py --shek-o` before the optional GIS step. The three 3D pedestrian network lines 270009494, 270009495 and 270014463 constrain the tight bends and village junction.
+
 ## How the fit works
 
 1. Preserve all supporting corners at surveyed landings, station entrances, quay cuts, vehicle and rail ties, low overpasses, tunnel approaches and occupied eaves. Form a weighted cross-section of each at-grade road. Nearby sections vote together at bends and junctions. Relax on the six adjacent edges of the terrain lattice, then round the displacement to two-centimetre units.
@@ -22,7 +24,7 @@ Use `python3 tools/nature.py --routes` to replace only the trail membership tabl
 
 The runtime caches 512 source pages and 1,024 small surface patches. Only affected resident rural pages allocate an absolute correction array. The near terrain and the distant 20 m samples share the corrected datum. The outer edges of coarse tiles retain the full fine spacing. A road or path polygon is clipped to the actual refined triangles under it. A one-sample halo keeps normals continuous at patch boundaries.
 
-The current rural release restores 10,364 control points in 283 tiles, including 12 corners of four surveyed bridge landings. Of these, 647 points also occur in the distant landscape. Some steep transitions remain where the two source elevation models disagree, where a route meets occupied urban terrain, or where the transport profile has higher confidence than the terrain.
+The current rural release restores 10,365 control points in 283 tiles, including 12 corners of four surveyed bridge landings. Of these, 647 points also occur in the distant landscape. Some steep transitions remain where the two source elevation models disagree, where a route meets occupied urban terrain, or where the transport profile has higher confidence than the terrain.
 
 Use the following native checks after rebuilding a pack.
 

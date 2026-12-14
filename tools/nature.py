@@ -22,6 +22,10 @@ LAND = {'wood':1, 'forest':1, 'orchard':1, 'scrub':2, 'heath':2,
 TRAILS = ('path', 'footway', 'pedestrian', 'track', 'steps')
 WALKS = ('Lugard Road', 'Harlech Road')
 BEACON = (3337.851, 4066.028)  # LandsD trig station 144
+# This stairway reaches the catchwater from a low coastal village. Its
+# lower flight and both footway links miss the upland habitat threshold.
+SHEK_O_STEPS = 406191507
+SHEK_O_LINKS = {1307021992, 658206232}
 
 def observations():
     if CACHE.exists() and CACHE.stat().st_mtime > SOURCE.stat().st_mtime:
@@ -215,6 +219,8 @@ def compile_map():
             continue
         name = t.get('name:en','')
         special = name in WALKS
+        if idx in SHEK_O_LINKS or idx == SHEK_O_STEPS:
+            continue  # Applied as a unit below, including in an incremental bake.
         if not special and not any(ground(*v)>20 and wild(*v) for v in p[::max(1,len(p)//8)]):
             continue
         if t.get('bridge','no')!='no' and not special and name!="Sir Cecil's Ride":
@@ -311,11 +317,36 @@ def compile_map():
     tiles[-32768,-32768] = b''.join(struct.pack('<IB',idx,kind) for idx,kind in sorted(main.items()))
     tiles[-32768,-32764] = path_finishes(ways)
     tiles[-32768,-32763] = memberships(ways)
+    shek_o_links(ways,tiles)
     print('Steps, beacons, rocks, posts, signs',counts,flush=True)
     pack('data/nature.hk.tmp',tiles)
     Path('data/nature.hk.tmp').replace('data/nature.hk')
 
-def update_metadata(finishes,routes):
+def shek_o_links(ways,tiles):
+    from inspect_tile import decode
+    names = {idx:(p,t) for idx,p,t in ways if idx == SHEK_O_STEPS or idx in SHEK_O_LINKS}
+    p,t = names[SHEK_O_STEPS]
+    if t['highway'] != 'steps' or len(p) < 70:
+        raise ValueError('Changed Shek O approach')
+    # Keep one shared mitre across the tight bends. The grade bake
+    # indexes every occupied tile, including the upper flight.
+    k = tile(*p[0])
+    raw = tiles.get(k) or bytes(1089)
+    steps = record(6,SHEK_O_STEPS,[(x,0,z) for x,z in p],1,a=1.65)
+    if steps not in raw:
+        if any(f[3] == SHEK_O_STEPS for f in decode(raw[1089:])):
+            raise ValueError('Changed Shek O steps, rebuild the nature layer')
+        tiles[k] = raw + steps
+    key = -32768,-32768
+    main = dict(struct.iter_unpack('<IB',tiles[key]))
+    for idx in SHEK_O_LINKS:
+        q,t = names[idx]
+        if t['highway'] != 'footway' or np.min(np.linalg.norm(p-q[0],axis=1)) > .2:
+            raise ValueError('Disconnected Shek O footway')
+        main[idx] = 2
+    tiles[key] = b''.join(struct.pack('<IB',idx,kind) for idx,kind in sorted(main.items()))
+
+def update_metadata(finishes,routes,shek_o):
     # Keep every terrain and route record of an existing release intact.
     # A full rebuild would also apply any local changes to the input DEM.
     import zlib
@@ -332,6 +363,8 @@ def update_metadata(finishes,routes):
         tiles[-32768,-32764] = path_finishes(ways)
     if routes:
         tiles[-32768,-32763] = memberships(ways)
+    if shek_o:
+        shek_o_links(ways,tiles)
     pack('data/nature.hk',tiles)
 
 if __name__ == '__main__':
@@ -339,8 +372,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--finishes', action='store_true', help='Refresh only mapped path finishes')
     parser.add_argument('--routes', action='store_true', help='Refresh only long-distance trail membership')
+    parser.add_argument('--shek-o', action='store_true', help='Include the surveyed Shek O stairway and approaches')
     args = parser.parse_args()
-    if args.finishes or args.routes:
-        update_metadata(args.finishes,args.routes)
+    if args.finishes or args.routes or args.shek_o:
+        update_metadata(args.finishes,args.routes,args.shek_o)
     else:
         compile_map()

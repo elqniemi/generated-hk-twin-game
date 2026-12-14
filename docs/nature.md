@@ -103,7 +103,7 @@ SDL_AUDIODRIVER=dummy LP_NUM_THREADS=4 xvfb-run -a "$GAME" --seed 852 --place ce
 
 The CPU test decodes every chunk, verifies indices and finite positions, and checks repeatability across different build orders and seeds. It checks all atlas cells, 64 tree profiles at four detail levels, terrain normals on both sides of the map origin, and the graded fork at Lo Fung Au. With the current street profiles loaded, the Walker test covers 22 spawns, the 123.27 m summit approach and 3,482.27 m of connected Lugard and Harlech roads in one walk. It also checks the walking elevation on 302.69 m of viaduct. The last two endpoints of the circuit are about 8 m apart at the two road entrances.
 
-The current pack contains 9,898 classified ways, 4,710 stair sections and 287 numbered distance posts. The importer skips one incomplete multipolygon in this extract.
+The current pack contains 9,900 classified ways, 4,711 stair sections and 287 numbered distance posts. This includes the [Shek O coastal stair and village footways](grade.md). The importer skips one incomplete multipolygon in this extract.
 
 The native tests ran on a shared llvmpipe host with four worker threads. At Sir Cecil’s Ride, High submitted 194,533 triangles and 191 draws. The prior build submitted 204,552 triangles and 180 draws. The extra groups allow small verge plants to drop out at short range.
 

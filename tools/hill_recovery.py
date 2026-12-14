@@ -21,6 +21,9 @@ from inspect_tile import all_tiles, decode
 # Shek O catchwater. Both landings connect to measured outdoor footways.
 SPANS = {290009676, 290009678}
 CONTOUR = {290000116, 290009677, 290000115}
+# 3DPN levels on the steep descent are independent of the OSM plan.
+# At the upper bend the 5 m terrain sample lands on the bank above it.
+DESCENT = {270009494, 270009495, 270014463}
 # The bases of these three small buildings on the Violet Hill approach,
 # the adjoining stairs and the two terrain surveys all agree. The previous
 # road envelope lowered the ground under them by about forty metres.
@@ -154,7 +157,7 @@ def catchwater(active, keep, seats):
     samples = []
     for _, features in all_tiles('paths'):
         for _, _, _, uid, _, _, _, p, _ in features:
-            if uid not in CONTOUR and uid not in SPANS:
+            if uid not in CONTOUR and uid not in SPANS and uid not in DESCENT:
                 continue
             if uid in SPANS:
                 p = p[[0, -1]]

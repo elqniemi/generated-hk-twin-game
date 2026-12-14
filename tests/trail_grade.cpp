@@ -65,6 +65,23 @@ void recovery(){
  require(abs(db.ground(violet)-277)<2.f&&db.ground(violet)-db.measured(violet)>30,"Violet Hill stair");
  for(auto p:{step,hk,violet})for(auto dir:{X,Z})
   require(abs(db.ground(p+dir)-db.ground(p-dir))<2.1f,"unrepaired cliff");
+ // The village and stair links meet below the catchwater. Here the
+ // previous road envelope put a 32 m cliff in a short pedestrian run.
+ Sample descent;
+ for(auto&f:db.paths.load({45,53}))if(f.id==270009494||f.id==270009495||f.id==270014463)
+  for(auto p:f.p)descent.add(db.ground(p)-p.y);
+ require(descent.count==65&&descent.peak<1.3f&&descent.rms()<.47,"displaced Shek O approach");
+ auto&ways=nature::habitat();
+ require(ways.path(1307021992)==2&&ways.path(658206232)==2,"missing hillside footway");
+ for(auto&f:highways::load({45,53}))if(f.id==1307021992)for(size_t j=1;j<f.p.size();j++){
+  auto a=f.p[j-1],b=f.p[j];int n=int(ceil(dist(a,b)/.15f));
+  float h=db.ground(a);
+  for(int i=1;i<=n;i++){
+   float next=db.ground(mix(a,b,float(i)/n));
+   require(abs(next-h)<.095f,"Shek O footway cliff");
+   h=next;
+  }
+ }
  std::cout<<count<<" recovered survey controls including "<<tied<<" bridge landing controls\n";
 }
 void paths(){

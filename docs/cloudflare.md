@@ -34,6 +34,13 @@ node tests/web-static.cjs 'http://127.0.0.1:8787/?safe=1' shots/cloudflare --fau
 python3 tests/serve-web.py build-web
 ```
 
+The touch tests launch at Macchina, drive the car, switch to drone mode, search for Central, rotate the screen and find 旺角 in the MTR directory. Chromium also injects two simultaneous contacts for movement, camera control and pinch zoom. The WebKit test uses its own tap events. Run these with Playwright Core and the matching browser executables. On a headless Linux machine, use `xvfb-run -a` for WebKit.
+
+```sh
+node tests/web-touch.cjs 'http://127.0.0.1:8787/' shots/touch
+BROWSER=webkit node tests/web-touch.cjs 'http://127.0.0.1:8787/?safe=1' shots/touch-webkit
+```
+
 For production, sign in to the Cloudflare account that manages `elmeriniemi.com`. Use the device option when working remotely. Check the target name and domain before deploying. Leave any unrelated DNS records or existing services in place.
 
 ```sh

@@ -95,7 +95,8 @@ var statusText=$('activity'),query=new URLSearchParams(location.search);
 var started=false,playing=false,failed=false,locations=false;
 const safe=query.get('safe')==='1';
 const touchMode=query.has('touch')?query.get('touch')==='1':
- navigator.maxTouchPoints>0&&(matchMedia('(pointer:coarse)').matches||!matchMedia('(any-pointer:fine)').matches);
+ (navigator.maxTouchPoints>0||'ontouchstart' in window)&&
+ (matchMedia('(pointer:coarse)').matches||!matchMedia('(any-pointer:fine)').matches);
 document.body.dataset.touch=touchMode?'1':'0';
 const resume=safe&&['play','places'].includes(query.get('resume'))?query.get('resume'):'';
 const windows=/^Win/i.test(navigator.userAgentData?.platform||navigator.platform);
@@ -219,6 +220,7 @@ $('copy').onclick=async function(){
 };
 function graphicsAlive(step){
  if(failed)return false;
+ if(touchMode)Module.touchViewport();
  const gl=Module.ctx;
  if(!gl||gl.isContextLost()){failure('WebGL context lost','lost');return false}
  if(playing||stage===stages[step])return true;

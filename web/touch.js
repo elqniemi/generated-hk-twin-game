@@ -99,7 +99,14 @@ if(touchMode){
  };
  // Keep the search and back row outside the canvas. Pointer conversion uses
  // the canvas bounding rectangle, even after rotation or keyboard resize.
+ let screenWidth=0,screenHeight=0;
  function layout(){
+  screenWidth=innerWidth;screenHeight=innerHeight;
+  // WebKit can keep the old CSS layout viewport for a rotation. Use the
+  // same dimensions as the renderer for the scene and both thumb zones.
+  document.body.style.setProperty('--pad-width',innerWidth+'px');
+  document.body.style.setProperty('--pad-height',innerHeight+'px');
+  root.classList.toggle('tall',innerHeight>innerWidth);
   const top=bar.hidden?0:bar.offsetHeight;
   canvas.style.setProperty('--pad-inset',top+'px');
   Module.touchInset=top;dimensions();
@@ -107,6 +114,7 @@ if(touchMode){
  // The Places and building launchers can open a panel before the first frame.
  // Measure the toolbar again when the game becomes visible.
  if(window.ResizeObserver)new ResizeObserver(layout).observe(bar);
+ layout();
  Module.touchPanel=id=>{
   tray(false);search.blur();search.value='';
   $('playPad').hidden=id!==0;bar.hidden=id===0;
@@ -204,7 +212,12 @@ if(touchMode){
  // bridge also fabricates mouse clicks and tries to cancel touchcancel.
  for(const event of ['touchstart','touchmove','touchend','touchcancel'])
   canvas.addEventListener(event,e=>e.stopImmediatePropagation(),{capture:true,passive:true});
- window.addEventListener('resize',()=>{reset();layout()});
+ // Some WebKit hosts rotate without delivering a resize event. Check
+ // the cached viewport at the start of the existing frame, with no timer.
+ Module.touchViewport=()=>{
+  if(screenWidth!==innerWidth||screenHeight!==innerHeight){reset();layout()}
+ };
+ window.addEventListener('resize',Module.touchViewport);
  window.addEventListener('blur',reset);
  document.addEventListener('visibilitychange',reset);
 }

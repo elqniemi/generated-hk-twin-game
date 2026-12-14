@@ -1,5 +1,5 @@
 // Test the shipped launcher, touch gestures and C++ actions in one mobile session.
-const {chromium}=require('playwright-core')
+const {chromium,webkit}=require('playwright-core')
 const assert=require('node:assert/strict')
 const {mkdirSync}=require('node:fs')
 const {join}=require('node:path')
@@ -9,7 +9,9 @@ async function check(){
  url.searchParams.set('enter','1')
  const folder=process.argv[3]||'shots/touch'
  mkdirSync(folder,{recursive:true})
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,
+ const useWebKit=process.env.BROWSER==='webkit'
+ const browser=useWebKit?await webkit.launch({headless:false,executablePath:process.env.WEBKIT||undefined}):
+  await chromium.launch({executablePath:process.env.CHROMIUM||undefined,
   args:['--enable-unsafe-swiftshader','--disable-dev-shm-usage','--enable-webgl']})
  try{
   const p=await browser.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true,deviceScaleFactor:2})
@@ -67,39 +69,48 @@ async function check(){
     }
    }
   })
-  const client=await p.context().newCDPSession(p)
-  const send=(type,touchPoints)=>client.send('Input.dispatchTouchEvent',{type,touchPoints})
-  const center=async(selector,id)=>{
-   const a=await p.locator(selector).boundingBox()
-   return {id,x:a.x+a.width/2,y:a.y+a.height/2}
+  // Multi-pointer injection uses Chromium's DevTools protocol.
+  let send
+  if(!useWebKit){
+   const client=await p.context().newCDPSession(p)
+   send=(type,touchPoints)=>client.send('Input.dispatchTouchEvent',{type,touchPoints})
+   const center=async(selector,id)=>{
+    const a=await p.locator(selector).boundingBox()
+    return {id,x:a.x+a.width/2,y:a.y+a.height/2}
+   }
+   const a=await center('#stick',1),b={x:510,y:172,id:2}
+   await send('touchStart',[a,b])
+   await send('touchMove',[{...a,y:a.y-60},{...b,x:b.x+65}])
+   await p.waitForFunction(()=>document.querySelector('#pace').textContent==='Sprint')
+   await send('touchMove',[{...a,y:a.y-90},{...b,x:b.x+85}])
+   await p.waitForFunction(()=>document.querySelector('#pace').textContent==='Boost')
+   await send('touchCancel',[])
+   await p.waitForFunction(()=>document.querySelector('#pace').textContent==='Move')
   }
-  const a=await center('#stick',1),b={x:510,y:172,id:2}
-  await send('touchStart',[a,b])
-  await send('touchMove',[{...a,y:a.y-60},{...b,x:b.x+65}])
-  await p.waitForFunction(()=>document.querySelector('#pace').textContent==='Sprint')
-  await send('touchMove',[{...a,y:a.y-90},{...b,x:b.x+85}])
-  await p.waitForFunction(()=>document.querySelector('#pace').textContent==='Boost')
-  await send('touchCancel',[])
-  await p.waitForFunction(()=>document.querySelector('#pace').textContent==='Move')
   await p.tap('#jump')
   await p.tap('#duck')
   const events=await p.evaluate(()=>window.gestures)
-  assert.ok(events.some(([k,x,y,f])=>k==='_harbourPad'&&y>.9&&f===3))
-  assert.ok(events.some(([k,i,x,y,dx])=>k==='_harbourInput'&&i===0&&dx>0))
+  if(send){
+   assert.ok(events.some(([k,x,y,f])=>k==='_harbourPad'&&y>.9&&f===3))
+   assert.ok(events.some(([k,i,x,y,dx])=>k==='_harbourInput'&&i===0&&dx>0))
+   console.log('PASS simultaneous stick and look, boost and cancellation')
+  }
   assert.ok(events.some(([k,n])=>k==='_harbourKey'&&n===32))
   assert.ok(events.some(([k,x,y,f])=>k==='_harbourPad'&&f===4))
   assert.deepEqual(events.filter(([k])=>k==='_harbourPad').at(-1).slice(1),[0,0,0])
-  console.log('PASS simultaneous stick and look, boost, cancellation, jump and slide')
+  console.log('PASS jump and slide')
   await p.tap('#padMore')
   await p.tap('#padFly')
   await mode('drone')
   assert.equal(await p.textContent('#jump'),'Rise')
   await p.tap('[data-key="M"]')
   await panel('map')
-  await send('touchStart',[{x:430,y:147,id:7},{x:499,y:151,id:8}])
-  await send('touchMove',[{x:410,y:148,id:7},{x:550,y:147,id:8}])
-  await send('touchEnd',[])
-  await p.waitForFunction(()=>window.gestures.some(([k,i,x,y,dx,dy])=>k==='_harbourInput'&&i===3&&dy>0))
+  if(send){
+   await send('touchStart',[{x:430,y:147,id:7},{x:499,y:151,id:8}])
+   await send('touchMove',[{x:410,y:148,id:7},{x:550,y:147,id:8}])
+   await send('touchEnd',[])
+   await p.waitForFunction(()=>window.gestures.some(([k,i,x,y,dx,dy])=>k==='_harbourInput'&&i===3&&dy>0))
+  }
   await p.fill('#padSearch','Central')
   await p.waitForFunction(()=>document.body.dataset.selection==='Central')
   await checkToolbar()

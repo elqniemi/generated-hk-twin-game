@@ -416,18 +416,9 @@ inline void parapet(Mesh&m,vec3 a,vec3 b,vec3 sideA,vec3 sideB,bool stone){
   p=q;
  }
 }
-// Terraces and ledges use the original 5 m DTM. Interpolate the same
-// rounded normals used by Surface::terrain on both sides of the trail.
+// Use the very same normal interpolation as the ground and paved roads.
 inline u32 groundNormal(vec3 p){
- float x=p.x*.2f,z=p.z*.2f;
- int i=int(floor(x)),j=int(floor(z));x-=i;z-=j;
- auto sample=[](int a,int b){
-  return unit(vec3(db.grid(a-1,b)-db.grid(a+1,b),10,db.grid(a,b-1)-db.grid(a,b+1)));
- };
- vec3 side=sample(i+1,j),end=sample(i,j+1);
- vec3 n=x+z<1?sample(i,j)*(1-x-z)+side*x+end*z:
-              sample(i+1,j+1)*(x+z-1)+side*(1-z)+end*(1-x);
- return packSnorm4x8(vec4(n,0));
+ return packSnorm4x8(vec4(db.groundNormal(p),0));
 }
 
 // Small pendent sprays grow out of the bank instead of passing through

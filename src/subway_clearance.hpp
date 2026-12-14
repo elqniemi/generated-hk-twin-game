@@ -44,7 +44,7 @@ inline float Network::subwayLanding(const Strip&s,vec3 p,vec3 d){
 // A subway is measured at floor level. Its height above datum does not
 // guarantee enough space for a roof below the terrain used by the game.
 // Measure cover across the full width, including the two tiled walls. The
-// terrain is piecewise planar on the 5 m grid split at x+z = 5n. Extrema
+// terrain is piecewise planar on the 2.5 m grid split at x+z = 2.5n. Extrema
 // therefore occur at a grid vertex or where an edge crosses a grid line.
 inline float cover(const Strip&s){
  auto side=out(s.axis())*s.half;
@@ -54,15 +54,15 @@ inline float cover(const Strip&s){
   sample(a);
   for(auto axis:{X,Z,X+Z}){
    float u=dot(a,axis),v=dot(b,axis);
-   for(float k=(floor(min(u,v)/5.f)+1)*5.f;k<max(u,v);k+=5.f)
+   for(float k=(floor(min(u,v)/Ground::step)+1)*Ground::step;k<max(u,v);k+=Ground::step)
     sample(mix(a,b,(k-u)/(v-u)));
   }
  };
  edge(s.a-side,s.a+side);edge(s.a+side,s.b+side);
  edge(s.b+side,s.b-side);edge(s.b-side,s.a-side);
  auto lo=min(s.a,s.b)-abs(side),hi=max(s.a,s.b)+abs(side);
- for(float x=ceil(lo.x/5.f)*5.f;x<hi.x;x+=5.f)
-  for(float z=ceil(lo.z/5.f)*5.f;z<hi.z;z+=5.f){
+ for(float x=ceil(lo.x/Ground::step)*Ground::step;x<hi.x;x+=Ground::step)
+  for(float z=ceil(lo.z/Ground::step)*Ground::step;z<hi.z;z+=Ground::step){
    vec3 p{x,0,z};auto q=foot(p,s.a,s.b);
    if(dot(p-s.a,s.axis())>=0&&dot(p-s.b,s.axis())<=0&&dist(p,q)<=s.half)sample(at(p,q.y));
   }

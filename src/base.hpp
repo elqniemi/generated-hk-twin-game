@@ -128,17 +128,17 @@ struct Pack{
 };
 struct Station{string code,zh,en,lines;vec3 platform,street;float yaw;};
 struct Route{string code;vector<int> stops;};
-struct Atlas{
- Pack terrain,blocks,streets,paths,metro,structures,traffic,access,stops;
+#include "grade.hpp"
+struct Atlas:Ground{
+ Pack blocks,streets,paths,metro,structures,traffic,access,stops;
  vector<Station> stations;vector<Route> lines;
  unordered_map<string,int> ids;
- map<Key,array<int16_t,1024>> dem;
  vector<int16_t> horizon;
  struct Glyph{vec2 uv;float width;};
  unordered_map<u32,Glyph> glyphs;
  vec2 glyphSize;
- void init(){
-  terrain.open("terrain");blocks.open("blocks");streets.open("streets");paths.open("paths");metro.open("metro");structures.open("structures");traffic.open("traffic");access.open("access");stops.open("stops");
+ void init(bool fit=true){
+  initGround(fit);blocks.open("blocks");streets.open("streets");paths.open("paths");metro.open("metro");structures.open("structures");traffic.open("traffic");access.open("access");stops.open("stops");
   {
    auto h=slurp("data/contours.hk");
    horizon.resize(3188*2401);
@@ -160,21 +160,6 @@ struct Atlas{
    for(size_t j=1;j<t.size();j++)rt.stops.push_back(ids.at(t[j]));lines.push_back(rt);
   }
   if(stations.size()!=98)throw std::runtime_error("Incomplete station data");
- }
- float grid(int x,int z){
-  Key k{x>>5,z>>5};
-  auto it=dem.find(k);
-  if(it==dem.end()){
-   string raw=terrain.decode(k);auto &d=dem[k];d.fill(0);
-   if(raw.size()==2048){memcpy(d.data(),raw.data(),2048);for(int i=1;i<1024;i++)if(i%32)d[i]+=d[i-1];}
-   return .1f*d[(x&31)+(z&31)*32];
-  }
-  return .1f*it->second[(x&31)+(z&31)*32];
- }
- float ground(vec3 p){
-  float x=p.x*.2f,z=p.z*.2f;int i=int(floor(x)),j=int(floor(z));x-=i;z-=j;
-  float a=grid(i,j),b=grid(i+1,j),c=grid(i,j+1),d=grid(i+1,j+1);
-  return x+z<1?a+(b-a)*x+(c-a)*z:d+(c-d)*(1-x)+(b-d)*(1-z);
  }
  vec3 floorPoint(vec3 p,float off=0){return at(p,ground(p)+off);}
  int nearest(vec3 p){

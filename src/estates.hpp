@@ -98,14 +98,14 @@ inline void portal(Mesh&m,Groups&details,const Feature&f,int quality){
  }
 }
 
-// Each 5 m terrain cell is split along x+z = 5n. Test all three families
+// Every subcell is split along x+z = 2.5n. Test all three families
 // of triangle edges and keep only bends that affect the wall footing.
 inline void followGround(vector<vec3>&path,vec3 a,vec3 b){
  float worst=.135f;
  vec3 bend{};
  auto crossings=[&](float start,float end){
   float lo=min(start,end),hi=max(start,end);
-  for(float v=5.f*(floor(lo*.2f)+1);v<hi;v+=5.f){
+  for(float v=Ground::step*(floor(lo/Ground::step)+1);v<hi;v+=Ground::step){
    float t=(v-start)/(end-start);
    if(t<.001f||t>.999f)continue;
    vec3 p=mix(a,b,t),q=db.floorPoint(p);

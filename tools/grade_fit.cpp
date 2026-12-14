@@ -89,8 +89,8 @@ void corridor(const Feature&f,int j){
   if(end>3.5f||abs(s)>half+5.25f)continue;
   float w=(1-smoothstep(half,half+5.25f,abs(s)))*(1-smoothstep(0.f,3.5f,end));
   w*=min(1.f,span*.36f)*(f.sub==6?.6f:1.f);
-  float h=db.ground(a+axis*t),own=db.grid(x,z);
-  if(h<1.38f||own<1.38f||abs(h-own)>1.65f+.2f*abs(s))continue;
+  float h=db.measured(a+axis*t),own=db.grid(x,z);
+  if(h<.9f||own<.9f||abs(h-own)>1.65f+.2f*abs(s))continue;
   float allowance=.026f*abs(s);
   v.weight+=w;
   v.delta+=w*clamp(h-own+clamp(own-h,-allowance,allowance),-1.f,1.f);
@@ -119,7 +119,7 @@ void relax(){
   auto&v=s[j];if(v.extent==0||v.pinned)continue;
   auto [x,z]=address(k,j);
   auto a=db.grid(x,z);
-  if(a<1.5f)continue;
+  if(a<.9f)continue;
   float shift=v.weight>0?v.delta/v.weight:0.f;
   work[(x+z)&1].push_back({&v,{&node(x-1,z),&node(x+1,z),&node(x,z-1),&node(x,z+1)},
    a+shift*.9f*min(1.f,v.weight),v.extent*(.27f+.59f*abs(shift))});
@@ -179,6 +179,6 @@ void save(const string&name){
 }
 int main(int argc,char**argv){
  if(argc!=2)throw std::runtime_error("Usage: harbour_grade_fit data/grade.hk");
- db.init();
+ db.init(false);
  ties();roads();relax();save(argv[1]);
 }

@@ -92,7 +92,7 @@ def verify(path):
     # Guard against building from a partial checkout, even when the missing
     # files are absent on both sides of the archive comparison.
     required.update("data/" + name for name in """
-        terrain.hk blocks.hk streets.hk paths.hk metro.hk structures.hk traffic.hk
+        terrain.hk grade.hk blocks.hk streets.hk paths.hk metro.hk structures.hk traffic.hk
         access.hk exits.txt atlas.hk atlas.jpg routes.hk stops.hk contours.hk letters.hk letters.png lines.txt stations.txt
         rail.hk citizens.hk sound.hk nature.hk indoor.hk landmarks.hk skyline.hk
         addresses.hk baristas.hk estates.hk facade_edges.hk facade_types.hk fitout.hk

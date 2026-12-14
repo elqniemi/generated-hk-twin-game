@@ -3,62 +3,21 @@
 #include "pavement.hpp"
 #include "highways.hpp"
 #include "quays.hpp"
+#include "drape.hpp"
 struct Surface{
- // Clip each road polygon to the DTM's two triangles per 5 m cell. A constant
- // centimetre offset then works even on steep slopes and at junctions.
+ // Paint, gutters, crossing bars and pavement use the same subcells
+ // as pedestrian feet, tyres and the ground mesh.
  static void groundPoly(Mesh&m,const vector<vec3>&p,Paint c,float lift,float scale,float bridge=0){
   if(p.size()<3)return;
-  vec3 low=p[0],high=p[0];
-  for(auto q:p){low=min(low,q);high=max(high,q);}
   if(bridge!=0){
    vector<vec3> q;for(auto v:p)q.push_back(db.floorPoint(v,lift+bridge));
    m.polygon(q,{},c,0,scale);return;
   }
-  // Generated pavements, paint and kerbs often cover several triangles on
-  // exactly the same plane. Test the height lattice before subdividing.
-  // This is lossless at the decimetre resolution of the terrain samples.
-  int x0=int(floor(low.x*.2f)),x1=int(floor(high.x*.2f));
-  int z0=int(floor(low.z*.2f)),z1=int(floor(high.z*.2f));
-  auto planar=[&](){
-   float start=db.grid(x0,z0),sx=db.grid(x0+1,z0)-start,sz=db.grid(x0,z0+1)-start;
-   for(int z=z0;z<=z1+1;z++)for(int x=x0;x<=x1+1;x++)
-    if(abs(db.grid(x,z)-(start+sx*(x-x0)+sz*(z-z0)))>.001f)return false;
-   return true;
-  };
-  if(planar()){
-   u32 j=m.v.size();
-   for(auto q:p)m.vertex(db.floorPoint(q,lift),Y,flat(q)*scale,c);
-   for(u32 i=2;i<p.size();i++)m.idx.insert(m.idx.end(),{j,j+i-1,j+i});
+  if(p.size()>12){
+   for(size_t j=2;j<p.size();j++)groundPoly(m,{p.front(),p[j-1],p[j]},c,lift,scale);
    return;
   }
-  for(int x=x0;x<=x1;x++)
-  for(int z=z0;z<=z1;z++)
-  for(int flip=0;flip<2;flip++){
-   vec3 u=vec3(x*5,0,z*5);
-   vec3 a[16],b[16];int n=p.size();if(n>10)return;
-   for(int i=0;i<n;i++)a[i]=p[i]-u;
-   for(int edge=0;edge<3&&n>2;edge++){
-    int count=0;
-    auto d=[&](vec3 q){return edge==0?(flip?5-q.x:q.x):edge==1?(flip?5-q.z:q.z):(flip?q.x+q.z-5:5-q.x-q.z);};
-    for(int i=0,j=n-1;i<n;j=i++){
-     float s=d(a[j]),t=d(a[i]);
-     if((s<0)!=(t<0))b[count++]=mix(a[j],a[i],s/(s-t));
-     if(t>=0)b[count++]=a[i];
-    }
-    n=count;std::copy(b,b+n,a);
-   }
-   if(n<3)continue;
-   u32 j=m.v.size();
-   for(int i=0;i<n;i++){
-    vec3 q=u+a[i];
-    if(m.v.size()!=j&&m.v.back().pos.x==q.x&&m.v.back().pos.z==q.z)continue;
-    m.vertex(db.floorPoint(q,lift),Y,flat(q)*scale,c);
-   }
-   auto stop=m.v.size();
-   if(stop>j+2&&m.v.back().pos==m.v[j].pos){m.v.pop_back();stop--;}
-   if(stop<j+3){m.v.resize(j);continue;}
-   for(u32 i=j+2;i<stop;i++)m.idx.insert(m.idx.end(),{j,i-1,i});
-  }
+  Drape{m,c.pack(),c.e,lift,scale}.project(p);
  }
  static void strip(Mesh&m,vec3 p,vec3 q,vec3 r,float w,float lift,Paint c,float bridge=0){
   vec3 u=r*w*.5f;
@@ -66,19 +25,43 @@ struct Surface{
  }
  static void terrain(Mesh&m,Key k,bool city,int lod=2,const quays::Strip* bank=nullptr){
   bool changed=bank&&(!bank->lookup.empty()||!bank->decks.empty());
-  vec3 o=corner(k);
-  u32 start=m.v.size();
-  const int step=lod==0&&!changed?2:1,span=32/step+1;
-  for(int i=0;i<=32;i+=step)for(int j=0;j<=32;j+=step){
-   vec3 p=o+vec3(i*5,0,j*5);p.y=db.grid(k.first*32+i,k.second*32+j);
-   float sx=db.grid(k.first*32+i-1,k.second*32+j)-db.grid(k.first*32+i+1,k.second*32+j);
-   float sz=db.grid(k.first*32+i,k.second*32+j-1)-db.grid(k.first*32+i,k.second*32+j+1);
-   bool green=!city||p.y>120;
-   m.vertex(p,unit(vec3(sx,10,sz)),flat(p)*.28f,green?Paint(0x739449,GRASS):Paint(0xaca7a0,GROUND));
-   if(i&&j&&(!changed||!bank->replaced(i-1,j-1))){
-    u32 q=start+(i/step)*span+j/step;
-    m.idx.insert(m.idx.end(),{q-span-1,q-span,q-1,q-1,q-span,q});
+  const int left=k.first*64,top=k.second*64;
+  array<u32,65*65> index{};
+  auto sample=[&](int i,int j){
+   auto&slot=index[i+65*j];
+   if(!slot){
+    vec3 p{(left+i)*Ground::step,db.level(left+i,top+j),(top+j)*Ground::step};
+    bool green=!city||p.y>120;
+    m.vertex(p,db.groundNormal(p),flat(p)*.28f,green?Paint(0x739449,GRASS):Paint(0xaca7a0,GROUND));
+    slot=u32(m.v.size());
    }
+   return slot-1;
+  };
+  auto quad=[&](int i,int j,int size){
+   auto a=sample(i,j),b=sample(i,j+size),c=sample(i+size,j),d=sample(i+size,j+size);
+   m.idx.insert(m.idx.end(),{a,b,c,c,b,d});
+  };
+  if(lod==0&&!changed){
+   // A ten-metre interior with the full-resolution perimeter. Matching
+   // every adjacent height avoids opening a slit against a finer tile.
+   for(int i=0;i<64;i+=4)for(int j=0;j<64;j+=4){
+    if(i>0&&j>0&&i<60&&j<60){quad(i,j,4);continue;}
+    u32 mid=sample(i+2,j+2),prev=sample(i,j);
+    auto run=[&](int x,int z,int dx,int dz,bool edge){
+     for(int t=edge?1:4;t<=4;t+=edge?1:4){
+      auto next=sample(x+dx*t,z+dz*t);
+      m.idx.insert(m.idx.end(),{mid,prev,next});prev=next;
+     }
+    };
+    run(i,j,0,1,i==0);run(i,j+4,1,0,j==60);
+    run(i+4,j+4,0,-1,i==60);run(i+4,j,-1,0,j==0);
+   }
+  }else for(int i=0;i<64;i+=2)for(int j=0;j<64;j+=2){
+   if(changed&&bank->replaced(i/2,j/2))continue;
+   auto&patch=db.patch(left+i,top+j);
+   if(patch.refine[(i/2&7)+8*(j/2&7)]){
+    for(int u=0;u<=1;u++)for(int v=0;v<=1;v++)quad(i+u,j+v,1);
+   }else quad(i,j,2);
   }
   if(changed)bank->detail(m,lod);
  }

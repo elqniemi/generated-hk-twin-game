@@ -1,0 +1,123 @@
+#pragma once
+// The stored samples and the fit share a lattice. Reconstruct only 40 m
+// patches near actual queries. Fixed-size caches replace the old unbounded
+// map of every height tile visited since startup.
+struct Ground {
+ static constexpr float step=2.5f;
+ static constexpr int side=16,stride=side+1;
+ struct Source {
+  Key id{1<<28,1<<28};
+  array<int16_t,1024> height;
+  array<int8_t,1024> shift;
+ };
+ struct Patch {
+  Key id{1<<28,1<<28};
+  array<float,stride*stride> h;
+  array<vec3,81> n;
+  array<bool,64> refine;
+  vec3 normal(int i,int j,float x,float z)const{
+   int k=i+9*j;
+   return x+z<1?n[k]*(1-x-z)+n[k+1]*x+n[k+9]*z:
+                n[k+10]*(x+z-1)+n[k+1]*(1-z)+n[k+9]*(1-x);
+  }
+  float sample(int i,int j,float x,float z)const{
+   const float*a=&h[i+j*stride];
+   if(x+z<1)return a[0]+(a[1]-a[0])*x+(a[stride]-a[0])*z;
+   return a[stride+1]+(a[stride]-a[stride+1])*(1-x)+(a[1]-a[stride+1])*(1-z);
+  }
+ };
+ Pack terrain,grade;
+ vector<Source> sources;
+ vector<Patch> patches;
+ void initGround(bool fit=true){
+  terrain.open("terrain");
+  if(fit)grade.open("grade");else grade={};
+  sources.clear();sources.resize(512);
+  patches.clear();patches.resize(1024);
+ }
+ Source& raw(int x,int z){
+  Key k{x>>5,z>>5};
+  auto&page=sources[(k.first&31)+32*(k.second&15)];
+  if(page.id!=k){
+   auto base=terrain.decode(k),delta=grade.decode(k);
+   if(base.empty())page.height.fill(0);
+   else{
+    if(base.size()!=2048)throw std::runtime_error("Invalid terrain tile");
+    memcpy(page.height.data(),base.data(),base.size());
+    for(int i=1;i<1024;i++)if(i%32)page.height[i]+=page.height[i-1];
+   }
+   if(delta.empty())page.shift.fill(0);
+   else{
+    if(delta.size()!=1024)throw std::runtime_error("Invalid street fit");
+    memcpy(page.shift.data(),delta.data(),delta.size());
+   }
+   page.id=k;
+  }
+  return page;
+ }
+ static int address(int x,int z){return (x&31)+(z&31)*32;}
+ float grid(int x,int z){return raw(x,z).height[address(x,z)]*.1f;}
+ float measured(vec3 p){
+  float x=p.x*.2f,z=p.z*.2f;int i=int(floor(x)),j=int(floor(z));x-=i;z-=j;
+  float a=grid(i,j),b=grid(i+1,j),c=grid(i,j+1),d=grid(i+1,j+1);
+  return x+z<1?a+(b-a)*x+(c-a)*z:d+(c-d)*(1-x)+(b-d)*(1-z);
+ }
+ void build(Patch&q,Key k){
+  int x0=k.first*8,z0=k.second*8;
+  // Loop subdivision on the regular NE/SW triangle lattice. A halo
+  // supplies the same six neighbours on both sides of each tile seam.
+  struct Point{float h;bool fixed;};
+  Point data[121];
+  for(int z=-1;z<=9;z++)for(int x=-1;x<=9;x++){
+   auto&tile=raw(x+x0,z+z0);
+   int pos=address(x+x0,z+z0);
+   auto move=tile.shift[pos];
+   bool fixed=move==-128||tile.height[pos]<9;
+   data[12+x+11*z]={tile.height[pos]*.1f+(fixed?0.f:.02f*move),fixed};
+  }
+  for(int j=0;j<=8;j++)for(int i=0;i<=8;i++){
+   auto p=data+12+i+11*j;
+   float h=p->h;
+   float ew=p[1].h+p[-1].h,ns=p[11].h+p[-11].h,se=p[10].h+p[-10].h;
+   if(!p->fixed)h+=clamp((ew+ns+se-6*h)*.0625f,-.21f,.21f);
+   q.h[2*(i+j*stride)]=h;
+   q.n[i+9*j]=unit(vec3(p[-1].h-p[1].h,10,p[-11].h-p[11].h));
+  }
+  // An edge uses only its two endpoints and the two opposite vertices.
+  // Elide sub-centimetre bends exactly by making the midpoint collinear.
+  auto edge=[&](Point a,Point b,Point c,Point d,float linear){
+   if(a.fixed&&b.fixed)return linear;
+   float mid=.375f*(a.h+b.h)+.125f*(c.h+d.h);
+   float lift=clamp(mid-linear,-.09375f,.09375f);
+   return abs(lift)<.011f?linear:linear+lift;
+  };
+  for(int j=0;j<=8;j++)for(int i=0;i<=8;i++){
+   auto a=data+12+i+11*j;
+   auto v=&q.h[2*(i+j*stride)];
+   if(i<8)v[1]=edge(*a,a[1],a[-10],a[11],.5f*(v[0]+v[2]));
+   if(j<8)v[stride]=edge(*a,a[11],a[1],a[10],.5f*(v[0]+v[2*stride]));
+   if(i<8&&j<8)v[1+stride]=edge(a[1],a[11],*a,a[12],.5f*(v[2]+v[2*stride]));
+  }
+  for(int j=0;j<8;j++)for(int i=0;i<8;i++){
+   auto v=&q.h[2*(i+j*stride)];
+   auto split=[](const float*a,int s){return a[s]!=(a[0]+a[2*s])*.5f;};
+   q.refine[i+8*j]=split(v,1)||split(v,stride)||split(v+2,stride)||split(v+stride*2,1)||split(v+2,stride-1);
+  }
+  q.id=k;
+ }
+ Patch& patch(int x,int z){
+  Key k{x>>4,z>>4};
+  auto&q=patches[(k.first&31)+32*(k.second&31)];
+  if(q.id!=k)build(q,k);
+  return q;
+ }
+ float level(int x,int z){return patch(x,z).h[(x&15)+(z&15)*stride];}
+ float ground(vec3 p){
+  int i=int(floor(p.x/step)),j=int(floor(p.z/step));
+  return patch(i,j).sample(i&15,j&15,(p.x-i*step)/step,(p.z-j*step)/step);
+ }
+ vec3 groundNormal(vec3 p){
+  int x=int(floor(p.x/5)),z=int(floor(p.z/5));
+  return patch(x*2,z*2).normal(x&7,z&7,(p.x-x*5)*.2f,(p.z-z*5)*.2f);
+ }
+};

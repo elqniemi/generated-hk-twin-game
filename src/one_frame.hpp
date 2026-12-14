@@ -45,6 +45,12 @@ struct OneFrame {
   }else if(shot=="register"||shot=="notice"||shot=="windows"){
    amount=.009f;bias=shot=="notice"?-.025f:.017f;
   }else if(shot=="near"||shot=="wake")amount=.0015f;
+  if(shot=="window"&&ride.ship()){
+   // Match the preceding portrait and the reverse. Keep the tracked
+   // pan, but see the shore from the clerk's eyes at the lower rail.
+   auto eye=night_walker::marker()+vec3(.158f+.022f*smoothstep(0.f,3.8f,t),1.632f,0);
+   cam.eye=vec3(deck*vec4(eye,1));
+  }
   if(shot=="wake"){
    // Lose ground on the ferry. Follow the propeller wash down as the
    // illuminated cabin recedes, leaving the skyline above the transom.

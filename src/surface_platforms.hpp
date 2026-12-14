@@ -15,6 +15,8 @@ struct TrackMap {
   float depth,lo,hi;
   vec3 p{},axis{};
   Flight ends[2]{};
+  Island(Call pickup,float length,float halfWidth)
+    :call(pickup),depth(length),lo(-halfWidth),hi(halfWidth){}
   float centre()const{return (lo+hi)*.5f;}
   float width()const{return hi-lo;}
   bool light()const{return call.line().kind==Kind::LightRail;}
@@ -65,7 +67,7 @@ struct TrackMap {
      auto near=platforms.find({x,z});if(near==platforms.end())continue;
      for(auto&v:near->second)if(dist(v.call.platform().p,p)<3.15f)shared=true;
     }
-    if(!shared)platforms[key(p)].push_back({{i,j},light?15.80f:9.f,-half,half});
+    if(!shared)platforms[key(p)].emplace_back(Call{i,j},light?15.80f:9.f,half);
    }
   }
   // Fit each island between its own track and any neighbouring track.

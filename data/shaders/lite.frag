@@ -138,7 +138,13 @@ void main(){
  }else if(M==20||M==22){
   a*=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;emit=.34;
  }else if(M==21){
-  a*=texture(windows,uv).rgb;
+  if(emit<-.5){
+   // Detailed sashes share one address. Fit a single aperture to it even
+   // when the lightweight path skips tracing the room behind the glass.
+   vec2 tc=(mod(floor(uv),4.)+.113+.774*fract(uv))*.25;
+   a=textureGrad(windows,tc,dFdx(uv)*.1935,dFdy(uv)*.1935).rgb;
+   emit=.083+.35*step(.735,hash(floor(uv)+seed))*(1.-day);
+  }else a*=texture(windows,uv).rgb;
   emit+=.106+.47*max(0.,a.r-a.b);
  }else if(M==24){
   vec2 p=P.xz*vec2(.31,1.34)+vec2(.34,-.67)*time;

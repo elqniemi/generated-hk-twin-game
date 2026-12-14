@@ -2,6 +2,7 @@
 #include "metro.hpp"
 #include "facade_cloth.hpp"
 #include "facade_districts.hpp"
+#include "facade_probe.hpp"
 
 namespace frontage {
 // Interior curtains, blind slats, reflected towers and lit rooms sampled inside
@@ -114,7 +115,17 @@ struct BayFinish {
  bool first=false;
  townscape::Skin skin=townscape::Plain;
  vec3 accent=vec3(0);
+ vec2 cell{};
+ Reflection street{};
 };
+// Every sash sees the same room. The high shader casts through the whole
+// pane and the economy shader uses a single atlas crop. Negative tags on
+// material 21 carry opening dimensions in decimetres and a vintage flag.
+void apartment(Mesh& m,vec3 glass,vec3 r,float w,float h,const BayFinish& finish){
+ int width=clamp(int(round(10*w)),1,63),height=clamp(int(round(10*h)),1,63);
+ float tag=-float(width+64*height+4096*int(finish.old));
+ m.rect(glass,r*w,Y*h,{finish.street.code(),WINDOWS,tag},finish.cell,finish.cell+vec2(1));
+}
 // A folding fabric hood, separate from the long awning on the shop below.
 // Bolt it to the head of the sash (including a projecting bay's depth).
 void windowHood(Mesh& m,vec3 head,vec3 r,float w,vec3 pigment,bool near,u32 id){
@@ -183,7 +194,7 @@ void balcony(Mesh& m,vec3 p,vec3 r,float width,vec3 wall,bool near,u32 id,const 
 }
 void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,int lod,float acRate,bool hasBalcony,float opening,float span,Paint frame,BayFinish finish){
  RNG rng(sid);vec3 n=out(r);
- bool lit=rng.yes(.337f),bars=rng.yes(.29f),box=rng.yes(acRate),near=lod>=2;
+ bool blinds=rng.yes(.26f),bars=rng.yes(.29f),box=rng.yes(acRate),near=lod>=2;
  float ww=w*opening,wh=h*(1-span);
  vec3 p=base+n*finish.depth;
  vec3 c=p+Y*h*.536f;
@@ -209,9 +220,8 @@ void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,i
  vec3 glass=c+n*.047f;
  // Dark jambs, marble ledge and powder-coated aluminium perimeter.
  m.rect(c+n*.022f,r*(ww+.166f),Y*(wh+.154f),0x212728);
+ apartment(m,glass,r,ww,wh,finish);
  if(!near){
-  auto crop=lit?rng.pick(warmGlass):rng.pick(dayGlass);
-  inset(m,glass,r*ww,Y*wh,crop,vec3(.97f),lit?.37f:.08f);
   m.rect(c+n*.143f,r*.052f,Y*wh,frame);
   m.rect(c+n*.151f+Y*wh*.247f,r*ww,Y*.047f,frame);
   m.box(c-Y*(wh*.5f+.081f)+n*.116f,r,ww+.184f,.115f,.287f,{wall*.84f,CONCRETE});
@@ -219,24 +229,12 @@ void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,i
   int divisions=ww<1.88f?2:ww<2.61f?3:4;
   if(finish.old&&ww>1.92f&&fixtures.yes(.41f))divisions++;
   float pane=ww/divisions;
-  auto darkPane=rng.pick(dayGlass),warmPane=rng.pick(warmGlass);
-  int left=rng.i(divisions);
   bool shutter=rng.yes(.235f)&&!dryingRail&&!highBox&&!hood;
-  bool blinds=!shutter&&!lit&&!bars&&fixtures.yes(.29f);
+  blinds=blinds&&!shutter&&!bars;
   float drop=wh*fixtures.range(.212f,.837f);
   Paint blind(fixtures.yes(.5f)?0x8c9491:0x75746e,SHUTTER,.057f);
   for(int j=0;j<divisions;j++){
    vec3 center=glass+r*((j+.5f)*pane-ww*.5f);
-   bool glow=lit&&(j==left||(j==left+1&&rng.yes(.67f)));
-   bool reflective=!glow&&rng.yes(.19f);
-   if(reflective){
-    vec3 tint=vec3(.65f,.821f,.934f)*rng.range(.72f,1.05f);
-    inset(m,center,r*pane,Y*wh,j%2?Pane{335,99,463,224}:Pane{714,715,846,817},tint,.103f);
-   }else{
-    auto crop=glow?warmPane:(rng.yes(.4f)?rng.pick(dayGlass):darkPane);
-    vec3 tint=glow?vec3(1,.94f,.87f):vec3(.85f,.95f,1)*rng.range(.74f,1.04f);
-    inset(m,center,r*pane,Y*wh,crop,tint,glow?.4f:.06f,(j&1)!=0);
-   }
    if(blinds&&(j!=0||fixtures.yes(.67f))){
     m.rect(center+Y*((wh-drop)*.5f)+n*.018f,r*pane,Y*drop,blind,{0,0},{pane*.32f,drop*.77f});
     m.rect(center+Y*(wh*.5f-drop)+n*.024f,r*pane,Y*.024f,dark);

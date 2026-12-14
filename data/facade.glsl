@@ -2,7 +2,161 @@
 // A residential shell has one quarter of an atlas repeat per measured bay.
 // Its offset (>=64) distinguishes it from individual atlas inserts.
 // Explicit gradients keep neighbouring rooms out of each other's mip choice.
-void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, inout float emit, inout float rough){
+// The same cell address is used by a fitted lower sash and the single
+// elevation quad. A neighbour's light shouldn't jump when a mesh streams in.
+float facadeCircuit(vec2 cell,uint salt){
+ uvec2 c=uvec2(max(cell,vec2(0.)));
+ uint a=(c.x*0x9e3779b9u)^(c.y*0x94d049bbu)^uint(floor(seed*100.+.5))^salt;
+ a^=a>>16u;a*=0x7feb352du;a^=a>>15u;a*=0x846ca68bu;a^=a>>16u;
+ return float(a>>8u)*(1./16777216.);
+}
+float flatCircuit(vec2 cell, out float roll, out float suite){
+ roll=facadeCircuit(cell,0u);
+ suite=facadeCircuit(floor(cell*vec2(.5,1.)),31u);
+ return smoothstep(.57,.76,suite*.7+roll*.3);
+}
+vec3 flatLamp(float suite,float roll){
+ vec3 warm=mix(vec3(1.,.452,.163),vec3(1.,.817,.463),roll);
+ return mix(warm,vec3(.62,.85,1.),smoothstep(.795,.924,suite));
+}
+float trimBox(vec2 delta,vec2 size,float blur){
+ vec2 edge=1.-smoothstep(size-blur,size+blur,abs(delta));
+ return edge.x*edge.y;
+}
+
+// A measured distance and cornice anchor the opposite elevation in the
+// street. Reconstruct finer features in metres, so the reflection slides
+// over the mullions with the viewpoint, independent of the window crop.
+vec3 reflectedStreet(sampler2D atlas,vec3 p,vec3 n,vec3 v,vec4 survey,vec2 tilt,float dist){
+ float cosine=max(.055,dot(n,v));
+ vec3 r=reflect(-v,n);
+ vec3 air=airColor();
+ vec3 farField=air*(.49+.43*smoothstep(-.4,.31,r.y));
+ if(dist>=285.)return farField;
+ float d=survey.x;
+ bool inferred=d<0.;
+ if(inferred)d=17.+mod(abs(dot(p.xz,n.xz)),14.);
+ vec3 hit=p+r*(d/cosine);
+ vec2 q=vec2(dot(hit,vec3(n.z,0.,-n.x)),-hit.y)+tilt*min(d,.5*d+11.);
+ vec2 dx=dFdx(q),dy=dFdy(q);
+ float block=floor(q.x/23.);
+ float type=hash(vec2(block,floor(d)+seed));
+ float roof=inferred?21.+61.*type:survey.y;
+ float grade=survey.z;
+ float cornice=roof+(type-.52)*min(roof*.26,17.);
+ float soft=clamp(dot(abs(dx)+abs(dy),vec2(.36)),.26,16.);
+ float wall=(1.-smoothstep(cornice-soft,cornice+soft,hit.y))*step(.5,d);
+ float road=1.-smoothstep(grade-soft,grade+soft,hit.y);
+ vec3 background=sky(r)*(.64+.36*day);
+ vec3 street=mix(vec3(.107,.143,.179),vec3(.308,.343,.355),day);
+ if(d<.5)road=1.-smoothstep(-.18,.03,r.y);
+ vec3 outside=mix(background,street,road);
+ if(wall>.001&&road<.999){
+  float office=survey.w<0.?step(.73,type):survey.w;
+  vec2 pitch=mix(vec2(.343,.318),vec2(.603,.269),office);
+  vec2 grid=q*pitch;
+  vec2 fw=clamp((abs(dx)+abs(dy))*pitch,vec2(.001),vec2(.55));
+  float resolve=1.-smoothstep(.17,.61,max(fw.x,fw.y));
+  vec2 pane=fract(grid);
+  vec2 gap=abs(pane-.5)-mix(vec2(.346,.283),vec2(.472,.382),office);
+  vec2 frame=smoothstep(-fw,fw,gap);
+  float cover=mix(.47-.21*office,max(frame.x,frame.y),resolve);
+  float light=hash(floor(grid*vec2(.48,1.))+seed);
+  vec3 photo=textureGrad(atlas,grid*.25,dx*pitch*.25,dy*pitch*.25).rgb;
+  vec3 glass=mix(vec3(.091,.146,.204),vec3(.185,.276,.346),day);
+  vec3 lit=mix(vec3(1.,.58,.286),vec3(.635,.834,1.),step(.78,type));
+  glass+=lit*smoothstep(.71,.876,light)*(.62-.51*day)*resolve;
+  vec3 concrete=mix(vec3(.413,.51,.547),vec3(.798,.724,.603),type);
+  concrete*=mix(vec3(.237,.274,.358),vec3(.91,.929,.937),day);
+  vec3 city=mix(glass,concrete,cover);
+  city*=.55+photo*1.14;
+  // A low strip of coloured sign reflections breaks up the dark shop row.
+  float shop=1.-smoothstep(3.,7.,hit.y-grade);
+  float panel=hash(vec2(floor(q.x*.19),floor(d)));
+  city+=mix(vec3(.28,.65,.859),vec3(.98,.277,.106),panel)*panel*shop*(1.-day);
+  outside=mix(outside,city,wall*(1.-road));
+ }
+ return mix(outside,farField,smoothstep(172.,285.,dist));
+}
+
+// Intersect the ray through the opening with the walls, ceiling and rear
+// of one room. A deeper furnishing plane and a pair of gathered sheers sit
+// at different distances from the glass. All dimensions below are metres.
+vec3 roomRadiance(sampler2D atlas,vec2 st,vec2 ray,vec2 span,float old,vec3 reflected,float grazing){
+ vec2 cell=floor(st),p=fract(st);
+ float roll,suite;
+ float lit=flatCircuit(cell,roll,suite);
+ float room=hash(cell+seed+8.54);
+ vec3 kelvin=flatLamp(suite,roll);
+ vec2 fw=clamp(fwidth(st),vec2(.0001),vec2(.07));
+ float aa=max(fw.x,fw.y);
+ vec2 dir=ray/span;
+ float w=.094+.17*room;
+ vec2 lower=vec2(-w,-.103),upper=vec2(1.+w,1.24);
+ float depth=2.76+1.57*suite;
+ vec2 planes=abs(mix(lower,upper,step(vec2(0.),dir))-p)/max(abs(dir),vec2(.0001));
+ float t=min(depth,min(planes.x,planes.y));
+ vec2 hit=(p+dir*t-lower)/(upper-lower);
+ float across=t/depth;
+ bool side=planes.x<min(planes.y,depth);
+ bool horizontal=planes.y<min(planes.x,depth);
+ vec2 dims=horizontal?vec2(hit.x,across):vec2(side?across:hit.x,hit.y);
+ vec2 corners=min(dims,1.-dims);
+ float contact=.54+.46*smoothstep(.0,.118,min(corners.x,corners.y));
+ vec3 plaster=mix(vec3(.52,.437,.327),vec3(.632,.685,.654),room);
+ vec3 interior=plaster*(.34+.42*contact)*(.99-.46*across);
+ float lamp=0.;
+ if(horizontal){
+  if(dir.y<0.){
+   // A flush diffuser or a pair of parallel fluorescent tubes.
+   vec2 local=dims-vec2(.49,.486);
+   float roundLamp=1.-smoothstep(.041-aa,.059+aa,length(local));
+   float linear=trimBox(vec2(local.x,abs(local.y)-.041),vec2(.193,.011),aa);
+   lamp=mix(roundLamp,linear,step(.49,room));
+   interior+=vec3(.074+.18*exp(-dot(local,local)*14.));
+  }else interior*=.25+.09*cos(dims.y*49.);
+ }else{
+  // A cased door or a narrow bookcase and framed print on the rear wall.
+  vec2 art=dims-vec2(.63-.24*room,.414);
+  float mat=trimBox(art,vec2(.155,.109),aa);
+  float printArea=trimBox(art,vec2(.136,.09),aa);
+  interior*=1.-.77*mat;
+  interior+=mix(vec3(.245,.134,.072),vec3(.065,.195,.211),roll)*printArea;
+  float cabinet=trimBox(dims-vec2(.777,.58),vec2(.121,.406),aa);
+  vec2 books=fract(dims*vec2(31.,6.));
+  float shelf=step(.16,books.y)*(.105+.17*hash(floor(dims*vec2(31.,6.))));
+  interior=mix(interior,vec3(.127,.076,.044)+shelf*.62,cabinet);
+ }
+ // Intermediate objects move independently of the rear wall.
+ float z=1.09+room*.76;
+ vec2 mid=p+dir*z;
+ float console=trimBox(mid-vec2(.378+.21*room,1.036),vec2(.417,.239),aa);
+ float screen=trimBox(mid-vec2(.633,.643),vec2(.214,.121),aa)*step(.51,roll);
+ float before=step(z,t);
+ interior*=1.-max(screen,console)*before*.86;
+ // Fixed curtain plane. The cloth pattern stays registered to each gather.
+ vec2 q=p+dir*.122;
+ float part=.061+.429*room;
+ float tuck=abs(q.x-.48+.08*roll);
+ float fabric=smoothstep(.5-part-aa,.5-part+aa,tuck)*step(.135,t);
+ float pleat=cos(68.*q.x+1.7*sin(17.*q.x+roll)+.58*q.y);
+ vec2 crop=vec2(32.,1028.)/1254.+clamp(q,0.,1.)*vec2(63.,137.)/1254.;
+ vec3 lace=textureGrad(atlas,crop,dFdx(st)*vec2(.05,.109),dFdy(st)*vec2(.05,.109)).rgb;
+ vec3 cloth=mix(vec3(.58,.65,.66),vec3(.709,.518,.388),old*roll);
+ cloth*=(.43+.32*lace)*(.89+.274*pleat);
+ interior=mix(interior,cloth,fabric*.854);
+ float border=min(min(p.x,p.y),min(1.-p.x,1.-p.y));
+ vec3 light=vec3(.004,.008,.015)+vec3(.114,.129,.143)*day;
+ light+=kelvin*lit*(.73+.24*roll)*(.98-.69*day);
+ vec3 source=interior*light;
+ source+=kelvin*lamp*lit*(1.-fabric*.88)*(2.68-1.42*day);
+ source+=vec3(.025,.108,.216)*screen*before*(1.-fabric)*(.31+.69*lit)*(1.-day);
+ // Fresnel return and a dark gasket in contact with the frame.
+ float fres=.089+.474*grazing+.094*day;
+ return mix(source,reflected*reflected,fres)*(.57+.43*smoothstep(.0,.043,border));
+}
+
+void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, inout float emit, inout float rough,inout vec3 radiance){
  // Integer atlas repeats carry the same treatment on the flat wall and
  // its projected bays. Decode with eight repeats of slack at the low edge.
  int skin=int(floor((st.x-56.)/128.));
@@ -11,9 +165,9 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  float code=floor(emit*1000.+.5)-1.;
  float old=step(16.,code);
  vec2 span=vec2(.72+.055*mod(code,4.),.72-.046*mod(floor(code*.25),4.));
- float roll=hash(cell+seed);
+ float roll,suite;
+ float lit=flatCircuit(cell,roll,suite);
  float stack=hash(vec2(cell.x,seed+7.13));
- float suite=hash(floor(cell*vec2(.5,1.))+seed+2.7);
  // Different opening ratios for broad balconies, ribbons and the narrow
  // windows of a stair core. The piers stay aligned from floor to floor.
  float service=step(.788,stack);
@@ -39,8 +193,7 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  vec2 uv=(crop+clamp(q,vec2(.018),vec2(.982)))*.25;
  vec2 dx=dFdx(st),dy=dFdy(st);
  vec3 photo=textureGrad(atlas,uv,dx*scale,dy*scale).rgb;
- float lit=smoothstep(.57,.76,suite*.7+roll*.3);
- float warm=max(0.,photo.r-photo.b);
+
  vec3 tint=albedo;
  vec3 wall=mix(vec3(dot(photo,vec3(.29,.57,.14))),vec3(.72),.48-.21*old)*tint*1.27;
  // Deep shadow under the sill, a lighter header and rainy streaks at piers.
@@ -53,8 +206,7 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  wall=mix(wall,wall*vec3(.69,.78,.79),pier);
  vec3 pane=photo*mix(vec3(.86,.95,1.09),vec3(1.),old);
  pane*=.741+.261*stack;
- vec3 lamp=mix(vec3(1.,.684,.386),vec3(.711,.838,1.),step(.82,suite));
- pane=mix(pane,lamp*(.224+.78*photo),lit*(1.-day)*.724);
+ vec3 lamp=flatLamp(suite,roll);
  // Large-scale cladding survives at flying height. Fold the smaller rails
  // and window shades out before they become subpixel during a drive.
  float resolved=1.-smoothstep(.105,.32,max(fw.x,fw.y));
@@ -112,7 +264,10 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
   pane=mix(pane,vec3(.225,.285,.308),.34);
  }
  albedo=mix(wall,pane,glass);
- emit=.034+glass*(.055+(1.-day)*(.79*lit+.56*warm));
+ // Keep the window's own light separate from the exterior sunshine.
+ vec3 fixture=lamp*lit*(.067+.628*photo*photo+.088*roll);
+ radiance=fixture*(1.-day)*glass*(1.-blind*.46);
+ emit=.026+glass*.034;
  rough=mix(.82,.48,glass);
  // Use the physical casement's grille crop on upper-storey window units.
  if(skin!=2&&skin!=3&&hash(cell+seed+8.27)<.235+.18*old&&resolved>.01){
@@ -131,16 +286,19 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
    unit=mix(vec3(.623,.659,.638),unit,vent.x*vent.y);
    albedo=mix(albedo,unit*(.864+.146*suite),cover);
    emit*=1.-cover;
+   radiance*=1.-cover;
   }
  }
 }
 
 void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 v,
-                 float dist, inout vec3 albedo, inout float emit, inout float rough){
+                 float dist, inout vec3 albedo, inout float emit, inout float rough,
+                 inout vec3 radiance){
  vec3 tint=albedo;
- if(mat==21){
+ bool room=mat==21&&emit<-.5;
+ if(mat==21&&!room){
   if(st.x>=64.&&emit>.0005){
-   facadeFlats(atlas,st,n,v,albedo,emit,rough);
+   facadeFlats(atlas,st,n,v,albedo,emit,rough,radiance);
    return;
   }
   albedo*=texture(atlas,st).rgb;
@@ -153,54 +311,39 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
   emit=(emit+lamp*.58)*(1.-day*.78)+.07;
  }
  float incidence=clamp(dot(n,v),.001,1.);
- vec3 view=reflect(-v,n);
  float rim=1.-incidence;
  float fres=rim*rim*rim;
- vec3 environment=mix(vec3(.053,.102,.164),vec3(.55,.676,.78),day);
- if(quality>0&&dist<295.&&abs(n.y)<.85){
-  // Reflection proxy on a plane across the street. Its projection follows
-  // the camera in world metres and stays continuous across the glazing.
-  vec3 right=vec3(n.z,0.,-n.x);
-  float separation=18.+mod(abs(dot(position.xz,n.xz)),11.);
-  vec3 hit=position+view*(separation/max(.19,incidence));
-  vec2 q=vec2(dot(hit,right),-hit.y);
-  float block=floor(q.x/19.);
-  float type=hash(vec2(block,floor(separation)));
-  float cornice=27.+54.*type;
-  float towers=smoothstep(-3.,3.,cornice-hit.y);
-  if(mat==23){
-   // Slightly different bedding angles at successive panels. The reflected
-   // street breaks at the mullions, without sliding on the facade.
-   q+=vec2(.41,.19)*(hash(floor(st)+17.)-.5);
-  }
-  vec3 opposite=texture(atlas,q*vec2(.084,.079)).rgb;
-  if(mat==23){
-   vec2 bays=q*vec2((6.+floor(type*6.))/19.,.26+.041*type);
-   vec2 gap=abs(fract(bays)-.5);
-   vec2 fw=min(vec2(.36),fwidth(bays));
-   vec2 concrete=smoothstep(vec2(.402,.312)-fw,vec2(.462,.398)+fw,gap);
-   float mass=max(concrete.x,concrete.y);
-   float shade=hash(floor(bays)+seed);
-   vec3 tintCity=mix(vec3(.2,.272,.316),vec3(.442,.53,.564),shade);
-   vec3 reflectWall=mix(tintCity,mix(vec3(.61,.589,.527),vec3(.42,.49,.51),type),mass);
-   opposite=mix(reflectWall,opposite,.19+.187*type);
-  }
-  vec3 skyLight=quality>1&&towers<.995?sky(view):environment;
-  vec3 city=mix(skyLight,opposite*mix(vec3(.46,.59,.78),vec3(1.,1.16,1.31),day),towers);
-  environment=mix(city,environment,smoothstep(208.,295.,dist));
+ vec4 across=vec4(-1.,0.,4.,-1.);
+ int tag=int(floor(-emit+.5));
+ if(room){
+  ivec3 hint=ivec3(floor(tint*255.+.5));
+  across=vec4(float(hint.x>>1),float(hint.y)*2.,float(hint.z),float(hint.x&1));
+ }else if(mat==23&&emit<-.5){
+  across.xy=vec2(float((tag>>5)&63)*2.,float(tag>>11)*4.);
+  emit=float(tag&31)/64.;
  }
+ vec2 tilt=mat==23?vec2(.035,.019)*(hash(floor(st)+17.)-.5):vec2(0.);
+ vec3 environment=reflectedStreet(atlas,position,n,v,across,tilt,dist);
  rough=.19;
  if(mat==21){
-  albedo=mix(albedo,environment,.121+.38*fres);
+  if(room){
+   vec2 ray=vec2(-dot(v,vec3(n.z,0.,-n.x)),v.y)/max(.055,incidence);
+   vec2 span=vec2(float(tag&63),float((tag>>6)&63))*.1;
+   radiance=roomRadiance(atlas,st,ray,max(vec2(.1),span),float(tag>>12),environment,fres);
+   emit=0.;
+   albedo=vec3(.055,.078,.092);
+  }else albedo=mix(albedo,environment,.121+.38*fres);
   return;
  }
  // Curtain walls share blinds and ceiling luminaires by suite. Spandrel
  // depth follows the physical floor band. Zero is used by standalone panes.
  float spandrel=emit;
  vec2 cell=floor(st),p=fract(st);
- float roll=hash(cell+seed);
- float suite=hash(floor(cell*vec2(.313,1.))+seed);
- float lit=smoothstep(.68,.81,suite*.84+roll*.16);
+ float roll=facadeCircuit(cell,0u);
+ vec2 group=floor(cell/vec2(3.,1.));
+ float suite=facadeCircuit(group,99u);
+ float floorKey=facadeCircuit(vec2(floor(tint.g*255.+.5),cell.y),73u);
+ float lit=smoothstep(.57,.74,suite*.599+floorKey*.316+roll*.085);
  vec2 fw=clamp(fwidth(st),vec2(.0001),vec2(.45));
  vec2 edge=smoothstep(vec2(.012,.008)-fw,vec2(.028,.019)+fw,min(p,1.-p));
  float pane=edge.x*edge.y;
@@ -212,20 +355,27 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  float ceiling=p.y*incidence/max(.06,-v.y);
  float lateral=dot(v,vec3(n.z,0.,-n.x))/incidence;
  float roomX=st.x-lateral*min(ceiling,1.)*1.81;
- float grid=abs(fract(ceiling*2.7+.072)-.5);
- float lamp=(1.-smoothstep(.07,.16+fw.y,grid))*(1.-smoothstep(.4,.51+fw.x,abs(fract(roomX*.5)-.5)));
+ float gridLine=abs(fract(ceiling*2.7+.072)-.5);
+ float lamp=(1.-smoothstep(.07,.16+fw.y,gridLine))*(1.-smoothstep(.4,.51+fw.x,abs(fract(roomX*.5)-.5)));
  lamp*=smoothstep(.06,.27,-v.y)*(1.-smoothstep(.41,1.02,ceiling))*(1.-smoothstep(.027,.11,fw.y));
  float post=smoothstep(.39,.5+fw.x,abs(fract(roomX*.32)-.5));
- vec3 light=mix(vec3(1.,.74,.458),vec3(.735,.861,.946),step(.846,suite));
- vec3 base=mix(tint*(.48+.163*roll),environment,.41+.38*fres);
- float reveal=smoothstep(.032,.21+fw.y,p.y)*(1.-smoothstep(.68,.918+fw.y,p.y));
- vec3 office=light*(.261+.49*lamp+.217*reveal+.114*roll-.177*post);
- base=mix(base,office,lit*(.948-.79*day)*(1.-fres*.75));
- base+=light*lamp*lit*.22*day;
- base=mix(base,mix(tint,light,.59*lit)*slat,blind*.61);
- base=mix(base,mix(tint*.55,environment,.17+.18*fres),sill);
+ float warm=facadeCircuit(group,27u);
+ vec3 light=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
+ float reveal=smoothstep(.018,.19+fw.y,p.y)*(1.-smoothstep(.68,.918+fw.y,p.y));
+ // Keep reflected daylight independent of which side of a tower is in sun.
+ vec3 coating=mix(tint,vec3(.435,.513,.539),.25);
+ vec3 mirror=environment*environment*(.17+.29*day+.38*fres);
+ mirror*=.713+coating*.693;
+ float transom=smoothstep(.31,.43+fw.y,abs(p.x-.5))*.14;
+ float wall=.24+.36*reveal-.17*post-.21*transom+.12*roll;
+ vec3 insideRoom=light*lit*(wall*(.35+.339*floorKey)+lamp*1.67)*(.94-.83*day);
+ insideRoom*=mix(1.,slat*.46,blind)*(1.-fres*.69);
+ vec3 base=coating*(.56+.156*roll);
+ base=mix(base,mix(tint,light,.59*lit)*slat,blind*.41);
+ base=mix(base,tint*.55,sill);
  albedo=mix(tint*.365,base,pane);
- emit=.077+lit*(.73+.54*lamp)*(1.-.94*day)*pane*(1.-sill);
+ radiance=pane*(insideRoom*(1.-sill)+mirror*(1.-sill*.65)*(1.-.286*blind));
+ emit=.036;
 }
 
 // Radiance from rooms several hundred metres away. Office suites share a

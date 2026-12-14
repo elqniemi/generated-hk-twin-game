@@ -192,6 +192,15 @@ int modules(const Edge& e,const Architecture& t){
  return clamp(int(round(e.w/t.bayWidth)),1,160);
 }
 vec2 phase(u32 id){return vec2((id>>8)%67,(id>>16)%71);}
+vec2 roomGrid(const Edge& e){return phase(e.id)*4.f+vec2(256,0);}
+vec2 towerGrid(const Edge& e,const Architecture& t){
+ // Leave the bottom 256 repeats for other uses of the TOWER material.
+ // Upper V addresses encode the screen profile and count from the roof.
+ return vec2(phase(e.id).x,256+128*int(t.screen));
+}
+vec3 towerGlass(const Architecture& t){
+ return t.curtain?t.paint:mix(t.accent,vec3(.17f,.28f,.36f),.63f);
+}
 vec2 flatOrigin(const Architecture& t){
  // Phase is at most 66, with at most 160 quarter-width bays. An integer
  // shift of 128 per treatment is invisible to the repeating lite atlas.
@@ -210,13 +219,15 @@ vec3 glassBand(const Architecture& t){
  if(t.screen==townscape::Lantern)return t.paint*.52f;
  return mix(t.paint,t.accent,.27f)*.72f;
 }
-void tower(Mesh& m,const Edge& e,const Architecture& t,float base,bool far){
+void tower(Mesh& m,const Edge& e,const Architecture& t,float base,bool far,u32 owner=0){
  float h=e.top-base,fh=h/e.levels;
  int cols=modules(e,t);
- vec2 uv=phase(e.id);
+ vec2 uv=towerGrid(e,t);
  vec3 c=at(e.center,base);
- vec3 glass=t.curtain?t.paint:mix(t.accent,vec3(.17f,.28f,.36f),.63f);
- m.rect(c+Y*(h*.5f),e.r*e.w,Y*h,{glass,TOWER,t.spandrel},uv,uv+vec2(cols,e.levels));
+ vec3 glass=towerGlass(t);
+ float tag=t.spandrel;
+ if(!far&&e.cls&&owner&&e.w>3.6f)tag=Reflection::sample(c,e.n,owner).tower(tag);
+ m.rect(c+Y*(h*.5f),e.r*e.w,Y*h,{glass,TOWER,tag},uv,uv+vec2(cols,e.levels));
  if(e.w<3.6f||h<5)return;
  // Bands and fins remain aligned to the same module centres at both LODs.
  // Thin far members are single quads, the near system has solid profiles.
@@ -478,7 +489,7 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economic
    frontage::workElevation(m,f,e,t,use,far||economical,int(i)==letter);
   }else if(t.style==3||e.w<1.6f){
    m.quad(at(a,floorH),at(b,floorH),at(b,f.b),at(a,f.b),material,{0,0},{e.w*.28f,(f.b-floorH)*.28f});
-  }else if(t.curtain||t.arcade)frontage::tower(m,e,t,floorH,far||economical);
+  }else if(t.curtain||t.arcade)frontage::tower(m,e,t,floorH,far||economical,f.id);
   else frontage::flats(m,e,t,floorH,far||economical);
   if(!far&&!economical&&e.w>4)m.box(at(e.center,f.b-.135f),e.r,e.w,.34f,.34f,{t.paint,CONCRETE});
  }
@@ -893,6 +904,8 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
  if(level>1&&e.levels-high<=3)high=e.levels;
  int count=frontage::modules(e,t);
  frontage::Wings wings(e,t,count,economical);
+ frontage::Reflection street;
+ if(!economical&&e.cls)street=frontage::Reflection::sample(e.center,e.n,f.id);
  float bw=e.w/count,h=high*fh;
  vec3 p=at(e.center,low)+n*.059f;
  vec2 offset=frontage::phase(e.id)*.127f;
@@ -939,6 +952,8 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
    bool clearance=k<2&&frontage::transit().hit(ground-Y*.13f,r,bw,0,1.47f,fh);
    if(clearance&&frontage::transit().hit(ground-Y*.13f,r,bw,0,1.47f,fh,true))continue;
    frontage::BayFinish finish{depth,t.old,!t.publicUse,k==0,e.cls?t.skin:townscape::Plain,t.accent};
+   finish.street=street;
+   finish.cell=frontage::roomGrid(e)+vec2(j,e.levels-k-1);
    // A high bus flag can reach a low residential apron. Retain the window
    // and omit projecting fittings where the roof or flag needs the space.
    if(clearance){finish.depth=0;finish.clothes=false;finish.skin=townscape::Plain;}

@@ -494,7 +494,7 @@ void main(){
   vec3 tex=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;
   albedo*=tex;rough=.31;
  }else if(M==21||M==23){
-  facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough);
+  facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough,windowsAtNight);
  }else if(M==24){
   vec2 p=P.xz;
   float small=1.-smoothstep(70.,240.,dist);

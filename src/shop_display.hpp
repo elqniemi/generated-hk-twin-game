@@ -364,6 +364,22 @@ struct Shopfront {
    box(x,.063f,-.322f,1.184f,.021f,.649f,{0x3e3a34,PLATE});
   }
  }
+ // One extended emitter follows the actual glazed opening. Keep this
+ // same source as a flat shop turns into an occupied, walkable room.
+ void spill()const{
+  bool tech=type==Mobile||type==Electronics;
+  bool food=type==Diner||type==Bakery||type==Roast||type==Cafe;
+  vec3 lamp=tech?vec3(.237f,.582f,1.37f):food?vec3(1.33f,.585f,.196f):
+    type==Pharmacy?vec3(.38f,1.03f,.914f):type==Grocery?vec3(1.11f,.933f,.71f):
+    (type==Bank||type==Office||laundry)?vec3(.593f,.817f,1.084f):vec3(1.1f,.758f,.447f);
+  vec3 face=rgb(color.bg),ink=rgb(color.ink);
+  float peak=max(.25f,max(face.x,max(face.y,face.z)));
+  vec3 glow=mix(lamp,face*face/(peak*peak),.293f)+ink*ink*.083f;
+  float aperture=clamp(w*.397f,.53f,3.54f);
+  float gain=1.16f+.28f*float(id%43)/42.f;
+  m.lights.push_back({pos(0,min(2.31f,opening-.26f),.454f),glow*gain,
+                      5.84f+aperture*.69f,flat(r)*aperture});
+ }
  void interior(){
   RNG rng(id+912);
   float height=opening-.085f;
@@ -432,8 +448,7 @@ struct Shopfront {
   Paint lamp(cool?0xeaf9ff:0xffe6bc,PLAIN,1.08f);
   box(0,opening-.112f,-.31f,w*.76f,.059f,.115f,lamp);
   if(near)box(0,opening-.103f,-depth*.78f,w*.65f,.052f,.13f,lamp);
-  vec3 warmth=cool?vec3(.69f,.84f,1.f):vec3(1,.71,.43);
-  m.light(pos(0,min(2.42f,opening-.25f),.36f),warmth*1.06f+rgb(color.bg)*.27f,5.75f);
+  spill();
  }
  void menuLight(float door,float extra){
   // Separate frames for the illuminated specials above open food counters.

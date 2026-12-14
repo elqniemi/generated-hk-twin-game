@@ -699,7 +699,7 @@ void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,
    // Keep the sign and awning in this face's shadow and irradiance pass.
    bay.closed=false;
    bay.fascia(project);bay.canopy();
-   m.light(p+e.n*.596f+Y*1.981f,vec3(.873f,.596f,.347f),5.41f);
+   bay.spill();
   }else if(bay.entrance&&stair){
    if(bay.observed)bay.fascia(false);
    else frontage::stairBay(m,p,e.r,width,h,t.paint);

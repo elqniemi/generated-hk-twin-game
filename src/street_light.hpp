@@ -24,8 +24,16 @@ void streetLight(Irradiance&v,const Town&city,float day){
  for(auto f:emitters)facadeEmission(v,*f,1.f-day);
  auto lights=[&](const Cluster&g){
   for(auto&l:g.lights){
-   if(len2(l.p-clamp(l.p,v.lower,v.lower+v.span()))>sq(l.radius))continue;
-   v.illuminate({l.p,l.color*(1.f-.8f*day),l.radius});
+   float span=length(l.halfSpan);
+   if(len2(l.p-clamp(l.p,v.lower,v.lower+v.span()))>sq(l.radius+span))continue;
+   vec3 tint=l.color*(1.f-.8f*day);
+   if(span>0){
+    // Integrate three taps along the opening independently of the direct
+    // light budget. A partial obstruction can shade one end of the sill.
+    vec3 reach=xyz(l.halfSpan,.0f)*.799f;
+    float energy=(1.f+.51f*span)/3.f;
+    for(int t=-1;t<=1;t++)v.illuminate({l.p+reach*float(t),tint*energy,l.radius});
+   }else v.illuminate({l.p,tint,l.radius});
   }
  };
  auto group=[&](const Groups&batch){for(auto&entry:batch.parts)lights(entry.second);};

@@ -11,7 +11,12 @@ struct Paint {
 };
 struct Vertex{vec3 pos;vec2 uv;u32 normal,color;float emit;};
 struct Instance{vec3 center,r,u,n;u32 color;float emit;};
-struct Light{vec3 p,color;float radius;};
+struct Light{
+ vec3 p,color;
+ float radius;
+ // Horizontal half-axis for a luminous opening. Zero is a point light.
+ vec2 halfSpan{};
+};
 struct Mesh{
  vector<Vertex> v;vector<u32> idx,transparent;vector<Instance> boxes;
  vector<Light> lights;

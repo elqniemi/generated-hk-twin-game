@@ -342,7 +342,14 @@ void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32
  }else if(neon){
   for(float s:{-.5f,.5f})m.box(c+r*depth*s+n*(w*.5f+.045f),r,.019f,h,.021f,{colors.ink,PLAIN,.84f});
  }
- if(!closed)m.light(c-Y*h*.34f,rgb(colors.bg)*.43f+rgb(colors.ink)*.128f,4.76f);
+ if(!closed){
+  // The actual signwriter's colours determine the wash on its mounting
+  // wall. Treat a dark enamel backing as a reflector, not an emitter.
+  auto face=rgb(colors.bg),type=rgb(colors.ink);
+  float area=clamp(w*h*.24f,.56f,1.27f);
+  vec3 radiance=(face*face*(neon?.58f:.79f)+type*type*(neon?.61f:.236f))*area;
+  m.light(c-Y*h*.27f,radiance,large?6.48f:5.03f);
+ }
 }
 } // namespace retail
 void blade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32 key){

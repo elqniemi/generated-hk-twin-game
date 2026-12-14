@@ -529,9 +529,16 @@ struct City{
    m->street.select(c,245,portals,lights);
    holes.insert(holes.end(),m->holes.begin(),m->holes.end());
   }
-  for(auto&[k,f]:faces)if(f.geo.visible(c,quality==0?45:quality==3?151:124)&&dot(c.eye-f.a,out(unit(f.a-f.b)))>-2.25f){
-   draws.push_back(&f.geo.gpu);
-   if(dist(foot(c.eye,f.a,f.b),c.eye)<38)lights.insert(lights.end(),f.geo.lights.begin(),f.geo.lights.end());
+  for(auto&[k,f]:faces){
+   if(dot(c.eye-f.a,out(unit(f.a-f.b)))<=-2.25f)continue;
+   if(f.geo.visible(c,quality==0?45:quality==3?151:124))draws.push_back(&f.geo.gpu);
+   // A storefront just behind the walker can still light the visible
+   // pavement. Cull the illuminated radius, independently of the mesh.
+   for(auto&l:f.geo.lights){
+    if(len2(l.p-c.eye)>sq(39.f))continue;
+    auto d=vec3(l.radius)+abs(xyz(l.halfSpan,0));
+    if(c.intersects(l.p-d,l.p+d))lights.push_back(l);
+   }
   }
   // The cut removes wall cladding around the landing. The adjacent treads
   // and rail ends must survive it, just like station entrance fittings.

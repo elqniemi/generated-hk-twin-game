@@ -361,20 +361,46 @@ struct Renderer{
  void environment(bool interior,vector<Light>&ls,const vector<RectHole>&holes={}){
   world.set("inside",int(interior));
   vec3 p=cam.eye+cam.dir*7.f;
-  std::sort(ls.begin(),ls.end(),[&](auto&a,auto&b){return len2(p-a.p)<len2(p-b.p);});
-  vector<vec4> a,b;
-  for(auto&l:ls){
-   if(a.size()>=size_t(quality==0?4:quality==1?12:24))break;
-   a.emplace_back(l.p,1.f/sq(l.radius));b.emplace_back(l.color,0);
+  // Select a small, stable set without sorting every fixture in view.
+  // The lens and a point ahead both count. This keeps the shop beside
+  // a walker lit even when a bus crosses the street further ahead.
+  auto cost=[&](const Light&l){
+   return min(len2(p-l.p),len2(cam.eye-l.p)+9.f)-dot(l.halfSpan,l.halfSpan);
+  };
+  int n=min(int(ls.size()),quality==0?4:quality==1?12:24);
+  std::partial_sort(ls.begin(),ls.begin()+n,ls.end(),[&](const Light&a,const Light&b){
+   float d=cost(a),e=cost(b);if(d!=e)return d<e;
+   if(a.p.x!=b.p.x)return a.p.x<b.p.x;
+   if(a.p.y!=b.p.y)return a.p.y<b.p.y;
+   return a.p.z<b.p.z;
+  });
+  array<vec4,24> a,b;
+  array<vec2,24> axes;
+  bool panels=false;
+  for(int i=0;i<n;++i){
+   const auto&l=ls[i];
+   float span=length(l.halfSpan);
+   a[i]=vec4(l.p,1.f/sq(l.radius));b[i]=vec4(l.color,span);
+   axes[i]=span>0?l.halfSpan/span:vec2(0);
+   panels|=span>0;
   }
-  world.set("numLights",int(a.size()));world.list("lights",a);world.list("power",b);
-  a.clear();b.clear();
+  world.set("numLights",n);
+  if(n){
+   glUniform4fv(world.loc("lights"),n,value_ptr(a[0]));
+   glUniform4fv(world.loc("power"),n,value_ptr(b[0]));
+   if(panels&&!fast)glUniform2fv(world.loc("shopAxis"),n,value_ptr(axes[0]));
+  }
+  n=0;
   for(auto&g:holes){
-   if(a.size()>=24)break;
+   if(n>=24)break;
    if(dist(g.center,cam.eye)>52)continue;
-   a.emplace_back(flat(g.center),flat(g.r));b.emplace_back(g.hw,g.hd,g.lo,g.hi);
+   a[n]=vec4(flat(g.center),flat(g.r));b[n]=vec4(g.hw,g.hd,g.lo,g.hi);n++;
   }
-  world.set("numHoles",int(a.size()));world.list("holes",a);world.list("limits",b);
+  world.set("numHoles",n);
+  if(n){
+   glUniform4fv(world.loc("holes"),n,value_ptr(a[0]));
+   glUniform4fv(world.loc("limits"),n,value_ptr(b[0]));
+  }
  }
  void draw(const GPU&g){
   triangles+=PacketList::enabled&&!local?g.drawVisible(inst,cam):g.draw(inst);draws+=int(g.indices>0)+int(g.cubes>0);

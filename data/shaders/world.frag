@@ -19,6 +19,7 @@ uniform sampler2DArray frontage;
 uniform float inner;
 uniform int inside,numLights,numHoles;
 uniform vec4 lights[24],power[24];
+uniform vec2 shopAxis[24];
 uniform int doorCount;
 uniform vec4 doors[24];
 uniform vec4 holes[24],limits[24];
@@ -625,14 +626,40 @@ void main(){
   for(int i=0;i<24;i++){
    if(i>=numLights)break;
    vec3 d=lights[i].xyz-P;
+   float span=power[i].w;
+   float aperture=1.;
+   if(span>0.){
+    vec2 axis=shopAxis[i];
+    float front=dot(d.xz,vec2(axis.y,-axis.x));
+    if(front<-.65)continue;
+    float along=dot(d.xz,axis);
+    d.xz-=clamp(along,-span,span)*axis;
+    // The projected width and angular extent of the glass both matter.
+    // Fade out round the ends of the window and behind the return wall.
+    float overhang=max(0.,abs(along)-span);
+    float facing=(front+.71)*inversesqrt(.71+overhang*overhang+(front+.71)*(front+.71));
+    aperture=smoothstep(-.65,.24,front)*(.29+.78*facing);
+    aperture*=mix(.24,1.52,(1.-day)*(1.-day));
+   }
    float d2=dot(d,d),fall=max(0.,1.-d2*lights[i].w);
    if(fall<=0.)continue;
    vec3 l=d*inversesqrt(max(.001,d2));
-   vec3 energy=power[i].rgb*lampReach*fall*fall/(1.+.133*d2);
+   vec3 energy=power[i].rgb*lampReach*aperture*fall*fall/(1.+.133*d2);
    irradiance+=energy*(.112+.774*max(0.,dot(n,l)));
    if(rough<.86){
     // Widen the specular response for light strips at close range.
     float localRough=clamp(rough+.16/(d2+.62),.265,.87);
+    if(span>0.){
+     // Use the nearest point to the reflected ray for a continuous
+     // highlight that stretches across the width of the window.
+     vec2 axis=shopAxis[i];
+     vec3 ray=reflect(-v,n);
+     float tangent=dot(ray.xz,axis);
+     float shift=dot(d,ray)*tangent/max(.095,1.-tangent*tangent);
+     vec3 origin=lights[i].xyz-P;
+     origin.xz-=axis*clamp(dot(origin.xz,axis)-shift,-span,span);
+     l=normalize(origin);
+    }
     reflection+=energy*min(vec3(1.67),microfacet(n,v,l,f0,localRough))*.76;
    }
   }

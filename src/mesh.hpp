@@ -40,8 +40,8 @@ struct Mesh{
  void rect(vec3 p,vec3 w,vec3 h,Paint c,vec2 uv0={0,0},vec2 uv1={1,1}){
   vec3 a=p-(w+h)*.5f;quad(a,a+w,a+w+h,a+h,c,uv0,uv1);
  }
- void pane(vec3 p,vec3 w,vec3 h,Paint c){
-  rect(p,w,h,c);
+ void pane(vec3 p,vec3 w,vec3 h,Paint c,vec2 size={1,1}){
+  rect(p,w,h,c,{0,0},size);
   transparent.insert(transparent.end(),idx.end()-6,idx.end());idx.resize(idx.size()-6);
  }
  void image(vec3 p,vec3 w,vec3 h,int mat,int cell=0,int cols=3,float e=.7f,vec3 tint=vec3(1)){

@@ -236,7 +236,8 @@ struct Street {
    }
    int lod=level(v,c,r.quality);
    if(s->detail!=lod){
-    RoomMesh(s->shape.m,v,lod).build();
+    if(s->detail<0)s->opposite=frontage::Reflection::sample(v.p,v.n,std::get<0>(v.key)).code();
+    RoomMesh(s->shape.m,v,lod,s->opposite).build();
     s->shape.bake();s->detail=lod;
    }
    // Keep the neighbouring tenant's ceiling lights on their side of
@@ -255,7 +256,7 @@ struct Street {
    r.draw(s->shape.gpu);drawn=true;
    lights.insert(lights.end(),s->shape.lights.begin(),s->shape.lights.end());
    holes.insert(holes.begin(),recess(v));
-   RoomMesh batch(moving,v,lod);
+   RoomMesh batch(moving,v,lod,s->opposite);
    batch.leaves(s->door.open(),automaticDoors);
    batch.clerk(crowd,c.eye,r.time,r.quality);
   }

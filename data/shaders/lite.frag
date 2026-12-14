@@ -69,7 +69,8 @@ void main(){
  }
  if(M==32||M==47){
   float rim=1.-abs(dot(v,n));
-  frag=vec4(C+.086*abs(reflect(-v,n).y),.115+.42*rim*rim);return;
+  vec3 colour=M==47&&E<-.5?vec3(.49,.68,.72):C;
+  frag=vec4(colour+.086*abs(reflect(-v,n).y),.115+.42*rim*rim);return;
  }
  vec3 a=C;
  float emit=E,shine=0.;

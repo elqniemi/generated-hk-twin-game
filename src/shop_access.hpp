@@ -137,6 +137,9 @@ struct Shop {
  Door door;
  Cluster shape;
  ShopLight lighting;
+ // Keep the opposite street section with the room. Moving leaves should
+ // neither re-query the block atlas nor change the reflected skyline.
+ vec3 opposite{};
  int detail=-1;
  explicit Shop(const Lot&lot):plan(lot){}
  // Return zero for unrelated street motion, +1 for a supported step and

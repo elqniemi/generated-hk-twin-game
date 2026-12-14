@@ -27,7 +27,7 @@ uniform mat4 object;
 uniform sampler2DShadow solarDepth,zenithDepth;
 uniform vec3 sun,lightCenter;
 uniform mat4 solarVP,zenithVP;
-uniform float pcfStep;
+uniform float pcfStep,rain;
 uniform int shaded;
 uniform sampler3D probeField;
 uniform vec3 volumeOrigin,volumeScale;
@@ -83,6 +83,37 @@ vec2 visibility(vec3 n,float diff,float dist){
   v=mat2(-.73737,.67549,-.67549,-.73737)*v;
  }
  return vec2(lit,mix(visibility/weight,1.,skyfade));
+}
+// Fixed beads and slower runnels in vertical pane coordinates, in metres.
+// The tilt displaces the reflected street only. The transparent buffer
+// continues to reveal the aisle behind the sliding pane.
+vec3 paneWater(vec2 metres,float distanceToLens){
+ if(quality<2||rain<.03||distanceToLens>13.)return vec3(0.);
+ vec2 footprint=fwidth(metres);
+ float pixel=max(footprint.x,footprint.y);
+ float fade=(1.-smoothstep(.004,.023,pixel))*(1.-smoothstep(5.,13.,distanceToLens))*rain;
+ vec2 grid=metres*vec2(23.,19.);
+ vec2 tile=floor(grid);
+ float site=hash(tile+seed);
+ vec2 center=vec2(site,hash(tile.yx+1.62))*.56+.22;
+ vec2 delta=(fract(grid)-center)*vec2(1.,.876);
+ float width=clamp(pixel*14.,.012,.154);
+ float size=.046+.082*hash(tile-2.85);
+ float drop=(1.-smoothstep(size-width,size+width,length(delta)))*smoothstep(.37,.84,site);
+ // A drop accelerates down a small meandering trail. Randomize speed
+ // per strip. The return is outside the profile, so it has no visible jump.
+ float lane=floor(metres.x*11.);
+ float q=hash(vec2(lane,seed+7.13));
+ float y=metres.y*1.89+q*7.;
+ float age=time*(.097+.127*q);
+ float trace=fract(metres.x*11.)-.26-.48*q+.028*sin(6.11*y+q)+.019*sin(21.*y-5.*q);
+ float head=fract(y-age+.037*sin(age*6.28318+q)-.5)-.5;
+ float run=length(vec2(trace,head*4.18));
+ float bead=(1.-smoothstep(.053-width*.53,.069+width*.53,run))*smoothstep(.24,.73,q);
+ float trail=exp(-abs(trace)*57.)*smoothstep(-.4,-.01,head)*(1.-smoothstep(-.015,.016,head))*smoothstep(.24,.73,q);
+ vec2 tilt=drop*delta/max(size,.02)+bead*vec2(trace,head*3.1)*12.;
+ float glint=drop*(.28+max(0.,-.66*tilt.y-.4*tilt.x))+.68*bead+.22*trail;
+ return fade*vec3(tilt,glint);
 }
 float seam(vec2 st,float scale){
  vec2 p=abs(fract(st)-.5);
@@ -180,6 +211,23 @@ void main(){
   float smudge=quality>0?.06*noise(pane*6.)+.012*noise(pane*32.):.028;
   vec3 light=mix(C,booth,.54)+vec3(.44,.54,.56)*lamps;
   float opacity=(M==47?.09:.124)+.37*fres+.11*lamps+smudge;
+  if(M==47&&E<-.5){
+   ivec3 hint=ivec3(floor(C*255.+.5));
+   vec4 survey=vec4(float(hint.x>>1),float(hint.y)*2.,float(hint.z),float(hint.x&1));
+   vec3 beads=paneWater(uv,dist);
+   if(dot(N,v)>0.){
+    vec3 street=reflectedStreet(windows,P,n,v,survey,beads.xy*.095,dist);
+    vec3 glow=bouncedLight(n).rgb;
+    light=street*(.96+.34*fres)+vec3(.035,.047,.051)+glow*.23;
+   }else{
+    // At night a shop window seen from inside picks up the ceiling
+    // battens. Keep the outside world visible through the gaps.
+    light=booth+vec3(.91,.934,1.)*lamps;
+   }
+   opacity=.083+.416*fres+smudge*.61+lamps*.082;
+   light+=vec3(.51,.694,.803)*beads.z;
+   opacity=min(.78,opacity+beads.z*.5);
+  }
   frag=vec4(light,opacity);return;
  }
  vec3 albedo=C,windowsAtNight=vec3(0.);
@@ -516,6 +564,12 @@ void main(){
   vec3 tex=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;
   albedo*=tex;rough=.31;
  }else if(M==21||M==23){
+  if(exterior&&E<-.5&&quality>=2&&rain>.03&&dist<13.){
+   vec3 tangent=vec3(n.z,0.,-n.x);
+   vec3 water=paneWater(vec2(dot(P,tangent),-P.y),dist);
+   n=normalize(n+tangent*water.x*.088-vec3(0.,water.y*.088,0.));
+   windowsAtNight+=vec3(.103,.158,.247)*water.z;
+  }
   facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough,windowsAtNight);
  }else if(M==24){
   vec2 p=P.xz;

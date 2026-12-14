@@ -161,6 +161,26 @@ struct Finish {
  Skin skin;
  Screen screen;
  Street street;
+ // A shared pattern and phase keep office stacks and mechanical floors
+ // registered from a surveyed street face to its simplified skyline ring.
+ u8 pattern=0;
+ int screenStride()const{return screen==Fluted?2:screen==Frame?4:screen==Lantern?5:6;}
+ int firstRefuge()const{return 10+pattern%6;}
+ int refugePitch()const{return 13+int(screen)+2*(pattern%4);}
+ vec3 trimLight()const{
+  constexpr u32 colours[]={0xffcb8d,0x88cff1,0x99dbd3,0xffd9ba,0xb7c9f8,0xf6a37f,0x9ac4ff,0xfbefe1};
+  return rgb(colours[pattern]);
+ }
+ float towerPitch()const{
+  float u=pattern*(1.f/7.f);
+  return screen==Fluted?mix(1.22f,1.53f,u):screen==Frame?mix(1.59f,1.98f,u):mix(1.31f,1.88f,u);
+ }
+ vec2 towerAddress(u32 edge)const{
+  // 256 columns per pattern leave room for a 66-bay phase, rounding
+  // to a complete structural bay and all 160 visible window modules.
+  int offset=256*pattern+int((edge>>8)%67),stride=screenStride();
+  return vec2(((offset+stride-1)/stride)*stride,256+128*int(screen));
+ }
  explicit Finish(const Feature& f){
   bool curtain=curtainWall(f);
   // Ignore road class in p.y. A ring's bounding centre hardly moves when
@@ -173,6 +193,7 @@ struct Finish {
   vec2 jitter=vec2(key&255u,(key>>8)&255u)*.5f-63.75f;
   auto& palette=paletteAt((low+high)*.5f+jitter);
   RNG rng(f.id^0x63124bf1u);
+  pattern=u8(hash32(f.id^seed^0x739abCu)&7);
   street=palette.street;
   paint=rgb(curtain?rng.pick(palette.glass):rng.pick(palette.walls));
   accent=rgb(rng.pick(palette.trim));

@@ -37,8 +37,9 @@ vec3 reflectedStreet(sampler2D atlas,vec3 p,vec3 n,vec3 v,vec4 survey,vec2 tilt,
  bool inferred=d<0.;
  if(inferred)d=17.+mod(abs(dot(p.xz,n.xz)),14.);
  vec3 hit=p+r*(d/cosine);
- vec2 q=vec2(dot(hit,vec3(n.z,0.,-n.x)),-hit.y)+tilt*min(d,.5*d+11.);
+ vec2 q=vec2(dot(hit,vec3(n.z,0.,-n.x)),-hit.y);
  vec2 dx=dFdx(q),dy=dFdy(q);
+ q+=tilt*min(d,.5*d+11.);
  float block=floor(q.x/23.);
  float type=hash(vec2(block,floor(d)+seed));
  float roof=inferred?21.+61.*type:survey.y;
@@ -291,6 +292,76 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  }
 }
 
+// Area of a repeated narrow strip under the pixel. Once a period is
+// subpixel, the visible fraction tends to its exact mean. In particular
+// thin bright fins must not flicker or grow thick at skyline distances.
+float facadeStrip(float x,float period,float width,float pixel){
+ float d=abs(mod(x+.5*period,period)-.5*period);
+ pixel=max(pixel,.0005);
+ float cover=clamp(min(min(width,pixel),.5*(pixel+width)-d)/pixel,0.,1.);
+ return mix(cover,width/period,smoothstep(period*.55,period*1.15,pixel));
+}
+vec3 towerAccent(float pattern){
+ if(pattern<.5)return vec3(1.,.796,.553);
+ if(pattern<1.5)return vec3(.533,.812,.945);
+ if(pattern<2.5)return vec3(.6,.859,.827);
+ if(pattern<3.5)return vec3(1.,.851,.73);
+ if(pattern<4.5)return vec3(.718,.788,.973);
+ if(pattern<5.5)return vec3(.965,.639,.498);
+ if(pattern<6.5)return vec3(.604,.769,1.);
+ return vec3(.984,.937,.882);
+}
+// Shared by the street shell and the distant survey ring. Each floor has
+// a roof-relative address, while each bay's address encodes its fin phase.
+void towerScreen(vec2 st,vec2 fw,vec3 glass,float band,inout vec3 surface,inout vec3 light){
+ if(st.y<256.)return;
+ float style=floor((st.y-256.)/128.),pattern=floor(st.x/256.);
+ float floors=st.y-256.-style*128.;
+ bool fluted=style==1.,visor=style==2.,frame=style==3.,lantern=style==4.;
+ float stride=fluted?2.:frame?4.:lantern?5.:6.;
+ float width=frame?.183:lantern?.157:fluted?.116:.072;
+ float rib=facadeStrip(st.x-width*.5,stride,width,fw.x);
+ float shade=facadeStrip(st.x-.14-width*.5,stride,width+.134,fw.x);
+ float rail=facadeStrip(floors+band,frame?4.:1.,frame?.083:visor?.042:.014,fw.y);
+ float fascia=facadeStrip(floors+band*.5,1.,band,fw.y);
+ vec3 metal=mix(glass,vec3(.817,.855,.844),frame?.691:fluted?.73:.29);
+ vec3 panel=mix(glass,metal,visor?.64:.23)*(lantern?.48:.76);
+ vec3 accent=towerAccent(pattern);
+ // Deep perimeter frames, alternate curtain stacks and sheltered sunscreen
+ // edges create different silhouettes even before individual lites resolve.
+ surface*=1.-.19*shade-.17*rail;
+ surface=mix(surface,panel,fascia*.77);
+ surface=mix(surface,metal,max(rib,rail*.9));
+ light*=1.-.86*max(rib,rail);
+ if(lantern){
+  float glow=facadeStrip(st.x-width*.5,stride*2.,width*.24,fw.x);
+  light+=accent*glow*(.42-.38*day);
+ }
+ // A covered refuge and plant floor every 13–23 levels. Grilles, inset
+ // machinery and a warm maintenance strip occupy the whole open bay.
+ float first=10.+mod(pattern,6.);
+ float period=13.+style+2.*mod(pattern,4.);
+ float refuge=facadeStrip(floors-first-.5,period,1.,fw.y);
+ if(refuge>.0001){
+  float grille=facadeStrip(floors,.083333,.028,fw.y);
+  float support=facadeStrip(st.x,3.,.319,fw.x);
+  float shelf=facadeStrip(floors,1.,.21,fw.y);
+  vec3 plant=mix(glass*.18,metal*.58,grille);
+  plant=mix(plant,metal,max(shelf,support));
+  surface=mix(surface,plant,refuge);
+  float lamp=facadeStrip(floors-.21,1.,.045,fw.y);
+  light=mix(light,accent*lamp*(1.-support)*(.37-.34*day),refuge);
+ }
+ float cap=lantern?.431:frame?.225:fluted?.151:.083;
+ float crown=1.-smoothstep(cap-fw.y*.5,cap+fw.y*.5,floors);
+ surface=mix(surface,lantern?glass*.46:metal,crown);
+ light*=1.-crown;
+ if(lantern||frame||mod(pattern,2.)>.5){
+  float stripe=clamp((cap*.12+fw.y)*.5-abs(floors-cap*.82),0.,min(cap*.12,fw.y))/fw.y;
+  light+=accent*stripe*(lantern?.91:.31)*(1.-day);
+ }
+}
+
 void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 v,
                  float dist, inout vec3 albedo, inout float emit, inout float rough,
                  inout vec3 radiance){
@@ -322,7 +393,7 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
   across.xy=vec2(float((tag>>5)&63)*2.,float(tag>>11)*4.);
   emit=float(tag&31)/64.;
  }
- vec2 tilt=mat==23?vec2(.035,.019)*(hash(floor(st)+17.)-.5):vec2(0.);
+ vec2 tilt=mat==23?vec2(.14,.059)*(hash(floor(st)+17.)-.5):vec2(0.);
  vec3 environment=reflectedStreet(atlas,position,n,v,across,tilt,dist);
  rough=.19;
  if(mat==21){
@@ -364,17 +435,29 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  float reveal=smoothstep(.018,.19+fw.y,p.y)*(1.-smoothstep(.68,.918+fw.y,p.y));
  // Keep reflected daylight independent of which side of a tower is in sun.
  vec3 coating=mix(tint,vec3(.435,.513,.539),.25);
- vec3 mirror=environment*environment*(.17+.29*day+.38*fres);
+ vec3 mirror=environment*environment*(.134+.225*day+.491*fres);
  mirror*=.713+coating*.693;
  float transom=smoothstep(.31,.43+fw.y,abs(p.x-.5))*.14;
- float wall=.24+.36*reveal-.17*post-.21*transom+.12*roll;
+ float wall=.21+.38*reveal-.19*post-.21*transom+.17*roll;
+ // Desks, low partitions and workstation silhouettes are deeper than the
+ // blind. They pass behind the glass grid with a different parallax speed.
+ float resolve=1.-smoothstep(.063,.19,max(fw.x,fw.y));
+ if(resolve>.002){
+  vec2 back=vec2(st.x-lateral*1.48,p.y+v.y/max(.22,incidence)*.704);
+  vec2 desk=vec2(fract(back.x*.73+floorKey)-.5,back.y-.69);
+  float monitor=trimBox(desk+vec2(.072,.139),vec2(.137,.069),.016+fw.x);
+  float table=trimBox(desk,vec2(.387,.034),.012+fw.y);
+  float divider=trimBox(desk-vec2(.391,-.123),vec2(.033,.514),.008+fw.x);
+  wall*=1.-resolve*max(divider*.64,max(monitor*.81,table*.6));
+ }
  vec3 insideRoom=light*lit*(wall*(.35+.339*floorKey)+lamp*1.67)*(.94-.83*day);
  insideRoom*=mix(1.,slat*.46,blind)*(1.-fres*.69);
- vec3 base=coating*(.56+.156*roll);
+ vec3 base=coating*(.421+.174*roll);
  base=mix(base,mix(tint,light,.59*lit)*slat,blind*.41);
  base=mix(base,tint*.55,sill);
  albedo=mix(tint*.365,base,pane);
  radiance=pane*(insideRoom*(1.-sill)+mirror*(1.-sill*.65)*(1.-.286*blind));
+ if(st.y>=256.)towerScreen(st,max(fwidth(st),vec2(.0001)),tint,spandrel,albedo,radiance);
  emit=.036;
 }
 
@@ -411,4 +494,66 @@ vec3 occupiedFloors(vec2 grid,float key,float commercial){
  float band=mix(.28*smoothstep(.08,.9,storey)+.085,occupied*peak,resolution.x);
  float power=mix(dim*.62,service*band,resolution.y);
  return mix(mix(vec3(1.,.61,.326),vec3(.582,.877,1.),commercial*structure),tint,min(resolution.x,resolution.y))*opening.x*opening.y*power;
+}
+
+// The skyline vertex format costs no additional bytes. Flats carry their
+// finish above the grid. Offices reuse the exact cell and screen address.
+void skylineSurface(vec2 st,vec3 p,vec3 n,vec3 v,vec3 tint,float tag,
+                    out vec3 surface,out vec3 light){
+ vec2 fw=max(fwidth(st),vec2(.0001));
+ vec2 bytes=floor(tint.xy*255.+.5);
+ float variant=hash(bytes+seed);
+ bool office=tag>.5;
+ float quality=1.-smoothstep(.24,1.12,max(fw.x,fw.y));
+ float coarse=1.-smoothstep(1.3,3.8,max(fw.x,fw.y));
+ float night=(1.-day)*(1.-day);
+ vec3 r=reflect(-v,n);
+ float edge=1.-max(0.,dot(n,v));
+ vec3 skyLight=sky(r)*(.12+.37*max(r.y+.5,.0)+.34*edge*edge);
+ if(st.y<255.){
+  // Rooftop plant housings and utility decks have no occupied rooms.
+  surface=mix(tint*.78,tint*.47,facadeStrip(st.y,.083333,.035,fw.y));
+  light=vec3(0.);
+  return;
+ }
+ if(office){
+  vec2 cell=floor(st),group=floor(cell/vec2(3.,1.));
+  float floorKey=facadeCircuit(vec2(bytes.y,cell.y),73u);
+  float roll=facadeCircuit(cell,0u),suite=facadeCircuit(group,99u);
+  float lit=smoothstep(.57,.74,suite*.599+floorKey*.316+roll*.085);
+  float warm=facadeCircuit(group,27u);
+  vec3 lamp=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
+  float style=floor((st.y-256.)/128.);
+  float band=style==1.?.174:style==2.?.296:.233;
+  float wall=facadeStrip(st.y+band*.5,1.,band,fw.y);
+  float frame=facadeStrip(st.x,1.,.067,fw.x);
+  surface=mix(tint*.44+skyLight*.59,tint*.41,max(wall,frame));
+  surface*=1.+quality*(roll-.5)*.28;
+  float occupancy=mix(.123,lit*(.35+.14*roll),quality);
+  light=mix(vec3(.75,.843,.973),lamp,quality)*occupancy*(1.-max(wall,frame))*night;
+  towerScreen(st,fw,tint,band,surface,light);
+ }else{
+  float encoded=floor(st.y/512.);
+  float skin=encoded-1.;
+  vec2 grid=st-vec2(0.,encoded*512.);
+  float roll,suite;
+  float lit=flatCircuit(floor(grid),roll,suite);
+  float width=skin==5.?.644:skin==2.?.881:.745;
+  float bay=1.-facadeStrip(grid.x,1.,1.-width,fw.x);
+  float glazing=1.-facadeStrip(grid.y,1.,skin==2.?.214:.38,fw.y);
+  float aperture=bay*glazing;
+  float shaft=facadeStrip(grid.x,skin==4.?5.:3.,skin==5.?.341:.117,fw.x);
+  float apron=facadeStrip(grid.y-.89,1.,skin==3.?.213:.09,fw.y);
+  float stack=hash(vec2(floor(grid.x),seed+7.13));
+  vec3 wall=tint*(.96+coarse*(stack-.5)*.202);
+  vec3 glass=tint*.176+skyLight*.39;
+  glass*=1.+quality*(roll-.5)*.331;
+  surface=mix(wall,glass,aperture);
+  surface=mix(surface,mix(tint,vec3(.92,.9,.817),.36),max(shaft,apron)*.85);
+  surface*=1.-.24*facadeStrip(grid.y-.12,1.,.243,fw.y);
+  float occupancy=mix(.085,lit*(.22+.27*roll),quality);
+  light=mix(vec3(1.,.723,.433),flatLamp(suite,roll),quality)*occupancy*aperture*night;
+ }
+ float street=1.-smoothstep(4.,94.+variant*58.,p.y);
+ surface*=mix(vec3(.59,.679,.785),vec3(1.),day)*(.948+.099*variant)*(1.-.41*street);
 }

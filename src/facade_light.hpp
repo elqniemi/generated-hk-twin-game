@@ -50,6 +50,8 @@ inline void facadeEmission(Irradiance& volume,const Feature& f,float night){
    auto point=e.b+e.r*(width*(j+.5f))+e.n*1.1f;
    if(point.x<low.x||point.z<low.z||point.x>high.x||point.z>high.z)continue;
    for(int k=first;k<end;k++){
+    int floor=e.levels-1-k;
+    if(office&&floor>=t.firstRefuge()&&(floor-t.firstRefuge())%t.refugePitch()==0)continue;
     vec3 lamp=frontage::roomSource(int(start.x)+j,int(start.y)+e.levels-1-k,office,tint);
     if(lamp.x<.025f)continue;
     point.y=e.podium+(k+.556f)*pitch;

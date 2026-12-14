@@ -76,7 +76,19 @@ void cladding(){
   t.screen=Screen(j);
   Mesh far,near;
   frontage::tower(near,e,t,e.podium,false);frontage::tower(far,e,t,e.podium,true);
-  require(far.v.size()<=near.v.size()&&far.boxes.empty(),"distant curtain wall grew heavy trim");
+  require(far.v.size()==4&&far.boxes.empty(),"distant curtain wall grew heavy trim");
+  auto start=frontage::towerGrid(e,t);
+  require(start==far.v.at(3).uv&&int(start.y)==256+128*j,"skipped office profile");
+  for(int i=0;i<4;i++)require(near.v[i].uv==far.v[i].uv,"shifted glazing at detail boundary");
+  for(int variant=0;variant<8;variant++){
+   auto finish=t;
+   finish.pattern=variant;
+   for(int phase=0;phase<=66;phase++){
+    auto p=finish.towerAddress(u32(phase)<<8);
+    require(int(p.x)%finish.screenStride()==0&&int(p.x)/256==variant&&
+            int(p.x+160)/256==variant&&int(p.y+120-256)/128==j,"overlapping wall addresses");
+   }
+  }
   variants.insert(near.v.size());
   for(auto& v:near.v)require(v.pos.y>=e.podium-.001f&&v.pos.y<=e.top+.001f,"fin crosses roof or lintel");
  }

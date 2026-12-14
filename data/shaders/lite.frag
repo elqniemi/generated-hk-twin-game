@@ -78,11 +78,21 @@ void main(){
   if(E<0.){emit=.08-E*(1.-day);a*=mix(vec3(1.,.84,.64),vec3(1.),day);}
  }else if(M==45||M==23){
   if(M==45&&length(diff.xz)<inner)discard;
-  float t=hash(floor(uv)+seed+floor(C.xy*10.));
+  float t=hash(floor(uv)+seed+floor(C.xy*255.+.5));
   float lit=step(.842,t)*(1.-day);
   float frame=border(uv,.067);
   a=mix(C*(.6+.32*t),vec3(.95,.77,.53),lit);
   a*=1.-.24*frame;emit=.084+.86*lit;
+  if((M==23||E>.5)&&uv.y>=256.){
+   float style=floor((uv.y-256.)/128.);
+   float spacing=style==1.?2.:style==3.?4.:style==4.?5.:6.;
+   vec2 px=min(fwidth(uv),vec2(1.));
+   float band=smoothstep(.78-px.y,.8+px.y,fract(uv.y));
+   float rib=1.-smoothstep(.026,.13+px.x,mod(uv.x,spacing));
+   float trim=max(rib,band);
+   a=mix(a,C*mix(.59,1.28,rib),trim);
+   emit*=1.-.82*trim;
+  }
   if(M==45&&abs(n.y)>.9){a=roofOrtho(P.xz,C*.82,landscape);emit=.02;}
  }else if(M==63){
   if(E>-.5)a=roofOrtho(P.xz,C*.88,landscape);

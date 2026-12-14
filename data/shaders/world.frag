@@ -279,28 +279,8 @@ void main(){
   rough=.33;
  }else if(M==45){
   if(length(delta.xz)<inner)discard;
-  vec3 r=reflect(-v,n);
-  float variant=hash(floor(C.xy*255.)+seed);
-  vec2 pane=uv+vec2(floor(C.r*175.),floor(C.b*245.));
-  float k=hash(floor(pane)+seed);
-  float isGlass=abs(E)>.5?step(0.,E):step(C.r,C.b);
-  float slice=hash(vec2(floor(pane.x*.5),variant));
-  windowsAtNight=occupiedFloors(pane,variant*545.,isGlass)*(.46+.35*variant)*(1.-day)*(1.-day);
-  float stripes=seam(vec2(pane.x*.3333,pane.y),.042);
-  float frame=seam(pane,mix(.175,.037,isGlass));
-  float rim=max(stripes*.83,frame*.7);
-  float zone=.75+.27*slice+.13*hash(vec2(floor(pane.y),variant));
-  vec3 g=sky(r)*(.14+.45*max(r.y+.5,.0))+C*.34;
-  g*=.73+.24*k;
-  vec3 concrete=C*zone;
-  albedo=mix(mix(C*.3,g,.89),concrete,rim*(1.-.49*isGlass));
-  windowsAtNight*=.87+.13*(1.-rim);
-  float service=hash(floor(C.xy*255.)+seed);
-  float street=1.-smoothstep(4.,94.+service*58.,P.y);
-  float grain=hash(floor(P.xz*.052)+floor(P.y*.104)*.675+seed);
-  albedo*=vec3(.94,.955,.988)*(.895+.135*service+.17*grain)*(1.-.42*street);
+  skylineSurface(uv,P,n,v,C,E,albedo,windowsAtNight);
   emit=.037+.037*day;
-  albedo*=mix(vec3(.59,.679,.785),vec3(1.),day);
   if(abs(n.y)>.9){
    windowsAtNight=vec3(0.);albedo=roofOrtho(P.xz,C*.82,landscape);
    emit=.017;

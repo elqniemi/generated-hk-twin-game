@@ -255,7 +255,7 @@ struct Skyline {
   float pitch=storeys?h/storeys:0;
   bool valid=pitch>(glass?2.74f:2.46f)&&pitch<(glass?4.94f:4.14f);
   int floors=clamp(valid?storeys:int(round(h/(glass?3.75f:3.08f))),1,120);
-  float bay=glass?rng.range(1.48f,2.13f):rng.range(2.42f,3.54f);
+  float bay=glass?finish.towerPitch():rng.range(2.42f,3.54f);
   // A small recessed plant room gives a stepped profile within the
   // published height. Skip narrow and irregular sites without enough roof.
   float setback=0;
@@ -283,14 +283,16 @@ struct Skyline {
   float top=f.b-setback,bottom=f.a-(podium||f.a<14?4.f:1.55f);
   for(auto&p:roof)p=at(p,top);
   m.polygon(roof,{},Paint(mix(tint,vec3(.49f),.65f),45));
-  float offset=0;
   for(size_t j=0;j<roof.size();j++){
    auto p=roof[j],q=roof[(j+1)%roof.size()];
    float w=dist(p,q),bays=max(1.f,round(w/bay));
    vec3 c=tint;
    if(w<3.6f)c*=.78f;
-   m.quad(at(q,bottom),at(p,bottom),p,q,{c,45,occupancy},{offset,0},{offset+bays,float(floors)});
-   offset+=bays;
+   u32 edge=hash32(f.id^hash32(u32(j)+174));
+   vec2 address=glass?finish.towerAddress(edge):
+                vec2(256+4*((edge>>8)%67),512*(1+int(finish.skin))+4*((edge>>16)%71));
+   m.quad(at(q,bottom),at(p,bottom),p,q,{c,45,occupancy},address,
+          address+vec2(min(bays,160.f),float(floors)));
   }
  }
 

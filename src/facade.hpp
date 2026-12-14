@@ -75,6 +75,7 @@ struct Architecture : townscape::Finish {
     case townscape::Plain:break;
    }
   }
+  if(curtain)bayWidth=towerPitch();
   retail=elevated?0.f:min(h,style==1||style==2?4.63f:3.85f);
   float tower=h-retail;
   int measured=int(f.flags)-(retail>0.f?1:0);
@@ -196,7 +197,7 @@ vec2 roomGrid(const Edge& e){return phase(e.id)*4.f+vec2(256,0);}
 vec2 towerGrid(const Edge& e,const Architecture& t){
  // Leave the bottom 256 repeats for other uses of the TOWER material.
  // Upper V addresses encode the screen profile and count from the roof.
- return vec2(phase(e.id).x,256+128*int(t.screen));
+ return t.towerAddress(e.id);
 }
 vec3 towerGlass(const Architecture& t){
  return t.curtain?t.paint:mix(t.accent,vec3(.17f,.28f,.36f),.63f);
@@ -228,52 +229,60 @@ void tower(Mesh& m,const Edge& e,const Architecture& t,float base,bool far,u32 o
  float tag=t.spandrel;
  if(!far&&e.cls&&owner&&e.w>3.6f)tag=Reflection::sample(c,e.n,owner).tower(tag);
  m.rect(c+Y*(h*.5f),e.r*e.w,Y*h,{glass,TOWER,tag},uv,uv+vec2(cols,e.levels));
- if(e.w<3.6f||h<5)return;
- // Bands and fins remain aligned to the same module centres at both LODs.
- // Thin far members are single quads, the near system has solid profiles.
+ // Beyond the local street, an entire face is just the original quad.
+ // The filtered ribs, setbacks, refuge floors and crown share its address.
+ if(far||e.w<3.6f||h<5)return;
  bool flutes=t.screen==townscape::Fluted,frame=t.screen==townscape::Frame;
  bool visor=t.screen==townscape::Visor,lit=t.screen==townscape::Lantern;
- Paint trim(glassBand(t),METAL);
  vec3 metal=mullionColour(t);
- if(!far||e.cls||e.w>18){
-  int step=far?max(2,(e.levels+7)/8):1;
-  for(int j=0;j<e.levels;j+=step){
-   float b=fh*t.spandrel;
-   vec3 p=c+Y*(j*fh+b*.5f)+e.n*.044f;
-   m.rect(p,e.r*e.w,Y*b,trim);
-   if(!far&&visor){
-    auto lip=p+Y*(b*.5f);
-    m.rect(lip+e.n*.381f,e.r*e.w,Y*.121f,{metal,METAL});
-    m.rect(lip+e.n*.191f-Y*.06f,e.r*e.w,e.n*.38f,{metal*.59f,METAL});
-   }else if(!far&&j%4==0){
-    float reach=frame?.324f:.085f;
-    m.rect(p+Y*(b*.5f)+e.n*reach,e.r*e.w,Y*(frame?.28f:.084f),{metal,METAL});
-   }
-  }
- }
- int stride=flutes?2:frame?4:lit?5:6;
- if(!far||e.w>16)for(int j=0;j<cols;j+=stride){
-  float width=min(e.w/cols*.29f,frame?.349f:lit?.268f:.16f);
-  vec3 p=c+e.r*(e.w*(float(j)/cols-.5f)+width*.5f)+Y*(h*.5f);
-  if(flutes&&!far){
-   // A folded blade catches daylight from the side at grazing angles.
+ int stride=t.screenStride();
+ float module=e.w/cols;
+ // Deep vertical fins have folded returns. Flat spandrels live in the
+ // glass shader, so no distant geometry fights a coplanar window strip.
+ for(int j=0;j<cols;j+=stride){
+  float width=min(module*.29f,frame?.349f:lit?.268f:flutes?.163f:.119f);
+  vec3 p=c+e.r*(module*j-e.w*.5f+width*.5f)+Y*(h*.5f);
+  if(flutes){
    auto tip=p+e.n*.376f,left=p-e.r*width*.5f,right=p+e.r*width*.5f;
    m.rect((left+tip)*.5f,tip-left,Y*h,{metal,METAL});
    m.rect((tip+right)*.5f,right-tip,Y*h,{metal*.81f,METAL});
   }else{
    float reach=(frame||lit)?.327f:.086f;
    m.rect(p+e.n*reach,e.r*width,Y*h,{metal,METAL});
-   if(!far&&lit)m.rect(p+e.n*(reach+.046f),e.r*(width*.35f),Y*h,{mix(t.accent,vec3(1),.47f),PLAIN,.84f});
+   if(frame||lit){
+    for(float side:{-.5f,.5f})
+     m.rect(p+e.r*(width*side)+e.n*(reach*.5f),e.n*reach,Y*h,{metal*.73f,METAL});
+    if(lit&&j%(stride*2)==0)m.rect(p+e.n*(reach+.012f),e.r*(width*.24f),Y*h,{t.trimLight(),PLAIN,.43f});
+   }
   }
  }
- if((lit||frame)&&e.levels>=5&&(!far||e.w>11)){
-  // Cap the last bay within the survey, leaving stepped roofs and their
-  // plant rooms intact. The dark slot separates the cap from the glass.
-  float cap=min(fh*.57f,lit?1.67f:.86f);
-  auto crown=c+Y*(h-cap*.5f)+e.n*.351f;
-  m.rect(crown,e.r*e.w,Y*cap,{lit?t.paint*.5f:metal,METAL});
-  if(!far)m.rect(crown+e.n*.01f-Y*(cap*.32f),e.r*e.w,Y*(cap*.116f),{mix(t.accent,vec3(1),.59f),PLAIN,lit?.97f:.09f});
+ if(visor||frame){
+  int step=visor?1:4;
+  for(int j=step;j<e.levels;j+=step){
+   vec3 lip=c+Y*(h-fh*(j-t.spandrel));
+   float depth=visor?.434f:.372f,apron=visor?.116f:.281f;
+   m.rect(lip+e.n*depth,e.r*e.w,Y*apron,{metal,METAL});
+   m.rect(lip+e.n*(depth*.5f)-Y*(apron*.5f),e.r*e.w,e.n*depth,{metal*.57f,SLAB});
+  }
  }
+ // A recessed ventilation floor breaks long runs of curtain wall. The
+ // shader supplies its louvres and the inset lights between the outrigger
+ // shelves. Count down from the roof even on a sloping podium.
+ for(int j=t.firstRefuge();j<e.levels-2;j+=t.refugePitch()){
+  vec3 centre=c+Y*(h-fh*(j+.5f));
+  for(float sign:{-1.f,1.f}){
+   auto ledge=centre+Y*(fh*.435f*sign);
+   m.rect(ledge+e.n*.45f,e.r*e.w,Y*(fh*.098f),{metal,METAL});
+   m.rect(ledge+e.n*.225f-Y*(fh*.049f),e.r*e.w,e.n*.45f,{metal*.48f,SLAB});
+  }
+ }
+ if(e.levels<5)return;
+ float cap=min(fh*.57f,lit?1.67f:frame?.86f:flutes?.57f:.29f);
+ auto crown=c+Y*(h-cap*.5f)+e.n*.456f;
+ m.rect(crown,e.r*e.w,Y*cap,{lit?t.paint*.5f:metal,METAL});
+ m.rect(crown-e.n*.228f-Y*(cap*.5f),e.r*e.w,e.n*.456f,{metal*.59f,SLAB});
+ if(lit||frame||(t.pattern&1))
+  m.rect(crown+e.n*.011f-Y*(cap*.32f),e.r*e.w,Y*(cap*.116f),{t.trimLight(),PLAIN,lit?.94f:.33f});
 }
 Paint shellWindows(const Architecture& t){
  int width=clamp(int(round((t.opening-.72f)*18)),0,3);

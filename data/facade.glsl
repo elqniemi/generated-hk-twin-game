@@ -559,7 +559,7 @@ void officeInterior(vec2 st,vec2 ray,vec2 px,float floorKey,float band,
  lamp*=1.-silhouette;
 }
 
-void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 v,
+void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 v, vec2 water,
                  float dist, inout vec3 albedo, inout float emit, inout float rough,
                  inout vec3 radiance){
  vec3 tint=albedo;
@@ -591,7 +591,9 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
   emit=float(tag&31)/64.;
  }
  vec2 tilt=mat==23?vec2(.14,.059)*(hash(floor(st)+17.)-.5):vec2(0.);
- vec3 environment=reflectedStreet(atlas,position,n,v,across,tilt,dist);
+ // Sample the flat plane derivatives before the individual drops shift
+ // the reflected ray. Otherwise a 2 mm lens blurs the street behind it.
+ vec3 environment=reflectedStreet(atlas,position,n,v,across,tilt+water,dist);
  rough=.19;
  if(mat==21){
   if(room){

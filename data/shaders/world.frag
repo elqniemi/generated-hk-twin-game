@@ -166,19 +166,30 @@ vec3 visibility(vec3 n,float diff,float dist){
 // Fixed beads and slower runnels in vertical pane coordinates, in metres.
 // The tilt displaces the reflected street only. The transparent buffer
 // continues to reveal the aisle behind the sliding pane.
-vec3 paneWater(vec2 metres,float distanceToLens){
+vec3 paneWater(vec2 metres,float distanceToLens,bool facade){
  if(quality<2||rain<.03||distanceToLens>13.)return vec3(0.);
  vec2 footprint=fwidth(metres);
  float pixel=max(footprint.x,footprint.y);
  float fade=(1.-smoothstep(.004,.023,pixel))*(1.-smoothstep(5.,13.,distanceToLens))*rain;
- vec2 grid=metres*vec2(23.,19.);
+ // A slightly oblique lattice avoids aligning the wall droplets with
+ // transoms. Larger beads stretch as they begin to run down the pane.
+ vec2 grid=facade?vec2(metres.x-.217*metres.y,metres.y+.217*metres.x)*vec2(35.,32.):metres*vec2(23.,19.);
  vec2 tile=floor(grid);
  float site=hash(tile+seed);
- vec2 center=vec2(site,hash(tile.yx+1.62))*.56+.22;
+ vec2 center=facade?.145+.71*vec2(hash(tile.yx+.729),hash(tile+4.916)):
+                    vec2(site,hash(tile.yx+1.62))*.56+.22;
  vec2 delta=(fract(grid)-center)*vec2(1.,.876);
  float width=clamp(pixel*14.,.012,.154);
  float size=.046+.082*hash(tile-2.85);
+ if(facade){
+  float mass=hash(tile+9.333);
+  size=.044+.101*mass*mass;
+  delta.y*=1.26-.539*mass;
+  delta.x+=delta.y*(.18*site-.09);
+  width=clamp(pixel*21.,.009,.216);
+ }
  float drop=(1.-smoothstep(size-width,size+width,length(delta)))*smoothstep(.37,.84,site);
+ if(facade)drop*=min(1.,size/max(.004,width));
  // A drop accelerates down a small meandering trail. Randomize speed
  // per strip. The return is outside the profile, so it has no visible jump.
  float lane=floor(metres.x*11.);
@@ -187,12 +198,20 @@ vec3 paneWater(vec2 metres,float distanceToLens){
  float age=time*(.097+.127*q);
  float trace=fract(metres.x*11.)-.26-.48*q+.028*sin(6.11*y+q)+.019*sin(21.*y-5.*q);
  float head=fract(y-age+.037*sin(age*6.28318+q)-.5)-.5;
+ if(facade)trace+=sin(y*14.+lane)*.014;
  float run=length(vec2(trace,head*4.18));
  float bead=(1.-smoothstep(.053-width*.53,.069+width*.53,run))*smoothstep(.24,.73,q);
  float trail=exp(-abs(trace)*57.)*smoothstep(-.4,-.01,head)*(1.-smoothstep(-.015,.016,head))*smoothstep(.24,.73,q);
  vec2 tilt=drop*delta/max(size,.02)+bead*vec2(trace,head*3.1)*12.;
  float glint=drop*(.28+max(0.,-.66*tilt.y-.4*tilt.x))+.68*bead+.22*trail;
+ if(facade){
+  float highlight=clamp(dot(tilt,vec2(-.474,-.88)),0.,1.);
+  glint=drop*(.059+highlight*highlight*1.14)+bead*(.19+.57*highlight)+.118*trail;
+ }
  return fade*vec3(tilt,glint);
+}
+vec3 paneWater(vec2 metres,float distanceToLens){
+ return paneWater(metres,distanceToLens,false);
 }
 float seam(vec2 st,float scale){
  vec2 p=abs(fract(st)-.5);
@@ -692,13 +711,18 @@ void main(){
   vec3 tex=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;
   albedo*=tex;rough=.31;
  }else if(M==21||M==23){
+  vec3 water=vec3(0.);
   if(exterior&&E<-.5&&quality>=2&&rain>.03&&dist<13.){
    vec3 tangent=vec3(n.z,0.,-n.x);
-   vec3 water=paneWater(vec2(dot(P,tangent),-P.y),dist);
-   n=normalize(n+tangent*water.x*.088-vec3(0.,water.y*.088,0.));
-   windowsAtNight+=vec3(.103,.158,.247)*water.z;
+   vec2 glass=vec2(dot(P,tangent),-P.y);
+   water=paneWater(glass,dist,true);
   }
-  facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough,windowsAtNight);
+  facadeGlass(windows,M,uv,P,n,v,water.xy*.138,dist,albedo,emit,rough,windowsAtNight);
+  if(dot(water,water)>0.){
+   float rim=clamp(dot(water.xy,water.xy),0.,1.);
+   n=normalize(n+vec3(n.z,0.,-n.x)*water.x*.102-vec3(0.,water.y*.102,0.));
+   windowsAtNight=windowsAtNight*(1.-rim*.49)+vec3(.194,.256,.311)*water.z;
+  }
  }else if(M==24){
   // The ocean needs overhead pier cover but not the complete street
   // hemisphere, brick, lamp shadow, direct sun and probe lighting loop.

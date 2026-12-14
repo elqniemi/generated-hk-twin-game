@@ -164,7 +164,7 @@ struct Directory {
    else if(!q.empty()){
     int how=strength(v.words);if(how==99)continue;
     auto it=labels.find(int(i));
-    if(it!=labels.end()&&(strength(normal(v.title))>how||v.shops==1)&&strength(normal(v.address))>how){
+    if(it!=labels.end()&&(grocery||strength(normal(v.title))>how||v.shops==1)&&strength(normal(v.address))>how){
      auto&items=it->second;
      for(int j=0;j<int(items.size());j++){
       auto&label=items[j];
@@ -181,6 +181,29 @@ struct Directory {
    if(a.distance!=b.distance)return a.distance<b.distance;
    return a.idx<b.idx;
   });
+  if(grocery)preferStreetShop(q);
+ }
+ void preferStreetShop(const string&q){
+  // Among like-for-like branches, lead with a usable street room. Some
+  // observations are labels on a clipped corner or an upper podium.
+  // Keep those results and the exact search for their individual IDs.
+  int checked=0;
+  for(auto it=results.begin();it!=results.end()&&checked<8;++it){
+   auto*shop=label(*it);
+   if(!shop||shop->kind!=Frontage||!retail::grocer(retail::upperAscii(shop->name)))continue;
+   if(q!="MART"&&it->rank>=results.front().rank+8)break;
+   ++checked;
+   auto&row=rows[it->idx];
+   auto blocks=db.blocks.load(row.tile);
+   if(row.part>=blocks.size())continue;
+   auto&building=blocks[row.part];
+   auto name=retail::readableLabel(shop->name);
+   for(auto&v:retail::allot(building,Architecture(building))){
+    if(!v.measured||v.name!=name||v.depth<4.27f||v.width<3.12f)continue;
+    std::rotate(results.begin(),it,it+1);
+    return;
+   }
+  }
  }
  static constexpr int page=7;
  void move(int delta){

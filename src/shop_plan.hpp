@@ -15,6 +15,7 @@ struct Lot {
  SignColors colors{};
  vec3 p{},r=X,n=Z;
  float width=0,depth=0,ceiling=0,front=0,door=0,gap=0;
+ float pier=0; // signed width of a return at an oblique corner
  static constexpr float ramp=.65f;
  float left=0,right=0;  // Street y at each corner of the entrance sill.
  float height(float x,float z)const{
@@ -27,6 +28,15 @@ struct Lot {
  vec3 local(vec3 v)const{return {dot(v-p,r),v.y-p.y,dot(p-v,n)};}
  vec3 entry(float z)const{return at(door,0,z);}
  float head()const{return min(2.284f,front-.069f);}
+ bool tech()const{return trade==Electronics||trade==Mobile;}
+ bool boutique()const{return trade==Jewellery||trade==Watches||trade==Fashion;}
+ // A single panel needs a full pocket on its opening side. If the
+ // storefront cannot take it, use opposed half-leaves on the same sill.
+ int slide()const{
+  if(!(tech()||boutique()||trade==Cafe||trade==Bakery))return 0;
+  int sign=door>0?-1:1;
+  return width*.5f-sign*door>=gap*1.5f+.149f?sign:0;
+ }
  bool owns(vec3 v,float margin=0)const{
   auto q=local(v);
   return abs(q.x)<width*.5f+margin&&q.z>=-margin&&q.z<depth+margin&&q.y>-.39f&&q.y<ceiling+.05f;
@@ -79,10 +89,6 @@ struct Lot {
 
 // A name observed at the street can be in a broad or stale category.
 // Keep its spelling and placement, and use the service sold there.
-inline bool sevenEleven(const string&upper){
- return upper.find("7-ELEVEN")!=string::npos||upper.find("7 ELEVEN")!=string::npos||
-        upper.find("7-11")!=string::npos||upper.find("7ELEVEN")!=string::npos;
-}
 inline bool supermarket(const string&upper){
  for(auto word:{"SUPERMARKET","超級市場","超市","惠康","百佳","PARKNSHOP","PARK N SHOP","WELLCOME","MARKET PLACE"})
   if(upper.find(word)!=string::npos)return true;
@@ -139,12 +145,36 @@ inline vector<Lot> allot(const Feature&f,const Architecture&t){
               shop.trade==Grocery?rng.range(7.11f,10.48f):
               shop.trade==Fruit?rng.range(4.79f,7.63f):rng.range(5.14f,8.48f);
    if(!walkway::within(f.p,shop.at(0,0,.32f)))continue;
-   for(int j=0;j<int(walls.size());j++)if(i!=j){
-    auto&other=walls[j];
-    shop.clip(other.a,other.b);
-    if(!other.shop)continue;
-    auto edge=run(f,j,other,t);
-    shop.avoid(edge.a,edge.b,edge.b-edge.n*1.785f,edge.a-edge.n*1.785f);
+   auto fit=[&](Lot&site){
+    for(int j=0;j<int(walls.size());j++)if(i!=j){
+     auto&other=walls[j];
+     site.clip(other.a,other.b);
+     if(!other.shop)continue;
+     auto edge=run(f,j,other,t);
+     site.avoid(edge.a,edge.b,edge.b-edge.n*1.785f,edge.a-edge.n*1.785f);
+    }
+   };
+   auto original=shop;
+   fit(shop);
+   // At an oblique corner the surveyed return often clips only the
+   // very end of a bay. Keep the entire fascia in place and use a thin
+   // solid pier on the offending side before giving up the storefront.
+   float wanted=shop.trade==Grocery?5.15f:2.72f;
+   if(shop.depth<wanted&&(shop.measured||shop.trade==Grocery)){
+    float limit=min(original.width-2.51f,original.width*.34f);
+    for(float width:{.075f,.191f,.373f,.636f,.934f,1.312f,1.839f}){
+     if(limit<.021f||shop.depth>=wanted)break;
+     for(float side:{-1.f,1.f}){
+      Lot candidate=original;
+      candidate.pier=side*min(width,limit);
+      candidate.p-=candidate.r*(candidate.pier*.5f);
+      candidate.width-=abs(candidate.pier);
+      fit(candidate);
+      if(candidate.depth>=2.72f&&
+         (shop.depth<2.72f||candidate.depth*candidate.width>shop.depth*shop.width))shop=std::move(candidate);
+     }
+     if(width>=limit)break;
+    }
    }
    if(shop.depth<2.72f)continue;
    auto reserved=[&](float d){return frontage::transit().hit(shop.p,shop.r,shop.width,-d,.24f,shop.ceiling,true);};
@@ -187,7 +217,8 @@ inline vector<Lot> allot(const Feature&f,const Architecture&t){
  return allocated;
 }
 
-enum class Fixture {Shelves,Chiller,Produce,Checkout,Pastries,Table,Kitchen,Garments,Phones,Jewels,Island};
+enum class Fixture {Shelves,Chiller,Produce,Checkout,Pastries,Table,Kitchen,Garments,Phones,Jewels,Island,
+                    Baskets,HotDrinks};
 struct Piece {
  Fixture kind;
  float x,z,w,d;int face;
@@ -206,7 +237,7 @@ struct Plan:Lot {
  vector<Piece> furniture;
  explicit Plan(const Lot&shop):Lot(shop){furnish();}
  bool food()const{return trade==Diner||trade==Cafe||trade==Roast;}
- bool bright()const{return trade==Grocery||trade==Pharmacy||trade==Electronics||trade==Mobile;}
+ bool bright()const{return trade==Grocery||trade==Pharmacy||tech();}
  bool shopFloor(vec3 q,float margin=.18f)const{
   if(abs(q.x)>=width*.5f-.086f-margin||q.z>depth-.083f-margin)return false;
   for(auto&item:furniture)if(item.hits(q,margin))return false;
@@ -231,6 +262,7 @@ struct Plan:Lot {
     case Diner:case Cafe:case Roast:return side==counterSide?F::Kitchen:F::Table;
     case Grocery:
      if(supermarket&&bay==0&&side!=counterSide)return F::Produce;
+     if(!supermarket&&bay==0&&side==counterSide&&depth>6.24f)return F::HotDrinks;
      if(side==counterSide&&bay<2)return F::Chiller;
      break;
    }
@@ -257,17 +289,20 @@ struct Plan:Lot {
     float till=min(near+(food()?1.68f:1.55f),end);
     along(F::Checkout,near,till,1.477f);
     near=till+.09f;
+   }else if(trade==Grocery&&depth>4.734f&&freeWidth>.52f){
+    along(F::Baskets,near,.972f,.409f);
+    near=1.018f;
    }
    const float span=end-near;
    int count=clamp(int(round(span/(food()?1.67f:1.97f))),1,8);
    for(int i=0;i<count;i++){
     auto type=wall(side,i);
-    float d=type==F::Table?1.12f:type==F::Produce?.851f:type==F::Kitchen?.76f:.595f;
+    float d=type==F::Table?1.12f:type==F::Produce?.851f:type==F::Kitchen||type==F::HotDrinks?.76f:.595f;
     along(type,near+span*i/count,near+span*(i+1)/count-.041f,d);
    }
    // Price rails run parallel to a second walkable aisle. Keep the
    // ends of each island free for a turn around a shopping basket.
-   if((trade==Grocery||trade==Pharmacy||trade==General)&&freeWidth>=2.43f){
+   if((trade==Grocery||trade==Pharmacy||trade==General)&&freeWidth>=2.31f){
     float begin=side==counterSide?2.97f:1.41f;
     float finish=end-1.026f;
     if(finish-begin>1.15f){
@@ -312,7 +347,9 @@ struct Door {
   return begin;
  }
  bool clear(const Lot&lot,vec3 q,float margin=.18f)const{
-  return abs(q.z-.083f)>.067f+margin||abs(q.x-lot.door)+margin+.027f<open()*lot.gap*.5f;
+  float half=lot.gap*.5f,aperture=open()*half;
+  float center=lot.door-lot.slide()*(half-aperture);
+  return abs(q.z-.083f)>.067f+margin||abs(q.x-center)+margin+.027f<aperture;
  }
 };
 } // namespace retail

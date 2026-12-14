@@ -192,9 +192,9 @@ struct Street {
   for(auto&[id,s]:live){
    auto&v=s->plan;
    if(s.get()!=occupied){
-    if(occupied||v.local(c.eye).z>.16f)continue;
-    auto center=v.p+Y*(v.front*.5f);
-    auto radius=abs(v.r)*(v.width*.5f)+abs(v.n)*.751f+Y*(.5f*v.front+.26f);
+    if(v.local(c.eye).z>.16f)continue;
+    auto center=v.p+v.r*(v.pier*.5f)+Y*(v.front*.5f);
+    auto radius=abs(v.r)*((v.width+abs(v.pier))*.5f)+abs(v.n)*.751f+Y*(.5f*v.front+.26f);
     if(!c.intersects(center-radius,center+radius))continue;
    }
    int lod=level(v,c,r.quality);

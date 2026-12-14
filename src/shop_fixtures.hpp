@@ -1,8 +1,6 @@
 #pragma once
 #include "shop_plan.hpp"
 #include "shop_goods.hpp"
-#include "ultra_street_food.hpp"
-#include "ultra_street_fittings.hpp"
 
 namespace retail {
 // Piece space is shared with collision. +n faces the aisle, +r runs along
@@ -190,6 +188,90 @@ struct FixtureMesh:Goods {
    }
   }
  }
+ void baskets()const{
+  // Nested plastic hand baskets sit in a welded frame at the entrance.
+  int count=5+int(piece.id%6);
+  Paint red(room.seven?0xbc251b:0x195d51),handle(0x282e2e);
+  box(0,.091f,0,w,.034f,d,chrome);
+  for(float x:{-.4f,.4f})for(float z:{-.39f,.39f})
+   box(x*w,.039f,z*d,.047f,.078f,.049f,rubber);
+  box(0,.223f,0,w-.11f,.214f,d-.094f,red);
+  if(lod)for(int k=-4;k<=4;k++)
+   face(k*.037f,.227f,(d-.091f)*.5f,.014f,.133f,0x331716);
+  for(int j=0;j<count;j++){
+   float y=.325f+.048f*j;
+   box(0,y,0,w-.026f,.035f,d-.023f,red);
+   if(lod)for(float s:{-.45f,.45f})box(0,y+.021f,s*d,w-.082f,.013f,.017f,handle);
+  }
+  float top=.341f+.048f*(count-1);
+  box(0,top,0,w-.065f,.012f,d-.071f,0x421f20);
+  for(float s:{-.5f,.5f}){
+   auto q=at(s*(w-.065f),top+.015f,0);
+   auto b=q+Y*.143f+n*.094f;
+   m.bar(q,b,.017f,.017f,handle);
+   if(s>0)m.bar(b,b-r*(w-.065f),.021f,.017f,handle);
+  }
+  box(0,.441f,front-.009f,.182f,.068f,.011f,0xf2e5c7);
+  label(0,.44f,front+.001f,.162f,.035f,"BASKETS",0x91251c);
+ }
+ void hotDrinks()const{
+  if(w<1.18f||d<.517f){kitchen();return;}
+  Paint red(0xbc331f),coffee(0x2a211e),cream(0xfaf0d7),trim(0x939c9e,METAL);
+  // Self-service coffee machine, stacked takeaway cups and backlit
+  // menu. The adjacent warming cabinet has its own amber strip lights.
+  box(0,.479f,0,w,.924f,d-.014f,coffee);
+  box(0,.934f,0,w,.063f,d,trim);
+  box(0,1.572f,-front+.03f,w,1.214f,.057f,{0xb7bbb8,METAL});
+  box(0,2.025f,0,w,.287f,d,red);
+  label(0,2.042f,front+.006f,w-.131f,.126f,"HOT FOOD     /     COFFEE",0xfffae7,.759f);
+  box(0,1.865f,front-.067f,w-.058f,.028f,.075f,{0xffd69a,PLAIN,1.259f});
+  int cupboards=clamp(int(round(w/.471f)),2,6);
+  for(int j=0;j<cupboards;j++){
+   float a=w/cupboards,x=(j+.5f-.5f*cupboards)*a;
+   box(x,.496f,front-.013f,a-.021f,.773f,.023f,{0x7d4930,PLASTER});
+   box(x,.803f,front+.007f,.154f,.024f,.025f,chrome);
+  }
+  float x=-w*.5f+.311f,z=front-.092f;
+  box(x,1.356f,-.078f,.521f,.785f,d-.213f,dark);
+  box(x,1.541f,z-.093f,.487f,.333f,.221f,coffee);
+  box(x,1.015f,z-.073f,.466f,.061f,.245f,trim);
+  for(int j=0;j<5;j++)box(x,1.049f,z-.115f+.027f*j,.408f,.01f,.009f,dark);
+  face(x,1.581f,z+.023f,.33f,.169f,{0x3f5154,PLAIN,.67f});
+  label(x,1.614f,z+.027f,.294f,.051f,"LATTE  $15",0xfdf6dc,.852f);
+  label(x,1.554f,z+.027f,.295f,.048f,"BLACK  $12",0xe4f0ff,.843f);
+  for(float t:{-.089f,.089f}){
+   box(x+t,1.352f,z-.026f,.061f,.091f,.059f,trim);
+   auto a=at(x+t,1.053f,z-.038f);
+   turn(a,Y,lod?9:5,{{0,.042f,cream},{.139f,.055f,cream},{.145f,.057f,cream},{.144f,0,coffee}});
+   m.rect(a+Y*.076f+n*.056f,r*.069f,Y*.072f,red);
+  }
+  float middle=w*.5f-.311f;
+  box(middle,1.356f,-.031f,.523f,.768f,d-.145f,trim);
+  face(middle,1.346f,z-.008f,.478f,.644f,0x493326);
+  for(int j=0;j<3;j++){
+   float y=1.069f+.191f*j;
+   box(middle,y,z,.462f,.023f,.129f,trim);
+   box(middle,y+.154f,z+.012f,.457f,.018f,.047f,{0xffb051,PLAIN,1.25f});
+   for(int k=-1;k<=1;k++){
+    auto bun=at(middle+.142f*k,y+.063f,z+.027f);
+    oval(bun,Y,.061f,.046f,rgb(j?0xefaa47:0xf2dfbf),lod?8:4);
+    if(lod&&j)m.rod(bun+Y*.022f-r*.049f,bun+Y*.022f+r*.049f,.016f,0x8e3724,5);
+   }
+  }
+  m.pane(at(middle,1.362f,z+.094f),r*.482f,Y*.682f,{0xf4ca94,47});
+  label(middle,1.694f,z+.097f,.434f,.054f,"HOT  $9",0xffecb2,.643f);
+  int stacks=clamp(int((w-1.183f)/.145f),0,8);
+  for(int j=0;j<stacks;j++){
+   auto a=at((j+.5f-stacks*.5f)*.145f,.972f,z-.054f);
+   float top=.227f+.086f*(j%3);
+   turn(a,Y,lod?8:5,{{0,.041f,red},{top-.103f,.061f,red},{top,.059f,cream},{top,0,coffee}});
+   if(lod)for(int k=0;k<4;k++){
+    vec3 cap=a+Y*(top-.025f*k);
+    m.rod(cap,cap-Y*.008f,.062f,cream,8);
+   }
+  }
+  m.light(at(middle,1.608f,front+.109f),vec3(.373f,.174f,.047f),1.71f);
+ }
  void table()const{
   float width=min(w-.08f,1.434f),span=min(.637f,width*.5f);
   float z=front-.5f*d;
@@ -232,6 +314,7 @@ struct FixtureMesh:Goods {
  void display()const{
   bool jewelry=piece.kind==Fixture::Jewels;
   Paint backing(jewelry?0x40252c:0x1d303a),trim(jewelry?0xd4b071:0x82959c,METAL);
+  RNG rng(piece.id);
   box(0,.296f,0,w,.59f,d,backing);
   box(0,1.314f,-front+.037f,w,1.46f,.067f,backing);
   box(0,2.067f,0,w,.073f,d,trim);
@@ -239,7 +322,8 @@ struct FixtureMesh:Goods {
    float y=.611f+k*.476f;
    box(0,y,0,w,.033f,d,trim);
    box(0,y+.428f,front-.049f,w-.069f,.013f,.058f,{jewelry?0xffe8b3u:0xdfedffu,PLAIN,1.08f});
-   int count=clamp(int(w/(jewelry?.482f:.27f)),1,11);
+   bool tablet=!jewelry&&k==0&&w>1.17f;
+   int count=clamp(int(w/(jewelry?.482f:tablet?.412f:.269f)),1,11);
    for(int j=0;j<count;j++){
     float x=(j+.5f-.5f*count)*w/count;
     auto c=at(x,y+.021f,0);
@@ -249,10 +333,24 @@ struct FixtureMesh:Goods {
      for(float s:{-.057f,.057f})m.rod(c+r*s+Y*.233f+n*.029f,c+Y*.099f+n*.11f,.006f,trim,5);
      m.circle(c+Y*.093f+n*.118f,r*.021f,Y*.027f,trim,8);
     }else{
-     m.box(c+Y*.034f,r,.179f,.066f,.139f,0x817d76);
-     m.box(c+Y*.182f,r,.125f,.253f,.034f,0x0b1216);
-     m.rect(c+Y*.185f+n*.021f,r*.109f,Y*.213f,{j%2?0x2886acu:0x945a72u,PLAIN,.428f});
-     m.rect(c+Y*.097f+n*.024f,r*.086f,Y*.021f,{0xece4d1,PLAIN,.519f});
+     constexpr u32 gradient[]={0x0293b7,0xb3416b,0x6641ab,0x154381,0x216c5a,0xac5b31,0x436fc3};
+     float width=tablet?.247f:.089f,height=tablet?.171f:.182f;
+     auto right=unit(r+n*rng.range(-.17f,.17f)),up=unit(Y-out(right)*.161f);
+     auto normal=cross(right,up),center=c+Y*.152f;
+     m.box(c+Y*.033f,r,tablet?.266f:.153f,.059f,.143f,0x817d76);
+     m.box3(center,right*width,up*height,normal*.017f,0x0b1216);
+     auto screen=center+normal*.011f;
+     m.rect(screen,right*(width-.012f),up*(height-.021f),{rng.pick(gradient),PLAIN,.549f});
+     if(lod){
+      uint time=8+rng.i(10);
+      string clock=to_string(time)+":"+(j%2?"32":"08");
+      m.text(screen+normal*.004f+up*.031f,right,up,.028f,clock,{0xf7fbff,LABEL,.641f},width-.021f);
+      for(int a=-1;a<=1;a++)m.rect(screen+normal*.003f+right*(.022f*a)-up*.058f,
+         right*.015f,up*.016f,{a==1?0xf9a935u:0xdbfbffu,PLAIN,.733f});
+      float price=tablet?4599:2599+300*rng.i(7);
+      face(x,y+.046f,front-.087f,.139f,.066f,0xe5e5e2);
+      label(x,y+.046f,front-.083f,.127f,.043f,"$"+to_string(int(price)),0x173554);
+     }
     }
    }
   }
@@ -265,6 +363,8 @@ struct FixtureMesh:Goods {
    case Fixture::Produce:produce();break;
    case Fixture::Pastries:bakery();break;
    case Fixture::Kitchen:kitchen();break;
+   case Fixture::Baskets:baskets();break;
+   case Fixture::HotDrinks:hotDrinks();break;
    case Fixture::Table:table();break;
    case Fixture::Phones:case Fixture::Jewels:display();break;
    case Fixture::Garments:clothes();break;

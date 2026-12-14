@@ -127,11 +127,12 @@ struct Shopfront {
   bool light=pale(color.bg),plain=gallery||type==Lobby||type==Fashion||type==Jewellery||type==Watches||type==Cafe||meal==Dining::Tables;
   float lit=closed?.024f:plain?.059f:light?.189f:rng.range(.15f,.377f);
   float glow=closed?.081f:light?.075f:rng.range(.48f,.859f);
+  bool seven=name.find('7')!=string::npos&&sevenEleven(upperAscii(name));
   float a=w-.14f,b=cap-.1f;
   box(0,y,z*.45f,w-.024f,cap,z*1.1f,frame);
   if(near)enamel(m,pos(0,y,z+.012f),r,a,b,color.bg,lit,id,aged&&!plain);
   else panel(0,y,z+.012f,a,b,{color.bg,PLAIN,lit});
-  bool inlay=!plain&&rng.yes(.42f);
+  bool inlay=!plain&&rng.yes(.42f)&&!seven;
   if(inlay)outline(m,pos(0,y,z+.021f),r,a-.061f,b-.053f,.017f,{color.ink,PLAIN,glow*.62f});
   bool badge=!gallery&&(type==Pharmacy||(!observed&&!plain&&rng.yes(.36f)))&&w>3.32f;
   float size=min(b*.69f,w*.152f),offset=badge?(size+.17f)*.5f:0;
@@ -151,6 +152,23 @@ struct Shopfront {
    }
   }
   float textW=a-2*offset-.25f,textH=b*(inlay?.85f:.94f);
+  if(seven){
+   // Keep the observed bilingual sign on a deep green lightbox. The
+   // illuminated end bands continue over the folded sides of the tray.
+   float span=a*.202f;
+   textW=a-2*span-.083f;textH=b*.829f;
+   for(float s:{-1.f,1.f}){
+    float x=(a-span)*.5f*s;
+    panel(x,y,z+.024f,span,b,{0xfff4d9,PLAIN,.318f});
+    for(int k=0;k<3;k++){
+     static constexpr u32 ribbon[]={0xf17523,0xdd3429,0x007950};
+     float h=y+b*(.237f-.237f*k);
+     Paint c(ribbon[k],PLAIN,.397f);
+     panel(x,h,z+.032f,span,b*.208f,c);
+     if(!restricted)m.rect(pos(s*(w*.5f-.009f),h,z*.501f),-s*n*z,Y*(b*.208f),c);
+    }
+   }
+  }
   vec3 center=pos(offset,y,z+.051f);
   if(near)signText(m,center-r*.013f-Y*.021f-n*.021f,r,textW,textH,name,{0x211c18,LABEL});
   signText(m,center,r,textW,textH,name,{color.ink,LABEL,glow});

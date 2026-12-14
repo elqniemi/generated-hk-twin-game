@@ -42,6 +42,10 @@ string upperAscii(string s){
  for(char& c:s)if(c>='a'&&c<='z')c+='A'-'a';
  return s;
 }
+inline bool sevenEleven(const string&upper){
+ return upper.find("7-ELEVEN")!=string::npos||upper.find("7 ELEVEN")!=string::npos||
+        upper.find("7-11")!=string::npos||upper.find("7ELEVEN")!=string::npos;
+}
 string nameFor(int family,int kind,RNG& rng){
  auto f=families[family%std::size(families)];
  auto suffix=rng.pick(suffixes[clamp(kind,0,8)]);
@@ -150,7 +154,7 @@ SignColors scheme(int type,const string& name,RNG& rng){
   {{0x153b60,0xe7f0f3},{0x8e2124,0xffea9d},{0xe5dcbe,0x533321},{0x27413e,0xf3e7ae}}
  };
  auto has=[&](const char* s){return name.find(s)!=string::npos;};
- if(has("7-Eleven")||has("7 Eleven")||has("7-11"))return {0x00614d,0xfff4e6};
+ if(has("7")&&sevenEleven(upperAscii(name)))return {0x00614d,0xfff4e6};
  if(has("Starbucks"))return {0x134237,0xfaf8ef};
  if(has("Mannings")||has("萬寧"))return {0xeb621a,0xfff9ef};
  if(has("Watsons")||has("屈臣氏"))return {0x00747b,0xfaeded};

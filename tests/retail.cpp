@@ -1,0 +1,201 @@
+#include "exploration.hpp"
+#include <iostream>
+
+// CPU-only. Exercise the same frontage packing, public approach, sliding
+// leaves, furniture collision and lobby exchange as the running city.
+namespace {
+using namespace retail;
+void check(bool value,const char*message){
+ if(!value)throw std::runtime_error(message);
+}
+
+void dimensions(const Plan&v){
+ check(v.gap>=1.f&&abs(v.door)+v.gap<v.width*.5f-.144f,"door runs outside its returns");
+ check(v.front>=2.15f&&v.ceiling>=v.front&&v.depth>=2.72f,"low or shallow shop");
+ check(std::abs(v.height(v.door,0)-v.p.y)<.001f,"floating sill");
+ for(auto&piece:v.furniture){
+  check(piece.w>.31f&&piece.d>.31f&&abs(piece.x)+piece.halfX()<v.width*.5f-.092f&&
+        piece.z-piece.halfZ()>.399f&&piece.z+piece.halfZ()<v.depth-.1f,"fixture crosses wall");
+  check(!v.shopFloor({piece.x,0,piece.z}),"fixture has no collision");
+  for(auto&other:v.furniture)if(&piece!=&other)check(!piece.intersects(other),"stock overlaps another fixture");
+ }
+ for(float z=.06f;z<v.depth-.37f;z+=.124f){
+  check(v.shopFloor({v.door,0,z},.274f),"blocked aisle");
+  check(v.owns(v.entry(z)),"main aisle outside room");
+ }
+ check(!v.shopFloor({v.door,0,v.depth-.15f}),"walk through lobby wall");
+ check(!v.shopFloor({v.width*.5f-.15f,0,1.34f}),"walk through return wall");
+}
+
+void neighbourhood(City&city,vec3 p);
+void world(){
+ int stores=0,fronts=0,sevens=0,supermarkets=0,returns=0;
+ for(auto&tile:db.blocks.index)for(auto&f:db.blocks.load(tile.first)){
+  if(f.sub==3||f.sub>=10||f.p.size()<3)continue;
+  Architecture t(f);
+  auto lots=allot(f,t);
+  for(auto&shop:lots){
+   for(auto&other:lots)if(&other!=&shop)check(!shop.overlaps(other),"two tenants occupy the same space");
+   dimensions(Plan(shop));++stores;
+   fronts+=shop.measured;sevens+=shop.seven;supermarkets+=shop.supermarket;returns+=shop.pier!=0;
+  }
+ }
+ std::cout<<stores<<" fitted bays, "<<fronts<<" measured signs, "<<sevens<<" 7-Elevens, "
+          <<supermarkets<<" supermarkets, "<<returns<<" adapted corners before street clearance\n";
+ check(stores>80000&&fronts>5000&&sevens>200&&supermarkets>500&&returns>100,"lost walk-in inventory");
+ Explore game;game.rooms.init();surface::load();
+ auto&dir=game.ui.directory;
+ dir.open(game.rooms.data,{549.8f,5.1f,-104.f},"7-Eleven");
+ auto*shop=dir.selected();
+ check(shop&&shop->kind==Directory::Frontage,"finder lost nearest street shop");
+ neighbourhood(game.city,shop->p);
+ bool found=false;
+ for(auto&v:game.city.stores.candidates)if(v.seven&&v.measured&&std::get<0>(v.key)==dir.current()->id)found=true;
+ check(found,"finder selected an inaccessible corner");
+}
+
+void neighbourhood(City&city,vec3 p){
+ for(float x:{-48.f,0.f,48.f})for(float z:{-48.f,0.f,48.f}){
+  Key k=key(p+vec3(x,0,z));
+  auto&t=city.tiles[k];if(t)continue;
+  t=std::make_unique<Tile>();t->k=k;t->lod=2;
+  t->buildings=highways::streetBlocks(k);t->roads=highways::load(k);
+  t->loops=db.traffic.load(k);t->survey.load(k);t->bank.load(k);t->bank.fit(t->buildings);
+  streets::Layout{t->survey,{}}.physical(t->roads,t->posts.items,t->shopLimits);
+  t->footway.build(t->posts.items,t->shopLimits);
+  t->bridges.ensure(k);
+  t->survey.discardVectors();
+ }
+ p=city.surfacePoint(p);
+ city.stores.collect(city,City::focusOf(p),p+Y*1.63f);
+}
+
+size_t geometry(const Plan&v,int lod){
+ Mesh m;RoomMesh room(m,v,lod);room.build();room.leaves(.46f);
+ check(m.lights.size()>=2,"missing interior lights");
+ check(!m.transparent.empty(),"missing glazing");
+ int packs=0;
+ for(auto&vert:m.v){
+  int mat=int(vert.color>>24);
+  check(mat!=SHOP,"photographed aisle in walk-in room");
+  if(mat==packageMat){
+   check(vert.uv.x>.0f&&vert.uv.x<1.f&&vert.uv.y>.0f&&vert.uv.y<1.f,"package bleeds out of atlas");
+   ++packs;
+  }
+  check(std::isfinite(vert.pos.x+vert.pos.y+vert.pos.z+vert.emit),"invalid room vertex");
+ }
+ for(auto i:m.idx)check(i<m.v.size(),"invalid stock index");
+ for(auto i:m.transparent)check(i<m.v.size(),"invalid pane index");
+ if(v.trade==Grocery)check(packs>120,"unstocked grocery store");
+ return (m.idx.size()+m.transparent.size())/3+m.boxes.size()*12;
+}
+
+void obstruction(City&city,const Plan&v){
+ auto&tile=*city.tiles.at(key(v.entry(-.71f)));
+ // A pole can move the door within the bay, without moving the survey.
+ auto site=Lot(v);
+ auto pole=v.entry(-.62f);
+ tile.shopLimits.push_back({pole,pole,.17f});
+ check(!entranceClear(city,site),"post blocks the entrance");
+ check(fitStreet(city,site)&&abs(v.door-site.door)>.614f,"did not use the other hand of the door");
+ tile.shopLimits.pop_back();
+ auto a=v.at(-v.width,0,-1),b=v.at(v.width,0,-1);
+ tile.shopLimits.push_back({a,b,.126f});
+ site=v;
+ check(!fitStreet(city,site),"railing across whole frontage");
+ tile.shopLimits.pop_back();
+ Feature lane=tile.buildings.at(0);lane.p={a-v.n*.42f,b-v.n*.42f};
+ tile.loops.push_back(lane);
+ site=v;
+ check(!fitStreet(city,site),"entrance in a traffic lane");
+ tile.loops.pop_back();
+ Feature wall=lane;wall.id=44922;wall.a=v.p.y-.28f;wall.b=v.p.y+3.f;
+ wall.p={a,b,b+v.n*.42f,a+v.n*.42f};
+ tile.buildings.push_back(wall);
+ site=v;check(!fitStreet(city,site),"neighbouring kiosk seals the entrance");
+ tile.buildings.pop_back();
+ wall.p={v.at(-v.width,0,4.f),v.at(v.width,0,4.f),v.at(v.width,0,7.f),v.at(-v.width,0,7.f)};
+ tile.buildings.push_back(wall);
+ site=v;check(fitStreet(city,site)&&site.depth<4&&site.depth>3.7f,"rear wall not clipped");
+ tile.buildings.pop_back();
+}
+
+void walk(Explore&game,retail::Shop&shop,bool automatic){
+ auto&city=game.city;auto&w=game.player;auto&v=shop.plan;
+ auto&door=shop.door;door={};
+ game.automaticDoors=city.stores.automaticDoors=automatic;
+ w.place(city.surfacePoint(v.entry(-1.27f)),yawOf(-v.n));
+ check(game.streetShop()==&shop,"street interaction lost door");
+ auto street=w.p;
+ check(!w.move(city,-v.n*2.f)&&distance(street,w.p)<.001f,"tunnel through closed door");
+ string prompt,sub;game.shopPrompt(shop,prompt,sub);
+ if(!automatic){
+  city.stores.tick(w.p,.79f);
+  check(door.travel==0&&prompt.find("Open shop door")!=string::npos,"manual door sensed a passer-by");
+  check(game.shopUse()&&door.latched,"manual control failed");
+ }
+ for(int j=0;j<57;j++)city.stores.tick(w.p,1.f/120);
+ check(door.open()==1.f,"door failed to open");
+ check(w.move(city,-v.n*1.39f)&&city.stores.inside(w.p)==&shop,"could not walk over the sill");
+ check(abs(w.p.y-v.p.y)<.001f,"walking height differs from floor");
+ if(!automatic)check(game.shopUse()&&door.latched,"manual door closed on occupant");
+ city.stores.tick(w.p,3.f);
+ check(door.open()==1.f,"door closed on occupant");
+ check(w.move(city,-v.n*.98f),"failed to clear door");
+ w.yaw=yawOf(v.n);
+ if(!automatic)check(game.shopUse()&&!door.latched,"cannot close door from inside");
+ check(w.move(city,-v.n*1.49f),"could not reach aisle");
+ for(int j=0;j<120;j++)city.stores.tick(w.p,1.f/60);
+ check(door.open()==0.f,"door failed to shut");
+ check(!w.move(city,v.r*v.width)&&!w.move(city,-v.r*v.width),"walked through stock or side wall");
+ check(w.move(city,-v.n*(v.depth-3.34f))&&shop.rear(w.p),"main aisle inaccessible");
+ auto last=w.p;
+ check(!w.move(city,-v.n*1.63f)&&distance(last,w.p)<.001f,"tunnel through rear wall");
+ for(int quality:{0,1,2,3}){
+  city.stores.select(w.p+Y*1.62f,quality);
+  check(city.stores.inside(w.p)==&shop,"quality change evicted occupied shop");
+ }
+ if(automatic){
+  w.yaw=yawOf(-v.n);
+  check(game.shopUse()&&game.rooms.active(),"missing lobby access");
+  game.leaveBuilding();
+  check(!game.rooms.active()&&distance(w.p,last)<.01f,"lobby returned to wrong side of store");
+ }
+ check(w.move(city,v.n*(v.depth-1.92f)),"cannot reach exit");
+ if(!automatic)check(game.shopUse()&&door.latched,"cannot reopen from inside");
+ city.stores.tick(w.p,.61f);
+ check(w.move(city,v.n*2.44f)&&distance(street,w.p)<.037f,"failed to return to street");
+ w.place(v.entry(.874f),yawOf(v.n));
+ check(game.leaveShop()&&distance(street,w.p)<.011f,"recovery left walker in building");
+}
+
+void local(){
+ Explore game;auto&city=game.city;
+ game.rooms.init();surface::load();
+ for(int market=0;market<2;market++){
+  vec3 p=market?vec3(490.175f,0,-120.942f):vec3(509.261f,0,-19.958f);
+  neighbourhood(city,p);
+  auto*site=city.stores.facing(city.surfacePoint(p+forward(1.381f)*1.95f),forward(1.381f));
+  check(site&&(market?site->plan.supermarket:site->plan.seven),"lost mapped grocery entrance");
+  auto&v=site->plan;
+  check(v.trade==Grocery&&(market||v.measured),"lost measured grocery name");
+  dimensions(v);
+  auto pieces=[&](Fixture kind){
+   return std::count_if(v.furniture.begin(),v.furniture.end(),[&](const Piece&piece){return piece.kind==kind;});
+  };
+  check(pieces(Fixture::Checkout)&&pieces(Fixture::Chiller)&&pieces(Fixture::Shelves),"grocery fixtures missing");
+  if(market)check(pieces(Fixture::Produce)&&pieces(Fixture::Island),"missing supermarket aisles");
+  auto far=geometry(v,0),mid=geometry(v,1),near=geometry(v,2);
+  check(far<mid&&mid<near&&near<90000&&far<16000,"room draw budget");
+  std::cout<<v.name<<"  "<<v.width<<" x "<<v.depth<<" m, "<<far<<" / "<<mid<<" / "<<near<<" triangles\n";
+  obstruction(city,v);
+  walk(game,*site,true);
+  walk(game,*site,false);
+ }
+}
+}
+int main(int argc,char**argv){
+ db.init();
+ if(argc==2&&string(argv[1])=="--world")world();
+ else{check(argc==1,"usage: harbour_retail [--world]");local();}
+}

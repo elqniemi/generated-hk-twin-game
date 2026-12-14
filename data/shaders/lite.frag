@@ -124,6 +124,12 @@ void main(){
   a=mix(a,vec3(.083,.153,.102),.32*canopy);
  }else if(M>=34&&M<=38){
   natureLite(M,uv,P,N,dist,n,a);
+ }else if(M==105){
+  // The lens remains a visible opal diffuser in daylight. Emission and
+  // its direct and indirect pools follow the same twilight cut-off.
+  float strength=1.-smoothstep(.15,.6,day);
+  a=mix(vec3(.596,.632,.644),C,strength);
+  emit=E*strength*1.267;
  }else if(M>=90&&M<=104){
   float rough=.82;
   walkingSurface(M,uv,P,-E,dist,inside==0?wet:0.,n,a,rough,shine);

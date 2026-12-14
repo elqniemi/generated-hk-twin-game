@@ -417,6 +417,13 @@ void main(){
    n=normalize(n*vec3(.69,.86,.69)+vec3(0.,.36,0.));
    albedo*=vec3(.915,1.052,.96);
   }
+ }else if(M==105){
+  // The lens remains a visible opal diffuser in daylight. Emission and
+  // its direct and indirect pools follow the same twilight cut-off.
+  float strength=1.-smoothstep(.15,.6,day);
+  albedo=mix(vec3(.596,.632,.644),C,strength);
+  emit=E*strength*1.87;
+  rough=.28;
  }else if(M>=90&&M<=104){
   walkingSurface(M,uv,P,-E,dist,exterior?wet:0.,n,albedo,rough,shine);
   emit=max(0.,E);

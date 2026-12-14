@@ -4,6 +4,23 @@
 static void check(bool valid,const char*why){if(!valid)throw std::runtime_error(why);}
 
 int main(){
+ for(int mode=0;mode<cameraMode::Count;mode++){
+  Optics lens;
+  lens.weather(mode,40.f,.88f);
+  if(mode==cameraMode::Eyes)check(lens.wet==0.f,"bare eyes picked up lens beads");
+  else{
+   check(abs(lens.wet-.88f)<.0001f,"rain missing from camera");
+   lens.weather(mode,40.5f,0.f);
+   float trail=lens.wet;
+   check(trail>.25f&&trail<.47f,"a wet lens did not drain indoors");
+   for(int pass=0;pass<8;pass++)lens.weather(mode,40.5f,0.f);
+   check(lens.wet==trail,"temporal samples changed droplet age");
+   lens.weather(mode,42.5f,0.f);lens.weather(mode,44.f,0.f);
+   check(lens.wet<.005f,"rain persisted in a dry interior");
+   lens.weather(mode,45.f,.88f);lens.weather(cameraMode::Eyes,45.f,.88f);
+   check(lens.wet==0.f,"rain leaked into ordinary vision");
+  }
+ }
  db.init();City city;
  vec3 start=db.floorPoint({549.8f,0,-104.f},streets::roadway);
  pedestrianTiles(city,start);

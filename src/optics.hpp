@@ -11,6 +11,15 @@ struct Optics {
  Shader lens;
  GLuint target=0,image=0;
  int width=0,height=0;
+ float wet=0,previous=-1;
+ void weather(int mode,float now,float rain){
+  if(mode==cameraMode::Eyes){wet=0;previous=-1;return;}
+  if(previous<0||now<previous||now-previous>2.5f)wet=rain;
+  // Simulated time, independent of resolution, sample count and fps.
+  // Stop depositing indoors. Water already on the lens runs off.
+  else wet=mix(wet,rain,1.f-exp((previous-now)*(rain>wet?1.9f:1.55f)));
+  previous=now;
+ }
  void prepare(int mode,int w,int h){
   if(!cameraMode::optical(mode)){
    if(target){
@@ -43,6 +52,7 @@ struct Optics {
   glBindFramebuffer(GL_FRAMEBUFFER,0);glActiveTexture(GL_TEXTURE6);
   glBindTexture(GL_TEXTURE_2D,image);lens.use();
   lens.set("lens",r.lens);lens.set("time",r.time);lens.set("day",r.climate().day);
+  lens.set("wetLens",wet);
   lens.set("size",vec2(width,height));lens.set("readout",r.readout);
   r.fullscreen();
  }

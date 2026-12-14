@@ -57,5 +57,6 @@ vec3 negative(vec2 q,float radius){
 void main(){
  vec2 q=tc-.5;
  float radius=4.*dot(q*size,q*size)/dot(size,size);
- frag=vec4(lens==2?bodyCamera(q,radius):negative(q,radius),1.);
+ vec3 developed=lens==2?bodyCamera(q,radius):negative(q,radius);
+ frag=vec4(onLens(source,tc,size,developed,lens==2?1.:.76),1.);
 }

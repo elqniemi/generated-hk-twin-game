@@ -477,6 +477,9 @@ struct Renderer{
   uniforms(post);post.set("halo",bloom.target?5:6);
   post.set("meter",adapted?0:6);post.set("adapted",int(adapted));
   post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
+  bool exposed=streetRain&&!covered&&rainFront.z>=-.05f&&cam.interior<.17f;
+  optics.weather(lens,time,exposed?climate().rain:0.f);
+  post.set("wetLens",lens==cameraMode::Tape?optics.wet:0.f);
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");
   temporal.finish(*this);mark("temporal");

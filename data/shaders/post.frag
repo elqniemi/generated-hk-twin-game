@@ -299,6 +299,7 @@ void main(){
   vec3 c1=texture(scene,tc-offset).rgb,c2=texture(scene,tc+offset).rgb;
   vec3 chroma=vec3(c1.r,col.g,c2.b);
   col=mix(col,chroma,.65);
+  col=onLens(scene,original,1./pixel,col,.88);
   float l=dot(col,vec3(.299,.587,.114));
   col=mix(vec3(l),col,.76)*vec3(1.025,1.,.945);
   col=col*.87+vec3(.044,.045,.055);

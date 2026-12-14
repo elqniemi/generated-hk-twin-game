@@ -74,7 +74,7 @@ struct Canvas{
 };
 #include "directory_map.hpp"
 enum Panel{PLAY,MAP,MENU,PLACES,FINDER,ATLAS,FLOORPLAN,SURFACE};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,SHOPDOORS,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
 #include "compass.hpp"
 #include "floor_map.hpp"
 #include "walking_hud.hpp"
@@ -552,7 +552,7 @@ struct Interface:Canvas{
   text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
   text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
- void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool operatorView=false,bool passenger=false){
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,bool operatorView=false,bool passenger=false){
   rect(0,0,w,h,0x06121c,.76f);
   float x=w*.5f-391,y=h*.5f-294;
   round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
@@ -561,7 +561,7 @@ struct Interface:Canvas{
   if(button(x+474,y+25,141,40,driving?"Park the car":"City map"))action=driving?CALLCAR:OPENATLAS;
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
   text(x+28,y+119,16,operatorView?"DRIVING A SERVICE":passenger?"ON BOARD":driving?"McLAREN":"EXPLORATION",amber);
-  static vector<pair<string,string>> keys={{"WASD / Mouse","Move / Look"},{"1 / Shift / Q","Walk toggle / Sprint / Boost"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for service / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camera mode"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
+  static vector<pair<string,string>> keys={{"WASD / Mouse","Move / Look"},{"1 / Shift / Q","Walk toggle / Sprint / Boost"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Doors, boarding and lifts"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for service / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camera mode"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
   static vector<pair<string,string>> carKeys={{"W / S","Throttle / Brake or reverse"},{"A / D","Steer left / right"},{"Space","Handbrake"},{"C","Chase / Cockpit / Nose"},{"Mouse","Look around"},{"E / U","Park and exit"},{"R","Recover on a clear lane"},{"M / K","City map / Rail network"},{"J","End route"},{"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone (park first) / Lens"},{"[   ]   or wheel","Adjust FOV"},{"N","Toggle sound"}};
   static const vector<pair<string,string>> operatorKeys={
    {"W / S","Throttle / Brake"},{"Space","Handbrake"},{"A / D","Steer a bus manually"},
@@ -607,10 +607,10 @@ struct Interface:Canvas{
   center(a+83,y+454,16,"FOV "+integer(int(fov))+"°");
   if(button(a+129,y+438,36,32,"+")){option=4;action=FIELD;}
   if(button(a+177,y+438,150,32,"Sway   "+integer(int(bob*100))+"%"))action=BOB;
-  if(button(a,y+481,97,32,mutedAudio?"Sound off":"Sound on"))soundToggle=true;
-  if(button(a+103,y+481,76,32,"Map"))action=OPENATLAS;
-  if(button(a+185,y+481,61,32,"MTR"))action=OPENMAP;
-  if(button(a+252,y+481,74,32,"Places"))action=OPENPLACES;
+  if(button(a,y+481,86,32,mutedAudio?"Sound off":"Sound on"))soundToggle=true;
+  if(button(a+92,y+481,111,32,automaticDoors?"Doors  Auto":"Doors  Use"))action=SHOPDOORS;
+  if(button(a+209,y+481,48,32,"MTR"))action=OPENMAP;
+  if(button(a+263,y+481,63,32,"Places"))action=OPENPLACES;
   text(x+29,y+541,13,"© OpenStreetMap contributors  /  Lands Department, HKSAR  /  MTR Corporation  /  Wheels",muted,722);
   text(x+29,y+562,13,"Generated scenery and service timings. For exploration only.",muted);
  }

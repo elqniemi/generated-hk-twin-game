@@ -13,7 +13,7 @@ struct Options {
  float mapZoom=0;
  int samples=0,carView=0;bool temporal=true,driving=false;
  int width=1440,height=900,frames=0,quality=2,weather=5;
- bool slowWalk=false,benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
+ bool slowWalk=false,manualDoors=false,benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string film,audio;int filmRate=30,filmStride=1;bool trace=false;
  string capture,station,line,platform,branch,layer,place,destination,room,find,exitName;
  int floor=0;bool floorSpecified=false;
@@ -104,6 +104,7 @@ struct Options {
    else if(opt=="--bodycam")lens=cameraMode::Body;
    else if(opt=="--film80")lens=cameraMode::Film;
    else if(opt=="--walk")slowWalk=true;
+   else if(opt=="--manual-doors")manualDoors=true;
    else if(opt=="--no-hud")hide=true;
    else if(opt=="--stats")stats=true;
    else if(opt=="--mute")mute=true;
@@ -148,7 +149,7 @@ const char* usage=R"(Harbour   香港
   --layer MOK        Use the specified station floor with --at
   --seed N --time SEC --weather 0..5 --quality 0..3 --scale 0.25..2 --auto-scale
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
-  --walk --drone --camcorder --bodycam --film80
+  --walk --manual-doors --drone --camcorder --bodycam --film80
   --map --menu --guide --no-hud --stats --mute
   --capture FILE.png [--samples 1..16] --no-taa
   --benchmark FRAMES --benchmark-walk FRAMES
@@ -186,7 +187,7 @@ struct Harbour: Explore {
   r.temporal.enabled=options.temporal;
   r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
   if(options.autoScale&&!options.batch())scaling.toggle(r.quality,r.ratio);
-  view=options.fov;bob=options.bob;lens=options.lens;walking=options.slowWalk;
+  view=options.fov;bob=options.bob;lens=options.lens;walking=options.slowWalk;automaticDoors=!options.manualDoors;
   int w,h;glfwGetFramebufferSize(win,&w,&h);r.resize(w,h);ui.start(w,h,{},false);
   ui.hidden=options.hide;ui.debug=options.stats;
   home();
@@ -498,6 +499,7 @@ struct Harbour: Explore {
    case LENS:
     if(player.flying)drone();
     lens=ui.option;break;
+   case SHOPDOORS:automaticDoors=!automaticDoors;break;
    case BOB:bob=bob>=1.5f?0:min(1.5f,bob+.25f);break;
    case DRONE:drone();if(player.flying)lens=0;panel(PLAY);break;
    case FIELD:field(ui.option);break;

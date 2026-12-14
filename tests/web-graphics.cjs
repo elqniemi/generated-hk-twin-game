@@ -131,7 +131,7 @@ async function check(){
   await page.setViewportSize({width:1024,height:690})
   await page.goto(input+'?station=CEN&memory',{waitUntil:'domcontentloaded'})
   await state('ready')
-  assert.equal(await page.inputValue('#quality'),'0','Windows default')
+  assert.equal(await page.inputValue('#quality'),'auto','automatic Windows graphics preset')
   await page.click('#start')
   await page.waitForURL(url=>url.searchParams.get('safe')==='1',{waitUntil:'domcontentloaded'})
   await state('playing')

@@ -83,6 +83,9 @@ void webFrame(void*p){
     const ext=Module.ctx.getExtension('KHR_parallel_shader_compile');
     return ext?ext.COMPLETION_STATUS_KHR:0;
    });
+   // Discover the adapter on the existing context before material and
+   // shadow allocations. The launcher's explicit choices always win.
+   game.options.quality=EM_ASM_INT({return Number(Module['graphicsLevel']());});
    game.ui.touch=EM_ASM_INT({return Module['touch']?1:0;});
    loading=glfwGetTime();game.prepare();++step;return;
   }
@@ -113,7 +116,7 @@ void webFrame(void*p){
    game.panel(MENU);
   game.render();
   static int opticsState=-1;
-  int optics=game.lens+int(game.walking)*4+int(game.r.hdr)*8+game.r.weather*16;
+  int optics=game.lens+int(game.walking)*4+int(game.r.hdr)*8+game.r.weather*16+int(game.automaticDoors)*128;
   if(opticsState!=optics){
    opticsState=optics;
    EM_ASM({
@@ -121,7 +124,8 @@ void webFrame(void*p){
     state.lens='eyes tape bodycam film80'.split(' ')[$0&3];
     state.pace=($0&4)?'walk':'jog';
     state.hdr=($0&8)?'on':'off';
-    state.weather=String($0>>4);
+    state.weather=String(($0>>4)&7);
+    state.doors=($0&128)?'auto':'use';
     const pace=document.getElementById('padWalk');
     if(pace)pace.textContent=($0&4)?'Jog':'Walk';
    },optics);

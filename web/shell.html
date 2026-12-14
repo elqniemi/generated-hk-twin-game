@@ -72,7 +72,7 @@ a:hover{text-decoration:underline}
    </div>
    <div class="row">
     <label>World seed<input id="seed" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="852" required></label>
-    <label>Graphics<select id="quality"><option value="0">Fast</option><option value="1" selected>Balanced</option><option value="2">High</option><option value="3">Ultra</option></select></label>
+    <label>Graphics<select id="quality"><option value="auto" selected>Auto</option><option value="0">Fast</option><option value="1">Balanced</option><option value="2">High</option><option value="3">Ultra</option></select></label>
    </div>
    <button class="primary" type="submit" id="start" disabled><span id="label">Loading Hong Kong…</span><span aria-hidden="true">→</span></button>
    <button type="button" id="choose" disabled>Choose a starting place</button>
@@ -99,7 +99,6 @@ const touchMode=query.has('touch')?query.get('touch')==='1':
  (matchMedia('(pointer:coarse)').matches||!matchMedia('(any-pointer:fine)').matches);
 document.body.dataset.touch=touchMode?'1':'0';
 const resume=safe&&['play','places'].includes(query.get('resume'))?query.get('resume'):'';
-const windows=/^Win/i.test(navigator.userAgentData?.platform||navigator.platform);
 let stage='Launcher',gpu='',retryAddress='';
 const stages=['Reading the city and rail network','Preparing signs and shaders','Preparing materials',
  'Preparing surface detail','Furnishing buildings','Loading terrain','Compiling the world shader',
@@ -117,7 +116,7 @@ const firstPlace=requestedDrive?driveNames[requestedDrive.split('-')[0]]:places[
 if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query.get('seed');
 if(safe)$('quality').value='0';
 else if(/^[0123]$/.test(query.get('quality')))$('quality').value=query.get('quality');
-else if(windows||touchMode)$('quality').value='0';
+else if(touchMode)$('quality').value='0';
 // Four launch points. Each opens the full feed with both directions and
 // every stop available through the in-game transit planner.
 const surfaceStarts=new Map([
@@ -179,8 +178,16 @@ function stationChoices(){
  select.onchange=update;
  select.disabled=false;
 }
+// Keep a single game context. Only inspect the unmasked name when the
+// optional debug extension is available. We never send it off the device.
+function graphicsPreset(name,limit,floatTarget){
+ if(touchMode||safe||limit<4096||/swiftshader|llvmpipe|software renderer|microsoft basic/i.test(name))return 0;
+ if(!floatTarget||limit<8192||/intel.*(?:hd graphics|uhd)|mali-|adreno|powervr/i.test(name))return 1;
+ const highEnd=/RTX\s*(?:[2345]0[789]0|[345]060)|RX\s*[679][789]00|Apple M\d (?:Pro|Max|Ultra)/i;
+ return limit>=16384&&highEnd.test(name)?3:2;
+}
 function dimensions(){
- const limit=Math.min(Module.maxSize||4096,[safe?1024:1280,1600,2200,2880][Number($('quality').value)]);
+ const limit=Math.min(Module.maxSize||4096,[safe?1024:1280,1600,2200,2880][$('quality').value==='auto'?2:Number($('quality').value)]);
  const height=Math.max(1,innerHeight-(Module.touchInset||0));
  const scale=Math.min(devicePixelRatio||1,limit/innerWidth,limit*.73/height);
  Module.width=Math.max(320,Math.round(innerWidth*scale));
@@ -256,6 +263,10 @@ function graphicsAlive(step){
   const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
   gpu=(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):renderer)+' · max texture '+max;
   Module.maxSize=Math.min(max,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  if($('quality').value==='auto'){
+   const floats=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+   $('quality').value=String(graphicsPreset(gpu,Module.maxSize,!!floats));
+  }
   dimensions();
  }
  // Avoid a synchronous readback when the driver is linking the material
@@ -308,6 +319,7 @@ var Module={
   if(touchMode)Module.touchPanel(id);
   syncCapture(playing);
  },
+ graphicsLevel:function(){return $('quality').value},
  setQuality:function(level){
   $('quality').value=String(level);dimensions();
  }
@@ -338,7 +350,7 @@ function start(choose){
   document.addEventListener('keydown',openAudio,{once:true});
  }else openAudio();
  const seed=String(Math.min(4294967295,Number($('seed').value)||0));
- let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value,'--seed',seed];
+ let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value==='auto'?'2':$('quality').value,'--seed',seed];
  const surfaceStart=!choose&&surfaceStarts.has($('station').value);
  if(choose)args.push('--places');
  else if(surfaceStart){
@@ -361,7 +373,7 @@ function start(choose){
  if(query.has('weather')&&/^[0-5]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
  const scale=query.get('scale');
  if(safe&&$('quality').value==='0')args.push('--scale','0.5','--auto-scale');
- else if(touchMode&&!scale&&$('quality').value==='0')args.push('--auto-scale');
+ else if(!scale&&($('quality').value==='auto'||touchMode&&$('quality').value==='0'))args.push('--auto-scale');
  else if(scale==='auto')args.push('--auto-scale');
  else if(scale&&Number(scale)>=.25&&Number(scale)<=1)args.push('--scale',String(Number(scale)));
  if(!choose&&!surfaceStart&&(query.has('map')||query.get('locate')||query.get('directions'))){
@@ -375,6 +387,7 @@ function start(choose){
  if(!choose&&!surfaceStart&&query.get('directions')&&query.get('via')==='surface')args.push('--via-surface');
  if(['bodycam','film80','camcorder'].includes(query.get('lens')))args.push('--'+query.get('lens'));
  if(query.has('walk'))args.push('--walk');
+ if(query.get('doors')==='use')args.push('--manual-doors');
  if(query.has('shutter')&&/^\d{1,3}$/.test(query.get('shutter'))&&Number(query.get('shutter'))<=360)args.push('--shutter',query.get('shutter'));
  if(query.has('bob')&&/^(?:0|1|0?\.\d+|1\.[0-5])$/.test(query.get('bob')))args.push('--bob',query.get('bob'));
  if(query.has('mute'))args.push('--mute');

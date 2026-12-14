@@ -41,6 +41,7 @@ struct Explore{
  int arrival=-1;vec3 approachPoint{};
  int lens=0;
  bool walking=false;
+ bool automaticDoors=true;
  float view=66,bob=1;
  bool reload=true;
  int navigationLayer=-100;
@@ -802,7 +803,7 @@ struct Explore{
    r.openAtlas();ui.action=ui.atlas.draw(ui,rail,player.yaw,ui.now,ui.directory,drive.active,&r);
   }else if(ui.panel==FLOORPLAN){
    ui.action=ui.indoorMap.draw(ui,rail,player.yaw,ui.now);
-  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,surfaceDriver.active,surfaceRide.active);
+  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,surfaceDriver.active,surfaceRide.active);
   else ui.hud(city,player,r,guide,prompt,sub,rooms,entering()?arrival:-1);
   if(ui.panel==PLAY&&!ui.hidden){
    if(drive.active)ui.dash(drive);

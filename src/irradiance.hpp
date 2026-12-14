@@ -32,8 +32,8 @@ struct Irradiance {
  vec3 span()const{return vec3(width,height,width)*spacing;}
  void start(vec3 anchor,int quality){
   centre=anchor;
-  int w=quality==3?48:quality==2?40:28;
-  int h=quality==3?18:quality==2?14:10;
+  int w=quality==3?48:quality==2?40:quality==1?28:18;
+  int h=quality==3?18:quality==2?14:quality==1?10:9;
   startGrid(w,h,2.f,centre-vec3(w/2,h/3,w/2)*2.f,quality);
  }
  void startGrid(int w,int h,float pitch,vec3 origin,int quality){
@@ -213,8 +213,11 @@ struct LightVolume {
  }
  template<class Engine,class Gather>
  void update(Engine&r,bool streaming,size_t down,Gather gather){
-  if(!enabled||!r.quality||r.cam.interior>=.99f)return;
-  vec3 target=round(r.cam.eye/8.f)*8.f;
+  if(!enabled||r.cam.interior>=.99f)return;
+  // The Fast grid tracks a shorter reach. Keep the 1 m contact layer
+  // centred on the walker without refreshing it on every step.
+  float stride=r.quality==0?4.f:8.f;
+  vec3 target=round(r.cam.eye/stride)*stride;
   bool cut=signature!=seed||quality!=r.quality||weather!=r.weather||damage!=down||
            distance(anchor,target)>18.f||!valid||r.temporal.still;
   if(streaming)rebuild=true;

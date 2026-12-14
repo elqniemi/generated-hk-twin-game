@@ -8,6 +8,8 @@ uniform bool transformed;
 out vec4 frag;
 uniform sampler2D letters,windows,landmark,landscape;
 uniform sampler2DArray frontage;
+uniform sampler3D probeField;
+uniform vec3 volumeOrigin,volumeScale;
 uniform float inner;
 uniform int inside,numLights,numHoles;
 uniform vec4 lights[24],power[24];
@@ -19,6 +21,32 @@ uniform vec3 sun;
 float border(vec2 tc,float x){
  vec2 p=abs(fract(tc)-.5);
  return smoothstep(.5-x-.04,.5-x+.04,max(p.x,p.y));
+}
+// Fast shades in display space, so use the square-root probe values
+// directly. One trilinear lookup replaces tracing a hemisphere per pixel.
+void streetReturn(vec3 normal,float range,inout vec3 light){
+ if(volumeScale.x<=0.||range>20.)return;
+ vec3 uvw=(P+normal*1.04-volumeOrigin)*volumeScale;
+ vec3 edge=min(uvw,1.-uvw);
+ float fade=smoothstep(.03,.24,min(edge.x,min(edge.y,edge.z)));
+ if(fade<=0.)return;
+ float depth=float(textureSize(probeField,0).z);
+ uvw.y=min(uvw.y*(depth-1.),depth-1.5)/depth;
+ vec4 field=textureLod(probeField,uvw.xzy,0.);
+ vec3 indirect=field.rgb/max(.075,field.a);
+ light=mix(light,light*(.34+.23*day)+indirect*(.845-.35*day),
+           fade*smoothstep(.054,.37,field.a));
+ vec2 local=(P.xz-volumeOrigin.xz)*volumeScale.xz*2.-1.;
+ float reach=1.-smoothstep(.334,.49,max(abs(local.x),abs(local.y)));
+ if(range>12.||reach<=0.)return;
+ vec4 grade=textureLod(probeField,vec3(local+.5,1.),0.);
+ float ground=dot(grade.rg,vec2(256.,1.))/257.;
+ if(ground<=.004||ground>=.996)return;
+ float rise=abs(P.y-volumeOrigin.y-ground/volumeScale.y);
+ float foot=1.-smoothstep(.037,.83,rise);
+ float gap=abs(grade.b*4.-2.);
+ float toe=1.-smoothstep(.04,.77,gap);
+ light*=1.-reach*foot*(.58*toe+.18*grade.a);
 }
 void main(){
  vec3 diff=eye-P;
@@ -127,6 +155,18 @@ void main(){
    windowsAtNight=lamp*light*(office?.767:.563)*(1.-day);
   else if(M==23){
    a=mix(a,sqrt(lamp),light);emit+=.66*light;
+  }
+  if(M==23&&E<-.5&&dist<31.&&inside==0){
+   // Follow the moving view across nearby curtain walls. Use the same
+   // opposite-building setback encoded for the desktop glass shader.
+   int tag=int(floor(-E+.5));
+   float d=2.*float((tag>>5)&63);
+   float incidence=max(.116,dot(v,n));
+   vec3 hit=P+reflect(-v,n)*(d/incidence);
+   vec2 panel=vec2(dot(hit,vec3(n.z,0.,-n.x)),-hit.y)*vec2(.121,.078);
+   vec3 photo=texture(windows,panel).rgb;
+   float facing=(1.-smoothstep(12.,31.,dist))*step(.5,d)*(.38+.45*(1.-incidence));
+   a=mix(a,C*(.383+1.16*photo),facing);
   }
   if(M==45&&uv.y<255.){a=C*.72;emit=.017;}
   if(M==45&&abs(n.y)>.9){a=roofOrtho(P.xz,C*.82,landscape);emit=.02;}
@@ -272,6 +312,7 @@ void main(){
  float key=max(0.,dot(n,sun));
  if(inside==0){
   light=mix(vec3(.254,.383,.548),vec3(.87,.96,1.019),day)*(.54+.28*n.y+.09*key);
+  if(emit<.16&&!transformed)streetReturn(n,dist,light);
   light+=key*(weather==4?vec3(.81,.47,.23):vec3(.58,.51,.42)*day)*(1.-cloud*.7);
  }else light=vec3(.68,.707,.736)*(.93+.141*n.y);
  // Photographic panels use fixed lighting. Keep the four local

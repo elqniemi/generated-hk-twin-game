@@ -32,9 +32,10 @@ int main(){
   require(street({})==street({8,0,-8}),"wall contact shifted as probes recentered");
  }
  Irradiance v;
- for(int q:{1,2,3}){
+ for(int q:{0,1,2,3}){
   vec3 world(16024,0,-18420);
   v.start(world,q);
+  if(q==0)require(v.width*v.width*(v.height+1)*4<=13000&&v.rays.size()==14,"Fast volume budget");
   for(int z=0;z<v.width;z++)for(int x=0;x<v.width;x++)v.column(x,z,-100,0,vec3(.21f));
   int x=v.width/2,y=v.height/3,z=x;
   {

@@ -243,6 +243,68 @@ void elevations(){
   valid(blade);
  }
 }
+void serviceDetails(){
+ auto check=[&](const Mesh&m,float width,float height){
+  valid(m);
+  require(m.lights.empty(),"service wall created street light");
+  auto bounds=[&](vec3 p,vec3 half){
+   require(p.y+half.y<=height+.003f&&abs(p.x)+half.x<=width*.5f+.003f,"fitting outside side street bay");
+   require(p.z+half.z<(p.y-half.y<2.15f?.18f:.46f),"service hardware escaped pedestrian skin");
+  };
+  for(auto&v:m.v){
+   bounds(v.pos,{});
+   require(v.emit==0,"self-lit rear wall");
+  }
+  for(auto&b:m.boxes)bounds(b.center,(abs(b.r)+abs(b.u)+abs(b.n))*.5f);
+  for(size_t i=0;i<m.idx.size();i+=3){
+   auto p=m.v[m.idx[i]].pos;
+   auto area=cross(m.v[m.idx[i+1]].pos-p,m.v[m.idx[i+2]].pos-p);
+   require(len2(area)>1.e-16f,"degenerate shutter or vent");
+  }
+  return m.idx.size()/3+12*m.boxes.size();
+ };
+ for(float w:{2.25f,4.382f})for(float h:{2.23f,3.54f})for(bool loading:{false,true}){
+  Mesh low,high,again;
+  auto draw=[&](Mesh&m,bool fine){frontage::Roller(m,{},X).build(w,h,887,0xa59c84,fine,loading);};
+  draw(high,true);draw(low,false);draw(again,true);
+  require(equalMesh(high,again),"shutter shape changed across quality levels");
+  auto a=check(low,w+.014f,h),b=check(high,w+.014f,h);
+  require(a<72&&b>240&&b<780,"roller detail budget");
+ }
+ for(bool detailed:{false,true}){
+  Mesh m;
+  frontage::Service side(m,{},X);
+  side.door(-1.542f,1.836f,3.45f,321,detailed,true);
+  side.cabinet(.21f,3.24f,detailed,420);
+  side.vent(1.672f,1.836f,.059f,1.763f,1.276f,vec3(.59f),detailed);
+  side.riser(2.84f,3.35f,detailed,325);
+  auto count=check(m,6.f,3.45f);
+  require(count<(detailed?1120u:310u),"utility wall detail budget");
+ }
+ // Blank surveyed walls in two different blocks. At a shared party wall,
+ // another building's frontage has priority over hypothetical utilities.
+ int fitted=0;
+ for(auto k:{Key{3,-1},Key{11,27}})for(auto&f:highways::streetBlocks(k)){
+  if(f.id!=1108234219u&&f.id!=1103127659u)continue;
+  Architecture t(f);
+  Edge e(f,f.id==1108234219u?2:3,t);
+  Mesh wall;
+  auto build=[&](u32 owner){frontage::serviceWall(wall,at(e.center,e.g),e.r,e.w,e.podium,
+                                               t.paint,owner,e.id,t.old,true);};
+  build(f.id);
+  if(wall.boxes.empty())continue;
+  ++fitted;valid(wall);
+  for(auto&v:wall.v){
+   auto delta=v.pos-e.center;
+   require(abs(dot(delta,e.r))<e.w*.5f,"utility across party line");
+   require(dot(delta,e.n)<(v.pos.y<e.g+2.15f?.18f:.46f),"utility obstructs alley");
+  }
+  wall.clear();build(f.id+1u);
+  require(wall.boxes.empty()&&wall.v.empty(),"decorated a coincident wall twice");
+ }
+ require(fitted>0,"empty service walls");
+}
+
 void clearance(){
  const auto& zones=frontage::transit();
  size_t entries=0,stops=0,flights=0;
@@ -250,6 +312,9 @@ void clearance(){
   Metro metro;metro.load(id,false);
   for(auto& t:metro.doorways){
    require(zones.hit(t.p,t.r,.2f,-.1f,.1f,1.f,true),"unprotected station door");
+   Mesh rear;
+   frontage::serviceWall(rear,t.p,t.r,6.f,t.p.y+3.611f,vec3(.43f),53,17,true,true);
+   require(rear.v.empty()&&rear.boxes.empty(),"invented a doorway in the station landing");
    require(zones.hit(t.outer(),t.r,.2f,-.1f,.1f,1.f,true),"unprotected landing");
    for(float s:{-.5f,.5f}){
     auto corner=t.outer()+t.r*(s*t.width);
@@ -367,7 +432,7 @@ void scan(){
 } // namespace
 int main(int argc,char** argv){
  try{
-  db.init();trades();layoutChecks();elevations();
+  db.init();trades();layoutChecks();elevations();serviceDetails();
   if(argc>1&&string(argv[1])=="--scan"){clearance();scan();}
   std::cout<<"Facade checks passed\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

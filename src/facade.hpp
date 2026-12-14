@@ -722,12 +722,15 @@ void plinth(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,int lod
  bool residential=!t.publicUse&&!t.curtain&&!t.arcade;
  bool lobby=residential&&lod>=2&&!gate;
  Paint frame(t.accent,METAL);
- m.box(p+Y*h*.5f,r,w,h,.134f,frame);
+ if(gate)m.box(p-n*.052f+Y*h*.5f,r,w,h,.092f,frame);
+ else m.box(p+Y*h*.5f,r,w,h,.134f,frame);
  if(lobby)vestibule(m,p,r,w,h,frame,e.id);
- else m.rect(p+n*.081f+Y*h*.5f,r*(w-.158f),Y*(h-.189f),gate?Paint(0x9ca5a1,SHUTTER):Paint(0x334444,GLASS),{0,0},{w*.34f,h*.43f});
+ else if(gate)Roller(m,p+n*.022f,r).build(w-.154f,h-.042f,e.id,t.old?0x858b85:0x9ca5a1,lod>=2,true);
+ else m.rect(p+n*.081f+Y*h*.5f,r*(w-.158f),Y*(h-.189f),{0x334444,GLASS},{0,0},{w*.34f,h*.43f});
  m.box(p+Y*h+n*.188f,r,w+.157f,.123f,.704f,{t.paint,CONCRETE});
- m.box(p+Y*.081f+n*.104f,r,w,.153f,.232f,frame);
- if(!gate){
+ if(gate)m.box(p+Y*.029f+n*.011f,r,w,.102f,.119f,frame);
+ else{
+  m.box(p+Y*.081f+n*.104f,r,w,.153f,.232f,frame);
   float z=lobby?.201f:.103f;
   for(float k:{-.5f,0.f,.5f})m.box(p+r*k*(w*.473f)+Y*min(h,2.17f)*.5f+n*z,r,.047f,min(h,2.17f),.072f,chrome);
   m.box(p+Y*2.166f+n*(z+.016f),r,w,.063f,.097f,frame);
@@ -742,8 +745,6 @@ void plinth(Mesh& m,const Feature& f,const Edge& e,const Architecture& t,int lod
    m.box(sign,r,w-.05f,h-2.25f,.118f,dark);
    retail::signText(m,sign+n*.071f,r,w-.24f,h-2.37f,label,{0xe5d6b3,LABEL,.52f});
   }
- }else if(lod>=2){
-  for(float s:{-.44f,.44f})m.box(p+r*w*s+Y*.287f+n*.129f,r,.18f,.051f,.103f,dark);
  }
  // Recessed strip windows over broad stretches of otherwise blank plinth.
  for(float side:{-1.f,1.f}){
@@ -915,7 +916,11 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
  }
  if(lod>=2&&!e.cls&&!e.clipped&&t.old&&e.w>3.64f&&t.retail>2.6f)
   frontage::passage(m,at(e.center,e.g),e.r,e.w,e.podium,t.paint,t.accent,e.id);
- if(!t.house&&!(f.id==macchina::block&&i==0))frontage::plinth(m,f,e,t,lod);
+ if(!t.house&&!(f.id==macchina::block&&i==0)){
+  if(!e.cls&&!e.clipped&&!e.shop&&t.style!=3&&t.retail>2.62f&&abs(e.g-f.a)<3.f)
+   frontage::serviceWall(m,at(e.center,e.g),e.r,e.w,e.podium,t.paint,f.id,e.id,t.old,lod>=2&&!economical);
+  else frontage::plinth(m,f,e,t,lod);
+ }
  float low=e.podium,height=f.b-low;
  if(height<1.65f||e.w<1.55f||f.sub>=10||t.style==3)return;
  vec3 r=e.r,n=e.n;

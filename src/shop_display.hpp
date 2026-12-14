@@ -3,6 +3,7 @@
 #include "facade_cloth.hpp"
 #include "facade_districts.hpp"
 #include "facade_projection.hpp"
+#include "facade_utility.hpp"
 
 namespace retail {
 // The source's broad restaurant categories cover everything from noodle
@@ -278,18 +279,7 @@ struct Shopfront {
  void gate(){
   RNG rng(id+946);
   constexpr u32 gates[]={0xabb9b8,0x656e70,0xb4aea0,0x88918e,0x647f7b,0x8e8f91};
-  m.rect(pos(0,opening*.5f,-.032f),r*(w-.2f),Y*opening,{rng.pick(gates),SHUTTER},{0,0},{w*.34f,opening*.41f});
-  box(0,.097f,0,w-.22f,.13f,.106f,frame);
-  if(near){
-   for(float s:{-.46f,.46f})box(w*s,opening*.5f,.024f,.062f,opening,.122f,trim);
-   for(float y=.31f;y<opening;y+=.33f)box(0,y,-.021f,w-.27f,.019f,.027f,trim);
-   for(float s:{-.28f,.28f}){
-    box(s*w,.25f,.003f,.18f,.077f,.065f,frame);
-    box(s*w,.25f,.047f,.144f,.032f,.037f,trim);
-   }
-   box(.0f,.17f,.044f,.105f,.205f,.042f,trim);
-   box(.0f,.14f,.095f,.074f,.082f,.067f,frame);
-  }
+  frontage::Roller(m,pos(0,0,-.021f),r).build(w-.251f,opening,id,rng.pick(gates),near,false);
  }
  void shell(){
   float y=opening*.5f;

@@ -1,7 +1,7 @@
 #pragma once
 #include "facade_projection.hpp"
 #include "facade_clearance.hpp"
-#include "ultra_street_shapes.hpp"
+#include "facade_lane.hpp"
 
 namespace frontage {
 // The datum of the curtain is its outer rib. The folded steel sits
@@ -13,6 +13,8 @@ struct Roller : ultra_street::Bench {
   vec3 metal=rgb(color);
   Paint track(metal*.59f,METAL),edge(mix(metal,vec3(.79f),.31f),METAL);
   Paint gap(0x242829),rust(rng.yes(.62f)?0x675346:0x5d5851,METAL);
+  RNG sign(id+15043);
+  bool posted=loading&&w>2.33f&&sign.yes(.52f);
   if(!detail) m.rect(at(0,h*.5f,0),r*w,Y*h,{color,SHUTTER},{0,0},{w*.34f,h*.427f});
   else{
    // Slats and seams share their endpoints. Each lip has its own normal,
@@ -42,6 +44,7 @@ struct Roller : ultra_street::Bench {
     for(float s:{-.091f,.091f})box(handle+s,.207f,.048f,.018f,.024f,.042f,edge);
     m.rod(at(handle-.102f,.209f,.066f),at(handle+.102f,.209f,.066f),.011f,edge,7);
    }
+   lane::Curtain(m,p,r).finish(w,h,rows,pitch,id,loading,posted);
    // The centre hasp folds down over the bottom rail. Leave the key
    // slot, the curved shackle and the shadow under the latch visible.
    box(0,.171f,.018f,.081f,.214f,.054f,rust);
@@ -55,8 +58,7 @@ struct Roller : ultra_street::Bench {
   face(0,.026f,.036f,w,.023f,gap);
   // Only service entrances get a vehicle warning. Never cover the
   // frontage of a mapped retail business with another business name.
-  RNG sign(id+15043);
-  if(loading&&w>2.33f&&sign.yes(.52f)){
+  if(posted){
    float x=sign.range(-.123f,.123f)*w,y=min(h-.42f,1.478f);
    box(x,y,.014f,.701f,.288f,.026f,{0xcac7b7,METAL});
    face(x,y,.029f,.677f,.265f,0x862b1e);
@@ -184,15 +186,28 @@ struct Service : ultra_street::Bench {
 // outside. Party walls, platforms and surveyed access strips stay bare.
 inline void serviceWall(Mesh&m,vec3 center,vec3 r,float w,float top,vec3 paint,
                         u32 owner,u32 edge,bool aged,bool detail){
- if(w<3.19f||transit().hit(center,r,w,0,9.f,4.2f,true))return;
+ if(w<1.9f||(!detail&&w<3.19f)||transit().hit(center,r,w,0,9.f,4.2f,true))return;
  int spans=clamp(int(round(w/8.17f)),1,4);
  float pitch=w/spans,width=min(7.316f,pitch-.473f);
  vec3 n=out(r);
+ // Seat the bottom channels on the low side of the actual wall. Where
+ // the grade would bury the slots or controls, keep the masonry bare.
+ auto seat=[&](vec3& origin,float span){
+  vec3 half=r*(min(span,2.784f)*.47f);
+  float a=db.ground(origin+n*.077f-half),b=db.ground(origin+n*.077f+half);
+  float low=min(origin.y-.157f,min(a,b)),high=max(origin.y-.157f,max(a,b));
+  if(high-low>.41f)return false;
+  origin.y=min(origin.y,low+.204f);
+  return true;
+ };
  for(int j=0;j<spans;j++){
   u32 id=hash32(edge+2053u*j);
   RNG rng(id+3323);
-  if(spans>1&&rng.yes(aged?.194f:.36f))continue;
+  bool skipped=spans>1&&rng.yes(aged?.194f:.36f);
+  if(skipped&&!detail)continue;
   vec3 p=db.floorPoint(center+r*((j+.5f)*pitch-w*.5f),.157f);
+  bool compact=w<3.19f||skipped;
+  if(compact&&!seat(p,width))continue;
   float h=top-p.y;
   if(h<2.63f||h>5.46f)continue;
   if(transit().hit(p,r,width,-.04f,.59f,h))continue;
@@ -200,8 +215,30 @@ inline void serviceWall(Mesh&m,vec3 center,vec3 r,float w,float top,vec3 paint,
   // Some survey solids have coincident outlines at different heights.
   auto&field=scenery::local(p);
   if(field.built(p+n*.046f,.079f,h,owner))continue;
-  float space=Projection(p-Y*.214f,r,width,h+.214f,1.96f).fit(owner);
-  if(space<.212f)continue;
+  // Check small returns separately. When traffic or an angled corner
+  // clips the full run, try the exposed part once on either side. Use
+  // the same solid and transit tests without changing a shop's layout.
+  float pad=compact?.36f:.214f;
+  float space=Projection(p-Y*pad,r,width,h+pad,compact?.56f:1.96f).fit(owner);
+  if(space<.212f){
+   if(!detail||width<3.64f)continue;
+   float span=min(width*.436f,2.748f);
+   float side=id&1u?-1.f:1.f;
+   for(float sign:{-side,side}){
+    auto q=db.floorPoint(p+r*(sign*width*.248f),.157f);
+    if(!seat(q,span)||top-q.y<2.63f||top-q.y>5.46f)continue;
+    if(transit().hit(q,r,span,-.04f,.59f,top-q.y))continue;
+    if(field.built(q+n*.046f,.079f,top-q.y,owner))continue;
+    if(Projection(q-Y*.36f,r,span,top-q.y+.36f,.56f).fit(owner)<.212f)continue;
+    lane::Fittings(m,q,r).compact(span,top-q.y,id,aged);
+    break;
+   }
+   continue;
+  }
+  if(compact){
+   lane::Fittings(m,p,r).compact(width,h,id,aged);
+   continue;
+  }
   auto slope=[&](float x){return abs(db.ground(p+r*x)-p.y+.157f);};
   bool level=max(slope(-width*.461f),slope(width*.461f))<.171f;
   bool garage=level&&space>1.27f&&h>2.96f&&width>4.42f&&rng.yes(.318f);
@@ -217,8 +254,12 @@ inline void serviceWall(Mesh&m,vec3 center,vec3 r,float w,float top,vec3 paint,
   bay.box(0,plinth,.02f,width,.026f,.036f,bay.frame);
   bay.box(0,h-.232f,.039f,width,.071f,.086f,bay.frame);
   if(aged||rng.yes(.62f))bay.riser(s*(width*.5f-.113f),h-.132f,detail,id);
+  // Work in mirrored wall coordinates so the unoccupied strip always
+  // lies between the right jamb (or louvre) and the meter or downpipe.
+  float left=.159f-width*.5f,right=width*.5f-(cabinet?1.267f:.338f);
   if(garage){
    float span=min(width-1.621f,3.717f),rise=min(h-.493f,2.77f);
+   left=.5f*span-.491f;
    auto foot=db.floorPoint(bay.at(-s*.591f,0,.048f),.094f);
    Roller(m,foot,r).build(span,rise,id,aged?0x86867e:0x728785,detail,true);
    m.box(foot+Y*(rise+.072f),r,span+.11f,.191f,.18f,{0x4f5656,METAL});
@@ -226,15 +267,25 @@ inline void serviceWall(Mesh&m,vec3 center,vec3 r,float w,float top,vec3 paint,
   }else if(door){
    float x=-s*(width>3.64f?width*.5f-1.221f:.221f);
    float span=width>3.64f&&rng.yes(.553f)?1.846f:1.101f;
+   left=s*x+.5f*span+.149f;
    bool hood=space>.895f&&h>2.93f&&rng.yes(.512f);
    vec3 base=db.floorPoint(p+r*x,.153f);
    Service(m,base,r).door(0,span,top-base.y,id,detail,hood);
   }else if(width>3.64f||!cabinet){
    float span=cabinet?min(2.465f,width-1.924f):width-.761f;
+   left=cabinet?.389f+span-width*.5f:span*.5f-.039f;
    bay.vent(cabinet?-s*(width*.5f-.331f-span*.5f):-s*.092f,
             min(h-.991f,1.877f),.054f,span,1.328f,vec3(.417f,.448f,.441f),detail);
   }
   if(cabinet)bay.cabinet(s*(width*.5f-.817f),h-.192f,detail,id);
+  float clear=right-left;
+  if(detail&&clear>.386f){
+   lane::Fittings wall(m,p,r);
+   float x=s*(left+right)*.5f;
+   RNG marks(id+11519);
+   if(clear>1.18f&&marks.yes(.346f))wall.board(x,1.493f,min(1.191f,clear-.098f),id);
+   else if(marks.yes(aged?.748f:.389f))wall.bills(x,marks.range(1.321f,1.639f),min(clear,.578f),id);
+  }
  }
 }
 } // namespace frontage

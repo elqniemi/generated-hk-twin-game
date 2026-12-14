@@ -31,6 +31,23 @@ Close residential walls can have one or two groups of projecting bays above the 
 - Specific name cues distinguish noodle counters, local cafés, coffee shops and takeaway counters. Ambiguous restaurant names get a dining room without a specific menu. Laundry machines, reception desks and teller screens use the same fitting system. Soft contact shadows use the existing transparent shadow material and stay within the shop floor.
 - Business names in empty slots, stock, prices, opening state, window occupants, fittings, material ageing and lighting are illustrative. Placement inherits the street-edge assignment from the building pack. Indoor businesses may occupy another floor in reality. A shop recess is a street display independent of the walkable interior plans. The building solids and retail observations are unchanged.
 
+## Service lanes and closed shops
+
+[The wall fittings](../src/facade_lane.hpp) use the existing building seed, material atlas and Traditional Chinese lettering. In the closest detail band, a clear rear wall 1.90–3.19 m wide can carry a slotted postbox grille, a water meter hatch, a louvre or an enamel inlet cover. A wider service bay can have a noticeboard between the door and meter. Handbills, tape and hanging cables are separate geometry. On some closed shutters, the lettering or brush strokes follow the tilt and gaps of the folded steel slats.
+
+The [placement checks](../src/facade_utility.hpp) reserve station approaches, shop apertures and adjoining walls. If an obstruction clips a long wall, the generator can fit a smaller assembly on one clear section. The bottom rail follows the low side of the pavement. The generator skips steep steps, shared walls and temporary sheds. The new fittings stay within the existing pedestrian clearance, add no lights and disappear with their local wall detail. Fast omits the compact service assemblies. All fittings, notices and painted marks are illustrative.
+
+The metalwork draws on the slotted gate and tiled pier at [7–9 Reclamation Street](https://www.oneday.com.hk/en_US/buildings/7-9-reclamation-street/), a [Mong Kok entrance](https://waterforfree.org/fountain/9629/) and [Hong Kong roller shutters](https://www.scmp.com/business/article/3200104/street-level-shops-offices-and-industrial-property-bear-brunt-hong-kongs-stuttering-economy). The game uses original geometry and artwork. No reference photograph is shipped with these fittings.
+
+For a walking-height check, use `--seed 852 --quality 2 --weather 5 --time 68.38 --fov 66` and one of these views.
+
+| View | Ground pose |
+| --- | --- |
+| Mong Kok, wires and enamel panels | `--ground 594.2388 -14.082 1.3721 -.132` |
+| Mong Kok, folded metal shutter | `--ground 573.7143 -62.7892 -.183032 -.024` |
+| West of Nathan Road, service court | `--ground 434.1644 -170.3722 -.181599 -.012` |
+| Tsim Sha Tsui, side lane opposite shops | `--ground 699.7541 2403.6477 2.891 -.012` |
+
 ## Cantilevered neon
 
 In Mong Kok and Prince Edward, [the sign generator](../src/shop_neon.hpp) mixes tall enamel blades with Chinese lettering, bilingual fluorescent boxes, slender tube borders and projecting round end boxes. A pharmacy can have a glass cross, a jeweller a diamond and a noodle shop a steaming bowl. Both sides read in the direction of the approaching viewer. A circular end box stays on the road end of the truss from either direction. The generator preserves mapped shop names and their fascia colours. The designs, bracket heights and placement of individual tubes are inferred.

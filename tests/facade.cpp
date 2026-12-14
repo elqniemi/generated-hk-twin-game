@@ -263,6 +263,19 @@ void serviceDetails(){
   }
   return m.idx.size()/3+12*m.boxes.size();
  };
+ // These notices are read at walking distance. Do not silently substitute
+ // '?' for a Traditional Chinese glyph when regenerating the local atlas.
+ for(auto code:utf8("貨物出入請勿泊車消防入水喉今日休息大廈通告送貨時間水錶私人地方通告告示電器維修裝修工程專業清潔冷氣安裝紙皮回收"))
+  require(db.glyphs.count(code),"missing lane lettering");
+ for(u32 id=0;id<96;id++)for(float w:{1.427f,2.748f,7.316f}){
+  Mesh first,second;
+  float h=id%3?2.632f:3.721f;
+  auto draw=[&](Mesh&m){frontage::lane::Fittings(m,{},X).compact(w,h,id,id%2==0);};
+  draw(first);draw(second);
+  require(equalMesh(first,second),"changed lane fittings on re-entry");
+  auto count=check(first,w,h);
+  require(count>100&&count<(w>4.f?660u:520u),"compact lane geometry budget");
+ }
  for(float w:{2.25f,4.382f})for(float h:{2.23f,3.54f})for(bool loading:{false,true}){
   Mesh low,high,again;
   auto draw=[&](Mesh&m,bool fine){frontage::Roller(m,{},X).build(w,h,887,0xa59c84,fine,loading);};
@@ -270,6 +283,13 @@ void serviceDetails(){
   require(equalMesh(high,again),"shutter shape changed across quality levels");
   auto a=check(low,w+.014f,h),b=check(high,w+.014f,h);
   require(a<72&&b>240&&b<780,"roller detail budget");
+ }
+ // Exercise every slat decoration, including the pressure strokes and
+ // stencils. Check printed lettering, fold endpoints and the tracks at once.
+ for(u32 id=0;id<48;id++)for(bool loading:{false,true}){
+  Mesh m;
+  frontage::Roller(m,{},X).build(2.251f,3.54f,id,0x899487,true,loading);
+  require(check(m,2.265f,3.54f)<780,"paint exceeded the curtain budget");
  }
  for(bool detailed:{false,true}){
   Mesh m;
@@ -281,6 +301,26 @@ void serviceDetails(){
   auto count=check(m,6.f,3.45f);
   require(count<(detailed?1120u:310u),"utility wall detail budget");
  }
+ // Short returns visible beside two pedestrian passages in Mong Kok
+ // and Tsim Sha Tsui. In Fast or at a distance the bare shell suffices.
+ int returns=0;
+ for(auto k:{Key{3,-1},Key{4,14},Key{4,15}})for(auto&f:highways::streetBlocks(k)){
+  if(f.id!=1108235067u&&f.id!=1108244085u)continue;
+  Architecture t(f);
+  int i=f.id==1108235067u?0:6;
+  Edge e(f,i,t);
+  require(!e.shop&&!e.cls&&e.w<3.19f&&e.w>=1.9f,"unexpected lane return");
+  Mesh now,fast,away,again;
+  detailBays(now,f,i,e,t,2);
+  detailBays(fast,f,i,e,t,2,true);
+  detailBays(away,f,i,e,t,1);
+  detailBays(again,f,i,e,t,2);
+  require(equalMesh(now,again),"return changed after switching levels");
+  require(now.idx.size()>fast.idx.size()&&now.idx.size()>away.idx.size(),"undressed pedestrian lane");
+  require(now.lights.empty(),"unexpected lamp on a narrow return");
+  ++returns;
+ }
+ require(returns==2,"missing surveyed pedestrian returns");
  // Blank surveyed walls in two different blocks. At a shared party wall,
  // another building's frontage has priority over hypothetical utilities.
  int fitted=0;
@@ -314,7 +354,8 @@ void clearance(){
    require(zones.hit(t.p,t.r,.2f,-.1f,.1f,1.f,true),"unprotected station door");
    Mesh rear;
    frontage::serviceWall(rear,t.p,t.r,6.f,t.p.y+3.611f,vec3(.43f),53,17,true,true);
-   require(rear.v.empty()&&rear.boxes.empty(),"invented a doorway in the station landing");
+   frontage::serviceWall(rear,t.p,t.r,2.24f,t.p.y+3.611f,vec3(.43f),53,17,true,true);
+   require(rear.v.empty()&&rear.boxes.empty(),"fitted hardware in the station landing");
    require(zones.hit(t.outer(),t.r,.2f,-.1f,.1f,1.f,true),"unprotected landing");
    for(float s:{-.5f,.5f}){
     auto corner=t.outer()+t.r*(s*t.width);

@@ -25,7 +25,8 @@ struct Cabin:Model {
     if(end-start<.012f)break;
     float variation=((hash32(unsigned(j+283*k))>>8)&255)*.0004f;
     m.rect({x,y,(start+end)*.5f},X*(dx-.005f),Z*(end-start-.006f),
-           {tint*(.873f+t+variation),PLAIN,.046f});
+           {tint*(.873f+t+variation),timber,.046f},
+           {x-dx*.5f+6.f*t,start},{x+dx*.5f+6.f*t,end});
     start=end;
    }
   }
@@ -52,7 +53,7 @@ struct Cabin:Model {
   rail({-w+.094f,top,a},{w-.094f,top,a},pearl);
   if(nearby){
    float d=rear-a;
-   m.rect({0,top+.018f,.5f*(a+rear)},X*(2*w-.141f),Z*(d-.025f),{0x69787b,PLAIN,.088f});
+   m.rect({0,top+.018f,.5f*(a+rear)},X*(2*w-.141f),Z*(d-.025f),{0x69787b,plate,.088f},{0,0},{w*2,d});
    for(float s:sides)
     m.rect({s*(w-.33f),top+.031f,.5f*(a+rear)},X*.046f,Z*(d-.317f),{0xf6d580,PLAIN,.25f});
   }
@@ -81,7 +82,7 @@ struct Cabin:Model {
    float dz=size/bays,centre=z+.5f*dz;
    if(nearby){
     if(!star||(upper&&abs(centre)<6.65f))
-     m.pane({x,(sill+head)*.5f,centre},Z*(dz-.089f),Y*(head-sill),window,{dz,head-sill});
+     m.pane({x,(sill+head)*.5f,centre},-s*Z*(dz-.089f),Y*(head-sill),window,{dz,head-sill});
     if(star){
      float d=.29f;
      for(float t:sides){
@@ -129,7 +130,7 @@ struct Cabin:Model {
    box(0,(cap+head)*.5f,z,w*2,cap-head,.176f,pearl);
    if(nearby){
     for(int j=-3;j<=3;j++)box(w*j/3.f,(sill+head)*.5f,z,.113f,head-sill,.166f,charcoal);
-    m.pane({0,(head+sill)*.5f,z},X*(w*2),Y*(head-sill),window,{w*2,head-sill});
+    m.pane({0,(head+sill)*.5f,z},s*X*(w*2),Y*(head-sill),window,{w*2,head-sill});
    }else m.rect({0,(head+sill)*.5f,z},X*(w*2),Y*(head-sill),smoke);
   }
  }
@@ -216,7 +217,7 @@ struct Cabin:Model {
  void bench(vec3 p,int facing,float width){
   auto f=Z*float(facing);
   m.block(p+Y*.446f,width,.071f,.461f,mahogany);
-  m.block(p+Y*.856f-f*.215f,width,.174f,.066f,{0x994622,PLAIN,.146f});
+  m.block(p+Y*.856f-f*.215f,width,.174f,.066f,{0x913f1e,timber,.122f});
   if(!full)return;
   m.block(p+Y*.949f-f*.213f,width+.018f,.034f,.09f,{0xc37a47,PLAIN,.143f});
   m.block(p+Y*.761f-f*.211f,width,.037f,.062f,mahogany);
@@ -231,10 +232,48 @@ struct Cabin:Model {
    m.block(pivot,.066f,.083f,.073f,steel);
   }
  }
+ // A small loft with shared normals rounds each upholstered shoulder and
+ // cushion lip. All rows reuse this topology and stay in the ship cache.
+ struct Section {float y,z,width,depth,tilt;};
+ void padding(vec3 p,std::initializer_list<Section> sections,Paint cloth){
+  constexpr vec2 ring[]={{-.807f,1},{.807f,1},{1,.595f},{1,-.595f},
+                         {.807f,-1},{-.807f,-1},{-1,-.595f},{-1,.595f}};
+  constexpr vec2 normal[]={{-.188f,.98f},{.188f,.98f},{.973f,.236f},{.973f,-.236f},
+                           {.188f,-.98f},{-.188f,-.98f},{-.973f,-.236f},{-.973f,.236f}};
+  constexpr u32 n=std::size(ring);
+  u32 start=m.v.size();
+  for(auto q:sections){
+   u32 at=m.v.size();
+   for(u32 j=0;j<n;j++){
+    float u=ring[j].x*q.width,z=ring[j].y*q.depth;
+    vec3 surface=unit({normal[j].x,q.tilt,normal[j].y});
+    m.vertex(p+vec3(u,q.y,q.z+z),surface,{u+z*.2f,q.y},cloth);
+    if(at!=start){
+     u32 a=at+j,b=at+(j+1)%n;
+     m.idx.insert(m.idx.end(),{a-n,b-n,b,a-n,b,a});
+    }
+   }
+  }
+  u32 finish=u32(m.v.size())-n;
+  for(u32 j=1;j+1<n;j++)
+   m.idx.insert(m.idx.end(),{start,start+j+1,start+j,finish,finish+j,finish+j+1});
+ }
+ void cushion(vec3 q,float pitch,Paint fabric){
+  padding(q,{{.356f,.011f,.207f,.201f,-.78f},{.429f,.019f,.237f,.237f,.078f},
+             {.501f,.008f,.213f,.209f,2.38f}},fabric);
+  padding(q,{{.467f,-.118f,.196f,.064f,-.44f},{.717f,-.149f,.228f,.079f,-.026f},
+             {1.118f,-.214f,.226f,.083f,.137f},{1.19f,-.22f,.204f,.071f,.678f},
+             {1.238f,-.216f,.141f,.049f,2.08f}},fabric);
+  // A gusseted document pocket and stainless top piping sit on the back.
+  auto a=q+Y*.552f-Z*.219f,b=q+Y*.759f-Z*.261f;
+  auto w=X*(pitch*.32f);
+  m.quad(a-w,a+w,b+w,b-w,{fabric.c*.53f,upholstery,.064f},{0,0},{pitch,.205f});
+  m.rect(b-Y*.006f-Z*.005f,2.f*w,Y*.018f,steel);
+ }
  void buckets(vec3 p,int row,float width){
   float pitch=deck::seatPitch(v);
-  vec3 colour=rgb(hkk?(row%5==1?0x77354d:0x255c94):(row%4?0x1e6587:0x30516c));
-  Paint cloth(colour,PLAIN,.102f);
+  vec3 colour=rgb(hkk?(row%5==1?0x733249:0x254d86):(row%4?0x225676:0x2d4566));
+  Paint cloth(colour,upholstery,.085f);
   if(!full){
    m.block(p+Y*.436f,width,.151f,.448f,cloth);
    m.block(p+Y*.807f-Z*.199f,width,.724f,.156f,cloth);
@@ -250,13 +289,7 @@ struct Cabin:Model {
    auto q=p+X*((i+.5f)*pitch-width*.5f);
    // Reclined back, separate padded head roll and a narrow contrast
    // welt along each arm. Vary upholstery at the bank and seat scale.
-   Paint fabric(colour*(.95f+i*.023f),PLAIN,.095f);
-   m.block(q+Y*.432f+Z*.018f,pitch-.055f,.147f,.426f,fabric);
-   m.box3(q+Y*.777f-Z*.16f,X*(pitch-.064f),Y*.705f-Z*.115f,Z*.143f+Y*.023f,fabric);
-   m.block(q+Y*1.131f-Z*.214f,pitch-.088f,.131f,.169f,cloth);
-   m.block(q+Y*1.209f-Z*.216f,pitch-.153f,.051f,.153f,cloth);
-   m.block(q+Y*.633f-Z*.227f,pitch-.132f,.121f,.044f,iron);
-   m.block(q+Y*.709f-Z*.235f,pitch-.109f,.024f,.026f,steel);
+   cushion(q,pitch,{colour*(.95f+i*.023f),upholstery,.088f});
   }
   for(int j=0;j<=deck::count(v);j++){
    auto a=p+X*(j*pitch-width*.5f);
@@ -294,7 +327,7 @@ struct Cabin:Model {
     box(x,ceiling-.118f,z,.163f,.048f,1.623f,lamp);
     if(full&&star)
      box(x,ceiling-.148f,z,.029f,.017f,1.659f,iron);
-    m.light({x,ceiling-.206f,z},(star?vec3(1,.802f,.563f):vec3(.817f,.929f,1.f))*1.671f,4.723f);
+    m.light({x,ceiling-.206f,z},(star?vec3(1,.802f,.563f):vec3(.817f,.929f,1.f))*1.467f,4.518f);
     if(!full)continue;
     auto q=vec3(s*(w-.811f),ceiling-.056f,z);
     if(star){

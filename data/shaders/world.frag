@@ -221,6 +221,10 @@ void main(){
               (1.-smoothstep(.36,1.,q.x))*(1.-smoothstep(.51,1.,q.y));
   frag=vec4(C,a*(E<1.5?.52:.76));return;
  }
+ if(M==135){
+  vec3 beads=quality>=2&&rain>.03?paneWater(uv,dist):vec3(0.);
+  frag=saloonPane(C,normalize(N),v,beads);return;
+ }
  if(M==32||M==47){
   vec3 ray=reflect(-v,n);
   float fres=pow(max(0.,1.-abs(dot(v,n))),3.);
@@ -591,6 +595,8 @@ void main(){
   float grain=texture(surfaces,vec3(metric*vec2(4.4,6.1),9.)).r;
   albedo*=.88+.149*patina+.094*grain;
   rough=.46+.24*patina;
+ }else if(M>=132&&M<=134){
+  marineFinish(M,uv,n,v,albedo,rough);
  }else if(M==17||M==28){
   vec3 r=reflect(-v,n);
   float fres=pow(1.-abs(dot(v,n)),3.);

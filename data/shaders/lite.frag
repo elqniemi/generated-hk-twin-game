@@ -69,6 +69,7 @@ void main(){
               (1.-smoothstep(.36,1.,q.x))*(1.-smoothstep(.51,1.,q.y));
   frag=vec4(C,a*(E<1.5?.52:.76));return;
  }
+ if(M==135){frag=saloonPane(C,normalize(N),v,vec3(0.));return;}
  if(M==32||M==47){
   float rim=1.-abs(dot(v,n));
   if(M==47&&E>.5){frag=vec4(C,.027+.318*rim*rim*rim);return;}
@@ -170,6 +171,9 @@ void main(){
    a*=(1.-.245*wet-.14*puddle)*(.78+.46*scan);
    shine=wet*(.073+.394*puddle);
   }
+ }else if(M>=132&&M<=134){
+  float finish=.0;
+  marineFinish(M,uv,n,v,a,finish);
  }else if(M==17||M==18||M==28||M==48){
   float y=abs(reflect(-v,n).y);
   if(M==48){a=mix(C,vec3(.21+.55*y),.52);emit=.21;}

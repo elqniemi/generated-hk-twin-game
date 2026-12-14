@@ -396,3 +396,60 @@ vec3 harbourColour(vec3 p,vec3 toEye,float range,vec3 sunDirection,float visibil
  float density=weather==1?.000219:weather==3?.00101:.000526;
  return mix(colour,airColor(),1.-exp(-range*density));
 }
+
+// Metric UVs are attached to a moving vessel. Grain, fabric and diamond
+// tread stay registered to the fittings even while a crossing accelerates.
+void marineFinish(int material,vec2 st,vec3 normal,vec3 view,
+                  inout vec3 colour,inout float roughness){
+ vec2 pixel=fwidth(st);
+ float span=max(pixel.x,pixel.y);
+ float detail=1.-smoothstep(.012,.065,span);
+ if(material==132){
+  float fibre=noise(st*vec2(8.7,.98));
+  float line=noise(st*vec2(48.,2.34)+vec2(3.21*fibre,0.));
+  float grain=sin(st.x*199.+7.41*fibre+line*4.68);
+  float pores=1.-smoothstep(.005,.022,pixel.x);
+  float variation=(line-.5)*.136+(fibre-.5)*.208;
+  colour*=1.+variation+grain*pores*.054;
+  roughness=.387+fibre*.141+.068*line;
+ }else if(material==133){
+  float clouded=noise(st*18.77);
+  float weave=0.;
+  if(quality>0&&span<.013){
+   vec2 thread=vec2(st.x+st.y*.413,st.y-st.x*.377);
+   vec2 yarn=sin(thread*1247.);
+   weave=yarn.x*yarn.y*(1.-smoothstep(.0016,.008,span));
+  }
+  float rim=1.-clamp(dot(view,normal),.0,1.);
+  colour*=.931+.124*clouded+.11*weave+.18*rim;
+  colour+=vec3(.034,.041,.046)*rim*rim;
+  roughness=.829+.098*clouded;
+ }else{
+  // Raised lozenges in alternating rows of rolled aluminium treadplate.
+  vec2 pitch=st*vec2(14.8,28.6);
+  float alternate=mod(floor(pitch.y),2.);
+  vec2 q=fract(pitch+vec2(.5*alternate,0.))-.5;
+  float facet=q.y+q.x*.63*(alternate*2.-1.);
+  float r=abs(facet)+abs(q.x)*.333;
+  float ridge=1.-smoothstep(.119,.186,r);
+  colour*=.89+detail*ridge*(.247-.281*sign(facet))+.159*noise(st*28.);
+  roughness=.548-detail*ridge*.27;
+ }
+}
+vec4 saloonPane(vec3 tint,vec3 normal,vec3 view,vec3 beads){
+ float angle=dot(normal,view);
+ float edge=pow(max(0.,1.-abs(angle)),3.);
+ vec3 ray=reflect(-view,normal);
+ ray.xz+=beads.xy*.08;
+ vec3 glint=mix(tint,airColor(),.38+edge*.46);
+ if(quality>0)glint=mix(glint,sky(normalize(ray)),.32*max(.0,ray.y));
+ float alpha=.242+.304*day+.224*edge;
+ if(angle<.0){
+  // Passengers look through the clear face of the tint. A faint
+  // overhead strip glances off the pane at grazing angles.
+  float strip=smoothstep(.957,.994,sin(ray.y*25.+ray.z))*smoothstep(.12,.53,ray.y);
+  glint=tint+vec3(.75,.843,.862)*strip;
+  alpha=.047+.198*edge+.056*strip;
+ }
+ return vec4(glint+vec3(.344,.517,.59)*beads.z,min(.794,alpha+beads.z*.341));
+}

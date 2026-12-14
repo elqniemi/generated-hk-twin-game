@@ -4,12 +4,13 @@
 
 namespace ferry::vessel {
 constexpr array<float,2> sides{-1.f,1.f};
+constexpr int timber=132,upholstery=133,plate=134,saloonGlass=135;
 inline const Paint pearl(0xe5e7df,PLAIN,.076f),white(0xfafaf2,PLAIN,.117f);
 inline const Paint iron(0x454947,METAL),steel(0xa6b2b5,METAL,.03f),rubber(0x192327);
-inline const Paint mahogany(0x984923,PLAIN,.06f),pine(0x156145,PLAIN,.13f);
+inline const Paint mahogany(0x8e4828,timber,.064f),pine(0x156145,PLAIN,.13f);
 inline const Paint orange(0xf16926,PLAIN,.198f),blue(0x164981,PLAIN,.14f);
 inline const Paint charcoal(0x1e333d),smoke(0x102536,GLASS,.024f);
-inline const Paint window(0x183950,47),warm(0xffe6b2,PLAIN,1.42f),cool(0xe5f5ff,PLAIN,1.32f);
+inline const Paint window(0x173749,saloonGlass),warm(0xffe6b2,PLAIN,1.42f),cool(0xe5f5ff,PLAIN,1.32f);
 inline const Paint navy(0x101f3b,PLAIN,.1f),lime(0xc3d743,PLAIN,.19f);
 inline const Paint aid(0xfc6543,PLAIN,.59f),safe(0x32b58d,PLAIN,.58f);
 

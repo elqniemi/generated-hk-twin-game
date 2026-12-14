@@ -33,12 +33,12 @@ struct Vessels {
    // least 30 cm at every berth. Keep both kerbs inside its 2.04 m gate.
    Mesh m;
    m.block({.5f,-.076f,0},1.f,.144f,1.909f,vessel::steel);
-   m.block({.5f,.001f,0},1.f,.019f,1.751f,vessel::iron);
+   m.rect({.5f,.006f,0},X,Z*1.751f,{0x515e62,vessel::plate,.034f},{0,0},{2.57f,1.751f});
    for(float d:vessel::sides){
     m.block({.5f,.108f,d*.921f},1.f,.212f,.083f,{0xf5c54a,PLAIN,.217f});
     m.block({.5f,.013f,d*.776f},1.f,.02f,.06f,vessel::white);
    }
-   for(int i=1;i<17;i++)m.block({float(i)/17,.013f,0},.011f,.013f,1.512f,vessel::steel);
+   for(int i=1;i<12;i++)m.block({float(i)/12,.013f,0},.011f,.013f,1.512f,vessel::steel);
    gangway.upload(m);
   }
   mat4 base=translate(frame,{sign(openSide)*(v.beam*.5f-.118f),v.deck,v.access});
@@ -56,7 +56,8 @@ struct Vessels {
    float x=s*(deck::sideWall(v,false)+.134f);
    for(float d:vessel::sides){
     float z=v.access+d*deck::gateHalf*(.5f+open);
-    r.model(translate(frame,{x,v.deck,z}));r.draw(cache.gate);
+    auto leaf=translate(frame,{x,v.deck,z});
+    r.model(s>0?rotate(leaf,PI,Y):leaf);r.draw(cache.gate);
    }
   }
   boardBridge(r,v,frame,openSide);

@@ -305,6 +305,12 @@ vec4 wakeScatter(vec2 p,vec2 along,float thrust,float range){
   float close=1.-smoothstep(8.,95.,range);
   bubble=(smoothstep(.489,.691,.55*fine+.45*beads+broken*.278-.121)-.271)*close;
   foam+=.627*bubble;
+ }else if(quality==0&&range<146.){
+  // One fine layer breaks the bow streak into irregular foam pockets.
+  float specks=noise(p*11.74+veins*2.58+drift*2.81);
+  float nearWeight=1.-smoothstep(24.,146.,range);
+  bubble=(smoothstep(.339,.679,.72*specks+.28*veins)-.425)*nearWeight;
+  foam=max(.034,foam*(1.+.347*nearWeight+1.43*bubble)+.126*bubble);
  }
  float opacity=(broad*.787+ridge*.242)*thrust*foam;
  vec3 tint=mix(vec3(.334,.465,.51),vec3(.793,.911,.936),sqrt(day));
@@ -435,6 +441,20 @@ vec4 shoreWash(vec3 p,vec2 st,bool wall,float range){
  return vec4(c,clamp(alpha*fade,0.,.864));
 }
 
+// A triangular noise cell gives both components of the surface slope
+// and its signed height from three corner values. The same field drives
+// broad wind patches and the ripples resolved in the compositor.
+vec3 windFacet(vec2 p){
+ vec2 cell=floor(p+(p.x+p.y)*.3660254);
+ vec2 a=p-cell+(cell.x+cell.y)*.2113249;
+ vec2 side=a.x>a.y?vec2(1.,0.):vec2(0.,1.);
+ vec2 b=a-side+.2113249,c=a-.5773503;
+ vec3 w=max(vec3(.0),.5-vec3(dot(a,a),dot(b,b),dot(c,c)));
+ vec3 g=w*w*(vec3(hash(cell),hash(cell+side),hash(cell+1.))-.5);
+ vec2 gradient=a*g.x+b*g.y+c*g.z;
+ return vec3(gradient*3.42,dot(g,w)*11.42);
+}
+
 // Deep-water dispersion for a crossing harbour sea. xy is the slope,
 // z is signed crest height, w is unresolved surface roughness. The first
 // two phases and their amplitudes correspond to the displaced vertex grid.
@@ -444,14 +464,20 @@ vec4 harbourChop(vec2 p,float range,float elevation){
  float aerial=smoothstep(43.,274.,eye.y);
  float offshore=smoothstep(54.,135.,range);
  if(quality==0){
-  // Four directions and one procedural current for the phone renderer.
-  vec4 phase=vec4(.117,.337,-.536,1.036)*p.x+vec4(.254,-.126,.671,.592)*p.y
-            -time*vec4(1.656,1.879,2.902,3.421);
-  float shear=noise(p*.103-time*vec2(.073,.111))-.5;
-  vec4 wave=cos(phase+shear*vec4(.788,1.471,3.146,5.873));
+  // Fast reuses the gradient of one current to bend all four phases.
+  vec4 phase=vec4(.117,.337,-.936,2.439)*p.x+vec4(.254,-.126,1.379,1.159)*p.y
+            -time*vec4(1.656,1.879,4.044,5.147);
+  vec3 current=windFacet(mat2(.067,-.033,.026,.097)*p-time*vec2(.041,.059));
+  float shear=.79*current.z;
+  phase+=current.yxyx*vec4(7.7,9.3,36.1,-43.2);
+  vec4 wave=cos(phase+shear*vec4(1.42,2.14,6.17,9.125));
+  wave.zw*=1.-smoothstep(vec2(.73,.38),vec2(4.41,2.78),vec2(footprint));
   vec2 slope=vec2(dot(wave,vec4(.012,.017,-.022,.031)),dot(wave,vec4(.026,-.008,.026,.016)));
+  // Once the short waves blur together, keep the slopes of the
+  // larger gusts to avoid parallel ripples at the horizon.
+  slope+=current.xy*(.863*smoothstep(.094,1.26,footprint));
   float gain=(1.-.77*aerial)*(1.-smoothstep(3.,16.,footprint));
-  return vec4(-wind*slope,dot(wave,vec4(.163)),shear)*gain;
+  return vec4(-wind*slope,dot(wave,vec4(.214,.187,.136,.096)),.67*shear+.18*wave.z+.129*wave.w)*gain;
  }
  // The long waves spread into irregular packets as wind and current
  // vary across the harbour. The near mesh uses unwarped swell phases.

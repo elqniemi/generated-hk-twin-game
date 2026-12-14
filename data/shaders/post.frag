@@ -146,14 +146,31 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  // The far plane is known to be level. Re-intersect it instead of
  // amplifying quantisation in the 24-bit depth buffer at low angles.
  float errorBound=clamp(.24+range*range*.00000039,.24,3.);
- if(d.y<-.00001&&range>82.&&abs(p.y+eye.y-.69)<errorBound){
+ // Fast has a flat sea and a scaled depth buffer. Solve its intersection
+ // even on nearby water to avoid mirrored stair steps between texel rows.
+ if(d.y<-.00001&&(quality==0?eye.y>.69:range>82.)&&abs(p.y+eye.y-.69)<errorBound){
   float plane=(eye.y-.69)/(-d.y);
-  p=mix(p,d*plane,smoothstep(82.,148.,range));
+  if(quality==0){
+   z*=plane/max(.01,range);
+   p=d*plane;
+  }else p=mix(p,d*plane,smoothstep(82.,148.,range));
   range=length(p);
  }
  vec2 location=eye.xz+p.xz;
  vec4 chop=harbourChop(location,range,d.y);
  vec2 slope=chop.xy;
+ if(quality==0){
+  float footprint=range*.00107/max(.08,abs(d.y));
+  if(footprint<1.53){
+   vec2 q=mat2(1.59,.48,-.56,2.67)*location+slope*10.4+chop.zw*1.623-time*vec2(.433,1.123);
+   float detail=1.-smoothstep(.09,1.53,footprint);
+   vec3 facet=windFacet(q)*detail;
+   slope+=mat2(.914,.407,-.407,.914)*facet.xy*(.71+.552*cloud);
+   chop.w=(1.-.43*detail)*chop.w+facet.z;
+  }
+  // Restore the cool midtones in the eight-bit scene without a film curve.
+  colour*=mix(vec3(1.03,1.112,1.264),vec3(1.04),day)*(.994+.229*chop.w);
+ }
  if(quality>=2&&rain>.02&&range<41.){
   float wetDrop=rain*(1.-smoothstep(8.,41.,range));
   slope+=rings(location*1.41,time*1.32)*wetDrop*.175;
@@ -167,6 +184,15 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  vec2 delta=target-screen;
  float lowView=1.-smoothstep(39.,225.,eye.y);
  float hit=1.;
+ if(quality==0&&range<116.&&lowView>.5){
+  // One depth probe where a low saloon would meet the ray. A missed
+  // probe keeps the distant reflection, without a screen-space march.
+  float height=(4.34+2.06*chop.z+1.6*chop.w)*h.w;
+  float t=clamp(height/max(.01,height+z*ray.y),.08,.61);
+  float measured=linearDepth(textureLod(depthTex,screen+delta*t,0.).x);
+  float f=1.-z/max(.01,measured);
+  if(f>.009&&f<t+.071)hit=min(t,f);
+ }
  if(quality>0&&range<1220.&&lowView>.01){
   float prev=0.;
   float limit=quality>=2?5.:3.;
@@ -190,13 +216,29 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  vec2 u=screen+delta*hit;
  float border=min(min(u.x,1.-u.x),min(u.y,1.-u.y));
  float coverage=smoothstep(.003,.084,border)*up*step(.01,h.w);
- float lod=quality>0?.47+.723*hit+.62*abs(chop.w):day<.6?1.23:0.;
+ float lod=quality>0?.47+.723*hit+.62*abs(chop.w):day<.6?1.:0.;
  vec4 sampleColour=textureLod(scene,u,lod);
  vec3 spec=sampleColour.rgb;
  float fresnel=pow(max(0.,1.-abs(d.y)),2.35);
  float weight=(.144+.524*fresnel)*coverage*mix(.19,1.,lowView);
  weight*=(1.-smoothstep(.74,.959,sampleColour.a))*harbourVisible(u,z);
+ if(quality==0){
+  float nearWeight=1.-hit;
+  weight=min(1.,weight*(1.044+.52*nearWeight));
+  spec*=1.+(.158+.264*nearWeight)*(1.-day);
+ }
  vec3 reflected=mix(colour,spec*vec3(.746,.828,.862),weight);
+ if(quality==0&&day<.6&&abs(d.y)<.371&&lowView>.01&&range<1750.){
+  // Sample the illuminated shoreline only near grazing incidence.
+  // Reuse the projected ray and the existing night mipmaps.
+  vec4 bank=h+vp[1]*(.018+.046*chop.z+.035*chop.w-ray.y);
+  vec2 edge=bank.xy/max(.01,bank.w)*.5+.5;
+  float cov=smoothstep(.01,.08,min(min(edge.x,1.-edge.x),min(edge.y,1.-edge.y)));
+  vec3 bright=max(vec3(.0),textureLod(scene,edge,1.).rgb-(.153+.39*day));
+  float sparkle=smoothstep(-.625,.466,chop.z+.653*chop.w);
+  float tail=(1.-smoothstep(.056,.371,abs(d.y)))*cov*(1.-day)*lowView;
+  reflected+=bright*tail*(.172+.903*sparkle)*harbourVisible(edge,z);
+ }
  if(day<.67&&quality>0&&range<3730.){
   // A second, rougher lobe picks up bright waterfront sources under a
   // wide range of facet angles. Use the actual HDR image, including ships.

@@ -278,6 +278,75 @@ void roofPads(){
  }
 }
 
+// Sweep both trellis styles, their actual channels and every box corner.
+// The far version may simplify the fittings but must retain the lettering
+// centre, spectral colour and the position of its one street light.
+void marquees(){
+ using namespace retail;
+ using namespace retail::marquee;
+ size_t horizontal=0,vertical=0,bulbs=0,icons=0,drums=0,peak=0,total=0;
+ for(unsigned j=0;j<320;j++){
+  float height=2.174f+float(j%23)*.342f;
+  float reach=mix(4.21f,maximum,float(j%17)/16.f);
+  u32 id=hash32(j);
+  auto name=j%3?"明記大藥房|MING KEE DISPENSARY":"Deli & Restaurant";
+  int trade=int(j%retail::Kinds);
+  auto colors=j%7==0?SignColors{0xe0ded2,0x331823}:SignColors{0x7d181f,0xf6e6db};
+  Design sign(trade,name,colors,id,j%3==0||j%7==0,height,1.174f,reach);
+  Mesh near,far;
+  mount(near,{},X,sign,trade,height,true,true);
+  mount(far,{},X,sign,trade,height,false,true);
+  auto inside=[&](vec3 p){
+   require(abs(p.x)<=.1951f&&p.z>=-.106f&&p.z<=reach+.001f,"tubing outside sign corridor");
+   require(p.y>=-.001f&&p.y<=height+.001f,"stay crossed the roof or shop lintel");
+  };
+  auto check=[&](const Mesh&m){
+   vector<const Vertex*> letters;
+   bool front=false,back=false;
+   int caps=0,plates=0;
+   for(auto&v:m.v){
+    inside(v.pos);
+    int material=v.color>>24;
+    if(material==NEON_GLASS){
+     if(v.emit< -16.f)caps++;
+     else if(v.emit< -12.f)plates++;
+    }
+    if((material==NEON_GLASS&&v.emit>0)||(material==LABEL&&(v.emit==.093f||v.emit==.051f))){
+     letters.push_back(&v);
+     require(unpackSnorm4x8(v.normal).x*v.pos.x>0,"backwards sign lettering");
+     front|=v.pos.x>0;back|=v.pos.x<0;
+    }
+   }
+   require(caps==(sign.drum?8:0)&&plates==(sign.split?16:8),"changed the shape of the sign at a distance");
+   for(auto&box:m.boxes)for(float x:{-.5f,.5f})for(float y:{-.5f,.5f})for(float z:{-.5f,.5f})
+    inside(box.center+box.r*x+box.u*y+box.n*z);
+   require(front&&back,"missing a face of a projecting sign");
+   require(m.lights.size()==1,"missing or duplicate projecting spill");
+   require(MeshElements::layout(m)==MeshElements::Shared,"sign no longer uses the shared index buffer");
+   require(m.idx.size()%3==0,"broken tube triangle");
+   for(auto i:m.idx)require(i<m.v.size(),"tube vertex index outside mesh");
+   return letters;
+  };
+  auto a=check(near),b=check(far);
+  require(a.size()==b.size()&&a.size()==8*(sign.title.glyphs.size()+sign.subtitle.glyphs.size()),"lost a letter");
+  for(size_t i=0;i<a.size();i++){
+   auto u=a[i],v=b[i];
+   require(u->pos==v->pos&&u->uv==v->uv&&u->color==v->color&&u->emit==v->emit,"unstable sign lettering");
+  }
+  auto& closeLight=near.lights[0];auto& farLight=far.lights[0];
+  require(closeLight.p==farLight.p&&closeLight.color==farLight.color&&closeLight.radius==farLight.radius,
+          "unstable night illumination");
+  require(far.boxes.size()<near.boxes.size()&&far.v.size()<=near.v.size(),"distant fittings cost more than close ones");
+  auto count=near.idx.size()/3+12*near.boxes.size();
+  peak=max(peak,count);total+=count;
+  vertical+=sign.upright;horizontal+=!sign.upright;bulbs+=sign.studs;icons+=sign.icon;drums+=sign.drum;
+ }
+ require(horizontal>120&&vertical>14&&bulbs>21&&icons>36&&drums>10,"lost projecting sign variety");
+ require(peak<1400&&total<320*870,"projection mesh became too heavy");
+ std::cout<<"320 double-sided signs, "<<horizontal<<" broad, "<<vertical<<" vertical, "<<icons<<" glass icons, "
+          <<drums<<" drums, "<<bulbs<<" bulb rails, "<<total/320<<" mean and "<<peak<<" peak triangles\n";
+}
+
 void signs(){
  using namespace retail;
  for(int j=0;j<96;j++){
@@ -355,8 +424,8 @@ void scan(){
  unordered_map<u32,vec3> colour;
  for(const auto& [key,entry]:sky.index)for(const auto& f:sky.load(key))
   colour[f.id]=townscape::Finish(f).paint;
- size_t count=0,rows=0,longSigns=0;
- float lowest=100;
+ size_t count=0,rows=0,longSigns=0,marquees=0,extensions=0;
+ float lowest=100,extendedClearance=100;
  for(const auto& [key,entry]:db.blocks.index)for(const auto& f:db.blocks.load(key))if(f.k==1){
   auto it=colour.find(f.id);
   if(it!=colour.end()){
@@ -368,27 +437,39 @@ void scan(){
   for(int i=0;i<int(f.p.size());i++){
    Edge e(f,i,t);if(!e.shop)continue;
    Mesh m;shopRow(m,f,i,e,t,0);rows++;
-   bool longSign=false;
+   bool longSign=false,marquee=false,extension=false;
    auto check=[&](vec3 p){
-    if(dot(p-e.center,e.n)<=2.42f)return;
-    lowest=min(lowest,p.y-db.ground(p));
+    float depth=dot(p-e.center,e.n);
+    if(depth<=2.42f)return;
+    float clearance=p.y-db.ground(p);
+    lowest=min(lowest,clearance);
     longSign=true;
+    if(depth>retail::bladeReach+.01f){
+     extension=true;
+     extendedClearance=min(extendedClearance,clearance);
+     require(depth<=retail::marquee::maximum+.005f,"fitted projection exceeded surveyed corridor");
+    }
    };
-   for(auto& v:m.v)check(v.pos);
+   for(auto& v:m.v){
+    check(v.pos);marquee|=(v.color>>24)==NEON_GLASS;
+   }
    for(auto& box:m.boxes)for(float x:{-.5f,.5f})for(float y:{-.5f,.5f})for(float z:{-.5f,.5f})
     check(box.center+box.r*x+box.u*y+box.n*z);
-   longSigns+=longSign;
+   longSigns+=longSign;marquees+=marquee;extensions+=extension;
   }
  }
  require(count>20000,"empty skyline sample");
  require(longSigns>10000&&lowest>4.7f,"missing or low signs over traffic");
+ require(marquees>250&&extensions>100&&extendedClearance>4.8f,"missing or low cantilevered signs");
  std::cout<<count<<" matching skyline and street finishes, "<<rows<<" shop rows, "
-          <<longSigns<<" with projecting signs, minimum clearance "<<lowest<<" m\n";
+          <<longSigns<<" with projecting signs, minimum clearance "<<lowest<<" m\n"
+          <<marquees<<" rows with neon and "<<extensions<<" beyond "<<retail::bladeReach
+          <<" m, minimum clearance at the extension "<<extendedClearance<<" m\n";
 }
 }
 int main(int argc,char** argv){
  try{
-  db.init();geography();cladding();wings();fittings();workplaces();roofPads();signs();
+  db.init();geography();cladding();wings();fittings();workplaces();roofPads();signs();marquees();
   registration(argc>1);
   if(argc>1)officeCircuits();
   if(argc>1&&string(argv[1])=="--scan")scan();

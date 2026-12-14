@@ -686,7 +686,8 @@ void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,
    float axis=center+bay.mountX;
    bay.setback=t.curtain?.49f:t.arcade?.84f:1.174f;
    float height=townscape::signZone(t.street);
-   if(axis-previous<1.17f||zones.hit(p+e.r*bay.mountX,e.r,.39f,0,retail::bladeReach,h+height))project=false;
+   auto reach=retail::marquee::request(t.street,slot.id);
+   if(axis-previous<1.17f||zones.hit(p+e.r*bay.mountX,e.r,.39f,0,reach,h+height))project=false;
    else previous=axis;
   }
   if(t.gallery){

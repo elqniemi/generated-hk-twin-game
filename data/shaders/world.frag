@@ -580,6 +580,8 @@ void main(){
   float grain=texture(surfaces,vec3(metric*vec2(4.4,6.1),9.)).r;
   albedo*=.88+.149*patina+.094*grain;
   rough=.46+.24*patina;
+ }else if(M==107){
+  neonGlass(letters,uv,E,albedo,emit);rough=.319;
  }else if(M==106){
   arcadeFinish(P,n,dist,albedo,emit);
   rough=.863;

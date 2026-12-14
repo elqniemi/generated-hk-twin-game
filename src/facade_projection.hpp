@@ -70,12 +70,14 @@ struct Projection {
    return room<=0;
   });
   // Transit can occupy a surveyed route that has no matching OSM lane.
-  // Long awnings are split only for the traffic index's three-metre halo.
-  int sections=max(1,int(ceil(half/1.94f)));
-  for(int i=0;i<sections&&room>0;i++){
-   vec3 c=centre+r*(half*((2.f*i+1.f)/sections-1.f));
+  // Neither wide awnings nor long trusses may exceed the three-metre
+  // traffic halo. Subdivide only the broad dimension for typical signs.
+  int sections=max(1,int(ceil(half/1.94f))),rows=max(1,int(ceil(halfDepth/2.21f)));
+  for(int i=0;i<sections&&room>0;i++)for(int j=0;j<rows&&room>0;j++){
+   vec3 c=centre+r*(half*((2.f*i+1.f)/sections-1.f))
+                +n*(halfDepth*((2.f*j+1.f)/rows-1.f));
    auto&traffic=streets::LaneClearance::get(key(c));
-   traffic.test(c,sqrt(sq(half/sections)+sq(halfDepth)),[&](const streets::LaneClearance::Segment&s,vec3){
+   traffic.test(c,sqrt(sq(half/sections)+sq(halfDepth/rows)),[&](const streets::LaneClearance::Segment&s,vec3){
     crossing(s.a,s.b,s.half,.08f,abs(s.body)+.13f,s.body<0);
     return room<=0;
    });

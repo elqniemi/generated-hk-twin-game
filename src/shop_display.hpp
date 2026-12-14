@@ -4,6 +4,7 @@
 #include "facade_cloth.hpp"
 #include "facade_districts.hpp"
 #include "facade_projection.hpp"
+#include "shop_neon.hpp"
 #include "facade_utility.hpp"
 
 namespace retail {
@@ -221,9 +222,30 @@ struct Shopfront {
    bool large=!compact&&street==townscape::Neon&&above>4.7f;
    float rise=large?rng.range(.57f,min(above*.28f,2.52f)):rng.range(.38f,1.17f);
    if(!compact)rise=max(rise,need);
+   float span=compact?pavement:bladeReach;
+   if(large&&!closed&&marquee::request(street,id)>bladeReach){
+    // Probe both edges at sub-metre intervals under the extension.
+    // On a steep climb retain the short frame if the roof gets in the way.
+    float required=rise;
+    for(int j=1;j<=6;j++)for(float dx:{-.195f,.195f}){
+     float d=mix(bladeReach,marquee::maximum,j/6.f);
+     required=max(required,db.ground(pos(mountX+dx,0,d))+5.06f-(p.y+h));
+    }
+    if(required<=min(2.94f,height-2.17f)){
+     // Stagger the signs over neighbouring storefronts. Reserve the
+     // frame, stays and fasteners before using any spare headroom.
+     float level=RNG(id+7131).f();
+     float extra=level<.103f?level*1.13f:level<.261f?1.84f+2.69f*(level-.103f):
+                 level>.73f?1.88f+3.74f*(level-.73f):0.f;
+     span=marquee::maximum;rise=min(required+extra,height-2.17f);
+    }
+   }
    auto mount=pos(mountX,h+rise,0);
-   float reach=frontage::Projection(mount,r,.39f,height-rise,compact?pavement:bladeReach).fit(owner);
-   if(reach>=setback+.97f)
+   float reach=frontage::Projection(mount,r,.39f,height-rise,span).fit(owner);
+   if(span>bladeReach&&reach>=4.21f){
+    marquee::Design board(type,name,color,id,observed,height-rise,setback,reach);
+    marquee::mount(m,mount,r,board,type,height-rise,near,aged);
+   }else if(reach>=setback+.97f)
     mountedBlade(m,mount,r,name,color,id+8321,height-rise,setback,aged,near,closed,
                  large&&reach>=bladeReach-.001f,reach);
   }

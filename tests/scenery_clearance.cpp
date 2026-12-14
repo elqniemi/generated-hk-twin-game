@@ -40,6 +40,9 @@ void projections(){
  auto post=full;
  post.crossing({.142f,0,2.24f},{.142f,0,2.24f},.12f,0,7,false);
  require(post.room>2&&post.room<2.1f,"post missed inside bracket");
+ Projection extended({0,5,0},X,.39f,2,retail::marquee::maximum);
+ extended.crossing({-4,9.12f,6.42f},{4,4.27f,6.42f},.426f,.29f,2.38f,false);
+ require(extended.room>5.9f&&extended.room<5.96f,"extended frame missed a raised walkway");
  auto f=db.blocks.load({3,-1}).at(0);
  f.id=123;f.a=4;f.b=18;
  f.p={{-7,0,6},{7,0,6},{7,0,10},{-7,0,10}};
@@ -54,10 +57,12 @@ void projections(){
     Edge e(building,int(i),style);
     if(!e.shop||e.w<3)continue;
     auto p=db.floorPoint(e.center,5.25f);
-    float reach=Projection(p,e.r,.39f,3.8f,retail::bladeReach).fit(building.id);
-    require(reach>=0&&reach<=retail::bladeReach,"invalid bracket limit");
-    ++tested;fitted+=reach>=2.2f;shortened+=reach<retail::bladeReach;
-    if(reach>0)require(Projection(p,e.r,.39f,3.8f,reach).fit(building.id)>=reach-.001f,"inconsistent re-fit");
+    for(float span:{retail::bladeReach,retail::marquee::maximum}){
+     float reach=Projection(p,e.r,.39f,3.8f,span).fit(building.id);
+     require(reach>=0&&reach<=span,"invalid bracket limit");
+     ++tested;fitted+=reach>=2.2f;shortened+=reach<span;
+     if(reach>0)require(Projection(p,e.r,.39f,3.8f,reach).fit(building.id)>=reach-.001f,"inconsistent re-fit");
+    }
     if(e.levels<3||e.top<=e.podium+3)continue;
     int count=frontage::modules(e,style);
     frontage::WindowClearance mask(at(e.center,e.podium),e.r,e.w,e.top-e.podium,count,e.levels,0,building.id);
@@ -77,7 +82,7 @@ void projections(){
  require(tested>50&&shortened>0&&fitted>tested/3,"poor frontage coverage");
  require(bays>100&&clipped&&recovered,"missing detailed balcony clearance cases");
  std::cout<<bays<<" window sweeps, "<<clipped<<" restricted, "<<recovered<<" recovered by stack or storey\n";
- std::cout<<fitted<<" / "<<tested<<" street elevations accept projecting signs, "<<shortened<<" need shorter brackets or omission\n";
+ std::cout<<fitted<<" / "<<tested<<" bracket trials fit a projecting sign, "<<shortened<<" need shorter brackets or omission\n";
 }
 
 void remote(){

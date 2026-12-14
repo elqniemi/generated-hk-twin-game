@@ -31,6 +31,14 @@ Close residential walls can have one or two groups of projecting bays above the 
 - Specific name cues distinguish noodle counters, local cafés, coffee shops and takeaway counters. Ambiguous restaurant names get a dining room without a specific menu. Laundry machines, reception desks and teller screens use the same fitting system. Soft contact shadows use the existing transparent shadow material and stay within the shop floor.
 - Business names in empty slots, stock, prices, opening state, window occupants, fittings, material ageing and lighting are illustrative. Placement inherits the street-edge assignment from the building pack. Indoor businesses may occupy another floor in reality. A shop recess is a street display independent of the walkable interior plans. The building solids and retail observations are unchanged.
 
+## Cantilevered neon
+
+In Mong Kok and Prince Edward, [the sign generator](../src/shop_neon.hpp) mixes tall enamel blades with Chinese lettering, bilingual fluorescent boxes, slender tube borders and projecting round end boxes. A pharmacy can have a glass cross, a jeweller a diamond and a noodle shop a steaming bowl. Both sides read in the direction of the approaching viewer. A circular end box stays on the road end of the truss from either direction. The generator preserves mapped shop names and their fascia colours. The designs, bracket heights and placement of individual tubes are inferred.
+
+A pair of steel trusses supports the case. Close views include anchor plates, fasteners, tension stays and a sagging electrical feed. The solver reserves a 390 mm wide corridor up to 6.74 m deep. Beyond the ordinary 4.28 m bracket it checks terrain along both edges at 410 mm intervals, then clips against adjacent buildings, traffic, elevated paths and street fixtures. Where a long bracket will not fit, the generator can shorten the sign, retain a pavement blade or omit the projecting hardware. Stair and station forecourts keep priority.
+
+[Material 107](../data/shaders/harbour_signs.glsl) shares the existing lettering atlas between the full and economical renderers. It filters the stroke coverage, glass core, rows of lamps and panel seams before glare and tone mapping. One light per double-sided case contributes to direct illumination and the street irradiance volume. Near and distant signs use the same letter positions, colours and light. The text layout is computed once for both faces, including the letter shadows. Even the cylindrical shells use the shared quad index buffer.
+
 ## Transit clearance
 
 The first frontage query builds a spatial index from the same measured public thresholds and access links used by the station renderer. It reserves the stair or walkway, landing and forecourt, including height, before the corresponding station tile has to be visible. The stop flags reserve a conservative envelope for a pole, bench or shelter because the street renderer chooses orientation from nearby roads. Ground-level covered approaches and stair or escalator segments come from the existing public passages pack. No pointers to streamed meshes are retained.
@@ -73,9 +81,11 @@ raw/facade-check --scan
 
 The standalone checks exercise every shop class, ordinary and restricted display bounds, seed restoration, sign and AC mounting across detail changes, cable clearance, roof and lintel clearance, window grid alignment, atlas boundaries, valid mesh indices, corner clearances and an Alexandra House overlap. The optional scan verifies the transit index against active doorways, public flights and stop flags. It checks all street rows for valid widths, contiguous coverage, unique sign text and glyph availability. It builds each mapped shop against restricted depth bounds, compares its registration at two seeds and checks the public stair beside Causeway Bay exit B.
 
-At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,634 retail rows, 202,025 slots and 10,266 mapped shop labels. The transit checks cover 639 portals, 4,656 public flight segments and 10,840 stop flags. Of 652 slots that intersect a public entry, 300 retain space for a narrower display. These counts refer to the current data snapshot.
+At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,563 retail rows, 202,010 slots and 10,317 mapped shop labels. The transit checks cover 639 portals, 4,702 public flight segments and 10,840 stop flags. Of 653 slots that intersect a public entry, 298 retain space for a narrower display. These counts refer to the current data snapshot.
 
 The district tests check seeded variation, projecting wings, sign and roof bounds, gallery and factory fittings, and the shared landing at Sai Ying Pun exit C. The optional `--grid` pass walks 24,572 skyline outlines, reconstructs their source edge numbers and checks apartment and office addresses against the street meshes. Of 81,686 exact edge matches, 42,857 have changed index after simplification. A second check counts duplicate window stacks within each office building at least 20 metres tall. The `--scan` pass adds the district finish comparison and terrain checks below projecting signs. The separate scenery test checks swept road and walkway envelopes, including elevated crossings.
+
+The sign tests build 320 cases at both detail levels, check every vertex and bracket corner, and compare the lettering and light across the transition. At seed 852 the scan measured 22,948 rows with projections beyond the pavement and a minimum vertical gap of 4.958 m from the terrain. Of 1,671 rows with the new signs, 1,487 extend beyond 4.28 m. The smallest measured gap on those extensions was 5.089 m. These are geometry checks on the bundled map.
 
 ```sh
 cmake --build build --target harbour_facade_districts harbour_facade harbour_facade_light harbour_scenery_clearance
@@ -89,6 +99,8 @@ build/harbour_facade --scan
 The project uses the [Geofabrik Hong Kong extract](https://download.geofabrik.de/asia/china/hong-kong.html) dated 12 December 2026, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, and building data from the Hong Kong Lands Department via [CSDI](https://portal.csdi.gov.hk/). See [source credits and terms](sources.md), [station entrances](entrances.md) and [street data](streets.md) for the shared inputs, attribution and redistribution terms. This pass introduces no third-party inputs.
 
 ## Native captures
+
+To compare the signs on foot, use `--place mong-kok --weather 5 --quality 3`, then repeat with `--weather 1` or `--quality 0`. From the upper deck of the southbound bus, try `--surface bus-2-2 --surface-ride --surface-time 455.4 --car-view 0 --yaw -.037 --pitch -.016 --fov 44 --weather 5`. The white diffusers, dark lettering and coloured tubes should remain distinct as the bus approaches.
 
 For a nighttime walk past the loggias at Hing Wah Building use `--ground -212.92 -1373.65 -2.8563 .599 --fov 53 --quality 3 --weather 5`. For Bright Star Mansion use `--ground 2095.92 4620.20 .0711 .544`. Compare with `--weather 1` for morning views. For a curtain wall across a narrow street try `--at 539 55 -104 3 -.19 --fov 54`.
 

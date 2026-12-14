@@ -79,3 +79,100 @@ vec3 harbourSign(sampler2D sheet,vec2 tc,float tag,vec3 accent,float range,float
  float fade=smoothstep(edge*.78,edge,range);
  return mix(airColor(),mix(panel,vec3(.091,.109,.137),fade),through);
 }
+
+// Mong Kok's double-sided signs. Positive channels sample the same
+// bilingual glyphs as the shop fascia, with +4 for printed ink. Negative
+// channels select continuous tubing, individual lamps, circular tubes,
+// acrylic trays and round end caps at intervals of four.
+// Shading happens before both renderers' light transport and wet glare.
+void neonGlass(sampler2D sheet,vec2 tc,float channel,inout vec3 tint,inout float emission){
+ float source=1.-smoothstep(.17,.91,day);
+ float power=abs(channel),core=0.,body=1.;
+ if(channel>=0.){
+  vec2 texels=vec2(textureSize(sheet,0));
+  vec2 dx=dFdx(tc),dy=dFdy(tc);
+  float area=max(length(dx*texels),length(dy*texels));
+  vec2 grid=vec2(80.,round(80.*texels.y/texels.x));
+  vec2 cell=tc*grid;
+  vec2 edge=min(fract(cell),1.-fract(cell));
+  vec2 pad=min(vec2(.114),max(vec2(1.),vec2(.5*area))*grid/texels);
+  vec2 safe=(floor(cell)+clamp(fract(cell),pad,1.-pad))/grid;
+  float mask=textureGrad(sheet,safe,dx,dy).r;
+  if(channel>=4.){
+   // Reversed Latin type on the diffuser. Average ink coverage at a
+   // distance instead of dropping a whole stroke at the alpha threshold.
+   if(mask<.074)discard;
+   float ink=smoothstep(.058,.593,mask);
+   tint=mix(vec3(.899,.917,.884),tint,ink);
+   emission=mix(.479,channel-4.,ink)*(.142+source*.908);
+   return;
+  }
+  float line=mix(smoothstep(.173,.832,mask),clamp(mask*1.145,0.,1.),smoothstep(2.42,5.8,area));
+  // Retain a little energy between the strokes when approaching a
+  // distant word. Letter edges remain distinct from the external bloom.
+  float scatter=0.;
+#ifndef TRAIL_LITE
+  vec2 p=(floor(cell)+clamp(fract(cell),.096,.904))/grid;
+  scatter=textureLod(sheet,p,1.64).r*source;
+  scatter*=smoothstep(.004,.069,min(edge.x,edge.y))*(1.-smoothstep(.052,.401,mask));
+#endif
+  if(line+.265*scatter<.052)discard;
+  body=clamp(.321+.706*line+.104*scatter,.192,1.);
+  core=line*line*.531;
+  // Limit white phosphors before the bloom pass so neighbouring strokes
+  // of a small character remain distinct on bright, wet nights.
+  float pale=dot(tint,vec3(.236,.686,.078));
+  power*=(.112+.91*line+.141*scatter)*(1.-.33*pale);
+ }else if(power>=16.){
+  float rim=length(tc*2.-1.);
+  if(rim>1.)discard;
+  tint*=1.-smoothstep(.825,1.,rim)*.41;
+  emission=(power-16.)*source;
+  return;
+ }else if(power>=12.){
+  // Reverse-painted perspex darkens where the returns overlap. Lateral
+  // fluorescent tubes remain faintly visible through pale, wet acrylic.
+  vec2 edge=min(tc,1.-tc);
+  float edgeLight=smoothstep(.0,.069,min(edge.x,edge.y));
+  float rib=cos(31.4159*tc.y)*(1.-smoothstep(.037,.193,fwidth(tc.y)));
+  float seam=0.;
+  if(power>=14.){
+   power-=2.;
+   // Wide boxes join three acrylic sheets. Attenuate the rubber gasket
+   // with the pixel footprint before it can sparkle on a moving bus.
+   float u=tc.x*3.,pixel=max(.001,fwidth(u));
+   float overlap=abs(fract(u+.5)-.5);
+   seam=(1.-smoothstep(.004,.004+pixel,overlap))*min(.6,.006/pixel);
+  }
+  tint*=.778+.219*edgeLight+rib*.028-seam*.483;
+  emission=(power-12.)*(.142+source*.908)*(.669+.331*edgeLight+.052*rib-seam*.307);
+  return;
+ }else{
+  float d=abs(tc.y*2.-1.);
+  if(power>=8.){
+   power-=8.;
+   float radius=length(tc*2.-1.);
+   d=abs(radius-.942)*17.12;
+  }else if(power>=4.){
+   power-=4.;
+   float u=tc.x*.463;
+   float fade=smoothstep(.216,.73,fwidth(u));
+   float bulb=length(vec2((fract(u)-.5)*4.41,tc.y*2.-1.));
+   d=mix(min(bulb,1.57),d+.204,fade);
+  }
+  float cover=1.-smoothstep(.71,1.143,d);
+  float middle=max(0.,1.-d*d);
+  float narrow=1.-smoothstep(.298,.743,fwidth(d));
+  if(channel<=-8.&&d>1.)discard;
+  core=mix(.494,middle*middle,narrow)*cover;
+  body=.337+.631*cover;
+  power*=.064+.676*cover+.436*core;
+ }
+ // White-hot centres, coloured glass on the shoulders. The unclipped
+ // spectral source survives into the HDR reflection and bloom passes.
+ tint=mix(tint,vec3(1.,.963,.872),(.036+.216*source)*core)*body;
+ emission=power*(.154+1.084*source);
+#ifdef TRAIL_LITE
+ emission*=.894;
+#endif
+}

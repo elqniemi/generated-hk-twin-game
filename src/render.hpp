@@ -91,7 +91,19 @@ struct Renderer{
  // Vessel timetables may run at 48x. Keep weather, exposure and lens
  // artefacts on the presentation clock, including across a return trip.
  float advance=0;
- float visualTime()const{return time-advance;}
+ // Preserve sub-tick remainders without widening the public float clock
+ // used by geometry, shaders and timetables. At hour-long offsets adding a
+ // float tick directly can lose multiple seconds over a single crossing.
+ double timeError=0,advanceError=0;
+ static void addSeconds(float&value,double&error,double delta){
+  double exact=double(value)+delta+error;
+  value=float(exact);error=exact-double(value);
+ }
+ void tickClocks(float dt,float rate,bool vessel){
+  addSeconds(time,timeError,double(dt)*rate);
+  if(vessel&&rate!=1.f)addSeconds(advance,advanceError,double(dt)*(rate-1));
+ }
+ float visualTime()const{return float(double(time)-advance+timeError-advanceError);}
  Shader world,spare,sky,post,ui,precipitation;
  bool streetRain=false,covered=false;
  vec3 rainFront{0,0,1};

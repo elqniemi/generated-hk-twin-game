@@ -2,6 +2,19 @@
 namespace {
 void require(bool ok,const string&what){if(!ok)throw std::runtime_error(what);}
 constexpr float dt=1.f/120;
+void clocks(){
+ Renderer r;
+ r.time=1800;
+ double simulated=r.time,observed=r.time;
+ // Mix normal exploration with fast island trips. Rain, droplet age and
+ // deck motion should resolve to exactly the same presentation duration.
+ for(int i=0;i<120*90*4;++i){
+  float rate=i%10800<5460?1.f:48.f;
+  r.tickClocks(dt,rate,true);
+  simulated+=double(dt)*rate;observed+=dt;
+  require(abs(r.time-simulated)<.001&&abs(r.visualTime()-observed)<.00025,"long crossing drift");
+ }
+}
 void course(const surface::Route&l){
  using namespace ferry;
  const auto&ship=spec(l.crossing);
@@ -96,6 +109,7 @@ void journey(Explore&g,int index){
 }
 }
 int main(){
+ clocks();
  try{
   auto game=std::make_unique<Explore>();game->init();
   int count=0;

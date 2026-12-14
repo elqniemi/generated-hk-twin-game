@@ -77,7 +77,7 @@ struct Explore{
   else roadflow::clearPlayer();
  }
  void reset(bool keepVehicle=false){
-  r.temporal.reset();r.advance=0;
+  r.temporal.reset();r.advance=0;r.timeError=r.advanceError=0;
   if(surfaceDriver.active)surfaceDriver.clear();
   surfaceRide={};expectSurface();city.surfaceFleet={};
   // Parked vehicles stay on their street during a train ride or fast travel.
@@ -729,8 +729,7 @@ struct Explore{
   if(surfaceRide.active&&!crossing.active())speed=surfaceRide.rate();
   float phase=player.phase;
   float wasAirborne=player.jump;
-  if(surfaceRide.ship())r.advance+=dt*(speed-1);
-  r.time+=dt*speed;rail.tick(dt*speed);
+  r.tickClocks(dt,speed,surfaceRide.ship());rail.tick(dt*speed);
   if(surfaceDriver.active){surfaceDriver.tick(city,player,in,dt,r.time);return;}
   if(surfaceRide.active){
    if(crossing.active()){

@@ -5,11 +5,22 @@ Keep the data folder beside the executable. The game runs offline on a 64-bit
 Windows PC with an OpenGL 3.3 graphics driver. No separate game runtime or
 DLL download is needed. This build is unsigned.
 
-Use the mouse to look around and WASD to walk. Shift sprints. Press E at
+Use the mouse and WASD. Press 1 to switch jog and walk. Shift sprints. Press E at
 doors, lifts or stopped trains. M opens the city map. K opens the rail map,
 I the floor plan and P the location gallery. Z changes minimap range. O
 switches its orientation. Search for SYP A2 or Central J3 in the city map,
 then choose Directions, Set waypoint or a travel button. J ends guidance.
+
+Press **B** for the tape, body and 35 mm cameras and **H** to hide the HUD.
+Use **Y → 5** for the passenger ferries or **L** to find Ozone.
+Press **2** on a rainy bus or tram to focus on the glass on High or Ultra.
+Press **2** again for the street. See the [walking guide](walks.md) for all 33 starts.
+To go directly to a scene, open PowerShell in this folder and try either command.
+
+```powershell
+.\Harbour.exe --scene uphill
+.\Harbour.exe --scene nathan --film80 --quality 3 --auto-scale
+```
 
 Enter Macchina in Wan Chai and approach the McLaren to unlock it. Use E
 to drive, U to call or park, C to switch driving views and M then Drives

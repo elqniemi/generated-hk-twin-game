@@ -1,8 +1,28 @@
-# Trams, Light Rail and buses
+# Trams, Light Rail, buses and ferries
 
 Press **Y** to open Transit. On a touchscreen choose **More → Transit**. You can also use **Transit** in the city map or the pause menu, or **Trams & buses** on the MTR map. The web launcher has a **Trams and buses** group under **Start at**.
 
 Try **Light Rail → 761P → Visit stop** to stand at Yuen Long. Press **T** to advance to just before the next vehicle arrives. Press **E** when the doors open. The service runs through Tai Tong Road towards Tin Yat. **C** switches between the front seat, a side window and an exterior view.
+
+## Ferries
+
+Press **Y**, then **5**. Use **Left / Right** to choose a crossing and **R** to reverse it. **E** visits the pier. Wait with **T** and board with **E** when the gangway opens. **Enter** in the planner boards a scheduled boat immediately.
+
+| Service | Central departure | Other end | Boat | Scheduled crossing |
+|---|---|---|---|---|
+| CC | Pier 5 | Cheung Chau | Sun Ferry fast catamaran | 37 min 30 s |
+| PC | Pier 6 | Peng Chau | HKKF hybrid catamaran | 27 min 30 s |
+| STAR | Pier 7 | Tsim Sha Tsui | Double-ended Star Ferry | 9 min |
+
+You start just inside the gangway with free movement. Walk into the aisle and follow it aft to the bottom of the central stairs. Turn back towards the bow to climb to the upper deck. **X** sits beside an empty seat or stands up. **C** cycles the passenger, rail and exterior views. **T** accelerates the timetable while preserving normal foot speed and rain. The multiplier eases near each berth and reaches 12× on the Star Ferry and 48× on island sailings. The boat puts you ashore at your destination. Turn around at the gate to catch the return service.
+
+The ferries are passenger services. The [boat notes](ferry_vessels.md) and [geography guide](ferry_geography.md) cover the modelled vessels, operator references and simulated times.
+
+## See Nathan Road through rain
+
+Start the [upper-deck scene](walks.md) on High or Ultra. In a native build, launch `--scene nathan`. In a browser, add `?surface=bus-2-2&mode=ride&surface-time=450&yaw=-.258&pitch=-.119&fov=49&weather=5&quality=2&scale=auto`. Press **2** or tap **More → Focus rain** for the drops on the window. Press again to focus on signs outside. **C** changes view. The camera resets to street focus when you leave the cabin.
+
+Use `--scene driver` to start at a stop on the same route. Rain collects on the unswept areas of the windscreen. The wiper arms and the clear area follow the same motor phase. The driver's view stays focused on the road.
 
 ## Choose a trip
 
@@ -12,7 +32,7 @@ Try **Light Rail → 761P → Visit stop** to stand at Yuen Long. Press **T** to
 
 At a shared stop, the departures board highlights the selected line and shows up to two other arrivals. **X** cycles through the available services. On touchscreens choose **More → Change line**. Use **T** to wait and **E** to board the highlighted service. You can reach these stops on foot without opening Transit.
 
-While riding, **T** switches between normal speed and 4× speed between stops. **E** requests the next stop, cancels the request or lets you get off when the doors are open. At your chosen exit you get off automatically. Light Rail passengers arrive on the boarding platform. Follow the yellow-edged stairs at the end of the island to the street. At a few elevated stops only one end has room for a flight clear of traffic.
+On trams, Light Rail and buses, **T** switches between normal speed and 4× speed between stops. **E** requests the next stop, cancels the request or lets you get off when the doors are open. At your chosen exit you get off automatically. Light Rail passengers arrive on the boarding platform. Follow the yellow-edged stairs at the end of the island to the street. At a few elevated stops only one end has room for a flight clear of traffic.
 
 ### Directions from the city map
 
@@ -34,11 +54,11 @@ Suggestions check the walking graph at both ends, including connections to the n
 
 The minimap shows the running line and the next stops. The route guide slows the vehicle before tight bends and brakes behind slower traffic. A bus driver also sees left and right turn cues with the distance to the turn. Watch the distance and braking cue on the driver display. You decide when to stop and operate the doors. On a bus in manual steering mode, hold the brake while stationary to reverse. On touchscreens use **Gas**, **Brake**, **Hold**, **Doors** and **More → Leave vehicle**.
 
-In the planner, **1–4** switch modes, **Left / Right** change lines, **Up / Down** or **Page Up / Down** move through stops, **Tab** changes the end of the trip being edited, **Home** selects a nearby stop and **R** reverses the direction. **G** starts walking guidance, **E** visits the stop, **Enter** rides and **Shift+Enter** drives.
+In the planner, **1–5** switch modes, **Left / Right** change lines, **Up / Down** or **Page Up / Down** move through stops, **Tab** changes the end of the trip being edited, **Home** selects a nearby stop and **R** reverses the direction. **G** starts walking guidance, **E** visits the stop, **Enter** rides and **Shift+Enter** drives on land.
 
 ## Included services
 
-The offline pack contains 44 directions, 1,056 scheduled stop calls and about 366 km of service paths. A stop shared by three services counts once for each service. Route lengths include shared and return tracks.
+The game has 50 directions and 1,068 stop calls. The 44 land directions cover about 366 km. The six ferry directions add about 69 km. A stop shared by three services counts once for each service. Route lengths include shared and return tracks.
 
 | Type | First direction ID | Service |
 | --- | --- | --- |
@@ -61,16 +81,24 @@ The offline pack contains 44 directions, 1,056 scheduled stop calls and about 36
 | Double-decker | `bus-2-1` | Star Ferry → So Uk Estate |
 | | `bus-5b-1` | Felix Villas → Hong Kong Stadium |
 | | `bus-5b-short-1` | Kennedy Town → Causeway Bay |
+| Ferry | `ferry-cheung-chau-1` | Central Pier 5 → Cheung Chau |
+| | `ferry-peng-chau-1` | Central Pier 6 → Peng Chau |
+| | `ferry-star-1` | Central Pier 7 → Tsim Sha Tsui |
 
 Use `-2` in place of `-1` for a separately mapped return, except for the four loops. Stops are numbered from 1. The short 5B terminates by Sogo and returns from Yee Wo Street.
 
 ```sh
+./play --surface ferry-star-1 --surface-ride --surface-time 230 --weather 0
+./play --surface ferry-cheung-chau-2 --surface-visit
+./play --surface ferry-peng-chau-1 --surface-ride --weather 1
 ./play --surface tram-kt-skw-1 --surface-stop 12 --surface-to 17 --surface-ride
 ./play --surface lrt-761p-1 --surface-drive
 ./play --surface gmb-27m-1 --surface-visit
 ./play --surface bus-2-1 --surface-ride --surface-time 45 --car-view 2
 ./play --station SYP --street --directions WAC --via-surface
 ```
+
+In the browser, `?surface=ferry-star-1&mode=ride&surface-time=230&view=1&weather=0` starts at the rail. All six ferry IDs work with `mode=ride`, `mode=visit` or the planner. Use `view=2` for the exterior camera. Omit `view` to walk.
 
 On the web, `?surface=lrt-761p-1&mode=drive` starts at Yuen Long. Other launch IDs are `tram-kt-skw-1`, `gmb-27m-1` and `bus-2-1`. Omit `mode` to open the planner, or use `ride` or `visit`. Try `?station=SYP&street=1&directions=WAC&via=surface` for the map example.
 

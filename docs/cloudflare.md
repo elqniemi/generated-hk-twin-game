@@ -16,7 +16,7 @@ python3 tools/package-cloudflare.py build-web --verify
 
 The packager replaces the generated directory `dist/hongkongtwinthegame/` and the matching ZIP. It checks every entry in both against the build. Upload only that directory or ZIP. The offline single-file edition, raw build folder and source tree are unsuitable upload targets.
 
-The first visit transfers about 260 MB before compression. World data is split into 4 MiB blocks, below the [25 MiB per-file limit](https://developers.cloudflare.com/workers/platform/limits/). Five transfers run concurrently. The loader retries failed transfers and checks SHA-256 on HTTPS and localhost. Content hashes in the filenames let the browser reuse unchanged blocks. JavaScript and Wasm share a versioned directory. The [response headers](../cloudflare/_headers) tell browsers to revalidate the launcher and cache versioned assets for a year.
+The first visit transfers about 260 MB before compression. World data is split into blocks up to 4 MiB, below the [25 MiB per-file limit](https://developers.cloudflare.com/workers/platform/limits/). Five transfers run concurrently. The loader retries failed transfers and checks SHA-256 on HTTPS and localhost. Content hashes in the filenames let the browser reuse unchanged blocks. JavaScript and Wasm share a versioned directory. The [response headers](../cloudflare/_headers) tell browsers to revalidate the launcher and cache versioned assets for a year.
 
 ## Test and deploy
 

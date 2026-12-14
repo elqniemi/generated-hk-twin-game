@@ -6,6 +6,12 @@
 
 A first-person, seed-driven Hong Kong city and MTR explorer. Walk a street, explore a building floor by floor, ride a train, drive across the harbour or fly over it. The native C++17 client loads compact geographic data offline and builds nearby scenery while you move.
 
+Start on a rainy night in Mong Kok. Press **1** to walk at 1.6 m/s or switch back to the original 3.85 m/s jog. **B** cycles cameras. Approach a [shop](docs/retail.md) to open the glass door, or select **Doors Use** in settings and press **E**. **H** hides the HUD.
+
+Take the [Star Ferry](docs/surface_transit.md#ferries) with **Y → 5**, choose **STAR** and press **Enter**. Walk the deck, try **T** for a faster crossing, then use **L** and search **Ozone** to see the [harbour lights](docs/skyline.md) from the [ICC terrace](docs/ozone.md). The [route guide](docs/walks.md) includes the two island sailings, hill paths, public stairs and playable locations from [One Frame Ahead](docs/one_frame.md).
+
+Open **Harbour-Walks.html** beside the offline browser game. Start over Victoria Harbour at blue hour, ride the upper deck on Nathan Road or walk from the cool streetlights to Lan Kwai Fong. In a native build, use `--scenes` to list the same 33 starts or try `--scene uphill`. The [lighting and performance notes](docs/realism.md) explain the quality settings and measured limits.
+
 ![Twenty views captured from the game](data/places.jpg)
 
 Press **P** to visit the four places featured in the [30-second promo](docs/promo.md). Look up at the screens in [Lan Kwai Fong](docs/lkf.md), cross the forecourt at [Times Square](docs/times_square.md), follow the lanterns down [Temple Street](docs/temple_street.md) or head up to the courts at [Choi Hung Estate](docs/choi_hung.md).
@@ -32,7 +38,7 @@ Extract the entire Windows package, then open `Harbour.exe` inside the extracted
 [Play in your browser](https://hongkongtwinthegame.elmeriniemi.com/). Turn the device sideways for a wider view. Touch devices default to Fast with adaptive resolution. The city still needs WebGL 2 and a substantial initial download, so start on Wi-Fi if possible.
 
 - Move with the left stick and swipe the scene with your other thumb to look. Push past the rim to sprint and farther to boost. Tap **Jump** or hold **Slide** while sprinting.
-- The gold button changes as you approach doors, train platforms and the McLaren at Macchina. Tap **…** for drone mode, the camcorder, floor controls and other actions.
+- The gold button changes as you approach doors, train platforms and the McLaren at Macchina. Tap **…** for walking pace, camera modes, drone flight, floor controls and transit.
 - In the car, steer with the stick, hold **Gas** to accelerate and hold **Brake** through a stop to reverse. Tap the camera icon to change view. In drone mode, hold **Rise** or **Down** and tap **Land** to return.
 - Tap the folded map or train icon to search in English or Chinese. Drag to pan, pinch to zoom, then use **Guide** for directions or **Go** for fast travel. The back arrow returns to the previous screen.
 
@@ -44,12 +50,13 @@ With Emscripten, GLM, CMake, Ninja and Python 3 installed, run the following com
 
 ```sh
 ./tools/build-web.sh
+python3 tools/walks.py
 python3 tools/package-browser.py
 ```
 
-Open `dist/Harbour.html` in a desktop browser with WebGL 2 and hardware acceleration. It contains the same C++ game and compact world database. It works directly from disk. Allow enough memory to unpack the data. Use the seed and quality controls on the launch screen, then click to capture the mouse. The browser may reserve Esc for releasing the pointer. Click the scene to resume looking around. The browser uses a standard colour buffer and queues stereo audio with Web Audio.
+Open `dist/Harbour.html` in a desktop browser with WebGL 2 and hardware acceleration. It contains the same C++ game and compact world database. It works directly from disk. Allow enough memory to unpack the data. Use the seed and quality controls on the launch screen, then click to capture the mouse. The browser may reserve Esc for releasing the pointer. Click the scene to resume looking around. On supported hardware the renderer preserves highlights in a floating-point scene buffer and tone maps to the browser canvas. Sound uses Web Audio.
 
-On Windows the browser starts on **Fast**. You can still select **Ultra** in the launcher or under **Esc → Graphics**. If the scene fails to open, append `?safe=1` to the game address, or use `&safe=1` after existing options. This starts Fast with a smaller canvas and adaptive resolution. After a graphics reset the game automatically retries once using those settings and your selected starting point and seed. Click the scene to restore sound and mouse control. If graphics stop again, open **Graphics details → Copy details**. The report stays on your device until you share it.
+The default **Auto** setting selects a preset from the active GPU and starts adaptive resolution with a 30 fps target. To lock in the highest detail with automatic resolution, append `?quality=3&scale=auto`. The launcher and **Esc → Graphics** also offer manual presets. If the scene fails to open, append `?safe=1` to the game address, or use `&safe=1` after existing options. This starts Fast with a smaller canvas and adaptive resolution. After a graphics reset the game automatically retries once using those settings and your selected starting point and seed. Click the scene to restore sound and mouse control. If graphics stop again, open **Graphics details → Copy details**. The report stays on your device until you share it.
 
 The launch screen includes all 98 stations. Choose an arrival on a platform, on the street or at a named exit. Try `?station=CEN&plan`, `?station=SYP&exit=A2`, `?locate=Central%20J3`, `?directions=Macchina&via=mtr`, `?place=train&seed=3001&quality=1`, `?find=Mikiki`, `?place=macchina&enter`, `?place=wheel&ride`, `?weather=4` or `?mute`. A separate multi-file Emscripten build is under `build-web/`. The standalone HTML uses the output of that build and includes its JavaScript, game data and WebAssembly module.
 
@@ -61,22 +68,26 @@ For a permanent address, the [Cloudflare deployment guide](docs/cloudflare.md) p
 
 For a temporary session, run `python3 tools/serve-web.py build-web --port 8432` after the web build. It prints a loopback URL with a random path. To share the game with another device, you can run `cloudflared tunnel --url http://127.0.0.1:8432` and append that complete path, including the final slash, to the HTTPS hostname. Anyone with the full link can fetch the game. Stop both processes when finished. Use an authenticated host for restricted distribution.
 
+For a playtest with several builds, pass `--live` to the loopback host on a system supporting SIGHUP. After a successful web build, send SIGHUP to the server process. The header displays the active client digest. Refresh to load it. One previous version remains available for players already downloading the game. With `--guide dist/Harbour-Walks.html`, the header also links to the offline walk selector.
+
 The server reads only the compiled browser files at startup. It serves the world data in 4 MiB blocks with retry and browser caching. Allow about 260 MB for the first visit. The client verifies downloaded blocks and retries interrupted transfers. After loading, simulation and rendering run on the player's device. Use a desktop browser with WebGL 2 and a keyboard and mouse. Append `?quality=0` for Fast or `?place=macchina&enter` to visit the café first.
 
 ## Explore
 
 | Controls | Action |
 | --- | --- |
-| Mouse and WASD | Look and walk |
+| Mouse and WASD | Look and move |
+| 1 | Toggle jog and walk |
+| 2 | Change focus between the street and a wet passenger window on High or Ultra |
 | Shift, Q | Sprint, super sprint |
 | Space, Ctrl or C | Jump, crouch or slide |
 | E | Enter a building, use a lift, board or leave a stopped service |
 | Page Up, Page Down | Change floor in a building |
-| X | Change line at a shared stop, sit or rise in a carriage or at Macchina |
+| X | Change line at a shared stop, sit or stand in a carriage, on a ferry, at a café or in Ozone |
 | L | [Find a building](docs/directory.md) by name, address, shop, BuildingID or part number |
 | M or Tab | [Open the city map](docs/atlas.md) to search, preview directions, drop pins or fast travel |
 | K | Open the MTR map and pick a departure platform |
-| Y | [Ride or drive a tram, Light Rail, green minibus or double-decker](docs/surface_transit.md) |
+| Y | [Transit planner](docs/surface_transit.md) for tram, Light Rail, green minibus, double-decker and ferry services |
 | I | Inspect the local station or building floor plan and choose a walking guide |
 | Ctrl+Enter or Cmd+Enter | Start waypoint guidance from the city map, or plan a ride from the rail map |
 | Z, O | Change minimap range, switch between heading up and north up |
@@ -84,12 +95,12 @@ The server reads only the compiled browser files at startup. It serves the world
 | U | Call or park the [McLaren](docs/driving.md) after discovering it at Macchina |
 | W/S, A/D, Space, C while driving | Accelerate or brake, steer, handbrake, cycle camera |
 | P | Pick a starting view, including malls, homes, offices and trails |
-| T | Wait for a service, or switch ride speed between normal and 4× |
+| T | Wait for a service or change the speed of a ride. Open-water crossings accelerate up to 48× |
 | G | Show or hide a route to a departure platform, exit or nearby station |
 | R | Leave a building or return to the nearest station street |
 | F | Launch the drone or return to your original position |
 | Space and Ctrl in flight | Ascend and descend |
-| B | Switch between the natural view and an old camcorder |
+| B | Cycle Eyes, Camcorder, Body cam and warm 35 mm film. Esc adjusts softness and motion blur per lens |
 | Mouse wheel or [ and ] | Adjust vertical field of view |
 | V, N | Change weather, toggle audio |
 | H, F3, F11 | Hide the interface, view performance, toggle fullscreen |
@@ -131,6 +142,12 @@ For other buildings, approach the façade. Face it and press E. Exit via the mar
 ./play --station MOK --line TWL --platform 2 --dwell 5
 ./play --station MOK --line TWL --platform 2 --ride 42 --seated
 ./play --place peak --no-hud --capture /tmp/peak.png
+./play --scene nathan --film80 --quality 3 --auto-scale
+./play --scene uphill
+./play --place seven --walk --bodycam --quality 3 --auto-scale
+./play --place mong-kok --weather 5 --film80
+./play --surface ferry-star-1 --surface-ride --surface-time 230 --weather 0
+./play --place ozone
 ./play --quality 0 --size 1280 720 --benchmark 120
 ./play --quality 0 --size 1280 720 --benchmark-walk 180
 ./play --help
@@ -162,7 +179,7 @@ The world uses 1:1 horizontal scale. A measured footprint can contain a procedur
 
 The pack covers 98 rapid-transit stations on ten MTR lines, with 26 directional service patterns. Rail paths follow OpenStreetMap relations, matched to station geometry and platform observations. Interstation elevation, rolling stock, service frequency and travel times are simulations. The game does not model live departures, provide journey advice, or operate every light-rail or bus service.
 
-The [surface transit feed](docs/surface_transit.md) adds 44 directions with 1,056 stop calls. Island trams, New Territories Light Rail and selected bus routes run on a simulated offline timetable.
+The [surface transit feed](docs/surface_transit.md) includes 50 directions with 1,068 stop calls. Island trams, New Territories Light Rail, selected bus routes and three passenger ferries run on simulated offline timetables.
 
 The game combines OpenStreetMap with 652 matched Lands Department venues. The indoor pack has 23,146 mapped room outlines on 5,465 building-part floors. Surveyed floor shapes and mapped shop observations take precedence where available. Entry points, shop allocation, unknown heights, interiors, furniture, pedestrian movement and traffic can be approximate. Entering buildings and switching their floors loads a local plan. Not every mapped part has an accessible approach. Photographic materials, real landmarks and procedural details coexist with simplified distant buildings. The model is for exploration and should not be used for navigation.
 

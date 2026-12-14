@@ -8,9 +8,11 @@ This build targets glibc 2.34 or newer and an OpenGL 3.3 desktop driver. It need
 sudo apt-get install libgl1 libx11-6 libxcursor1 libxi6 libxinerama1 libxrandr2 libpulse0
 ./Play --place macchina --enter
 ./Play --place train --quality 0 --size 1280 720
+./Play --scenes
+./Play --scene nathan --film80 --quality 3 --auto-scale
 ```
 
-Look with the mouse and move with WASD. Use Shift to sprint, Q for extra speed, Space to jump and C to slide. Press P to choose a place, L to find a building or shop, M for the [city map](atlas.md), K for rail and I for floor plans. Z changes minimap range, O changes orientation and J ends guidance. E uses a nearby entrance, lift or vehicle. Switch to a drone with F or a camcorder with B. Esc opens settings. F3 displays frame time. Try **Auto 30** to adapt the scene resolution or **Fast** for slower systems.
+Look with the mouse and move with WASD. Press 1 to switch between jogging and walking. Use Shift to sprint, Q for extra speed, Space to jump and C to slide. Press P to choose a place, L to find a building or shop, M for the [city map](atlas.md), K for rail and I for floor plans. Z changes minimap range, O changes orientation and J ends guidance. E uses a nearby entrance, lift or vehicle. Switch to a drone with F. B cycles the four lenses and H hides the HUD. As a passenger on a rainy bus or tram, press 2 to focus on the glass on High or Ultra. Press 2 again for the street. Use Y then 5 to choose a ferry and L to find Ozone or Mid-Levels. See the [33 scene starts](walks.md). Esc opens settings. F3 displays frame time. Try **Auto 30** to adapt the scene resolution or **Fast** for slower systems.
 
 Enter Macchina in Wan Chai and approach the McLaren. Use E to drive, U to call or park, C to change driving cameras and M then Drives for the six harbour trips. See [driving controls](driving.md).
 

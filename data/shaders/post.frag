@@ -270,6 +270,12 @@ void main(){
   float v=hash(floor(p));
   col+=vec3(.11,.14,.17)*smoothstep(.75,1.,v)*smoothstep(.91,1.,fract(p.x))*(1.-fract(p.y))*rain*(1.-interior);
  }
+#ifdef STREET_MIST
+ if(mistCount>0){
+  vec3 mist=lampMist(pointAt(tc,depth),rain);
+  col=sqrt(col*col+mist);
+ }
+#endif
  col=max(col,vec3(.0));
  if(adapted!=0){
   float eyeGain=dot(texelFetch(meter,ivec2(0),0).rg,vec2(256.,1.))/257.;

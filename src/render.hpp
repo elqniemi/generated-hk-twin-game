@@ -29,6 +29,7 @@ struct Shader{
    if(file=="lite.frag")source+="#define TRAIL_LITE\n";
    if(file=="world.frag"||file=="lite.frag")source+=slurp("data/trails.glsl")+slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl");
    if(file=="world.frag")source+=slurp("data/facade.glsl");
+   if(file=="post.frag")source+=slurp("data/shaders/street_mist.glsl");
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
    GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
    glShaderSource(s,1,&ptr,nullptr);glCompileShader(s);
@@ -288,7 +289,7 @@ struct Renderer{
   district.init(maxTexture);sunlight.init(maxTexture);indirect.init();sky.init("full.vert","sky.frag");
   post.init("full.vert","post.frag");ui.init("ui.vert","ui.frag");
   sky.use();sky.set("dome",12);
-  post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);
+  post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);post.set("mistShadows",13);
   ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("atlasMap",8);ui.set("destinations",10);ui.set("depthTex",7);
   glGenFramebuffers(1,&fbo);glGenTextures(1,&depth);glGenTextures(1,&scene);
  }
@@ -477,6 +478,8 @@ struct Renderer{
   uniforms(post);post.set("halo",bloom.target?5:6);
   post.set("meter",adapted?0:6);post.set("adapted",int(adapted));
   post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
+  sunlight.lamps.scatter(post,cam,rainFront,streetRain&&quality>=2&&cam.interior<.17f&&
+                          (weather==2||weather==5)&&!std::getenv("HARBOUR_NO_MIST"));
   bool exposed=streetRain&&!covered&&rainFront.z>=-.05f&&cam.interior<.17f;
   optics.weather(lens,time,exposed?climate().rain:0.f);
   post.set("wetLens",lens==cameraMode::Tape?optics.wet:0.f);

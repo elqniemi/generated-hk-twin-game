@@ -35,6 +35,26 @@ struct LampShadows {
   for(int j=min(count,limit-1);j>at;j--)lamps[j]=lamps[j-1];
   lamps[at]=l;count=min(limit,count+1);
  }
+ template<class Camera>void scatter(Shader&post,const Camera&c,vec3 front,bool active)const{
+  int n=0;
+  array<vec4,limit> centres,power;
+  if(active)for(int i=0;i<count;i++){
+   auto&lamp=lamps[i];
+   vec3 offset=lamp.p-c.eye;
+   float fade=1.f-smoothstep(16.f,36.f,length(offset));
+   if(fade<=0.f)continue;
+   vec3 centre=lamp.p-3.72f*Y;
+   if(!c.intersects(centre-vec3(6.41f),centre+vec3(6.41f)))continue;
+   centres[n]=vec4(offset,fade);
+   power[n++]=vec4(lamp.color,float(i));
+  }
+  post.set("mistCount",n);
+  if(n){
+   post.set("mistFront",front);
+   glUniform4fv(post.loc("mistCentre"),n,value_ptr(centres[0]));
+   glUniform4fv(post.loc("mistPower"),n,value_ptr(power[0]));
+  }
+ }
  int find(vec3 p)const{
   for(int i=0;i<count;i++)if(p==lamps[i].p)return i;
   return -1;

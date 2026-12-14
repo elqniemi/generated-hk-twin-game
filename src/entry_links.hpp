@@ -73,6 +73,13 @@ inline vector<Threshold> openings(int station,vector<Feature>&plan,
    (code=="SHW"&&t.label=="E5")||(code=="WCH"&&t.label=="A1")){
   t.n=-t.n;t.r=-t.r;t.ground=db.ground(t.p+t.n*t.run)+.065f;
  }
+ // At Central J3 the mapped shell extends past the surveyed head of
+ // the stairs. Carry the walkable apron across that edge and its kerb
+ // so a straight approach from the tactile paving reaches the opening.
+ if(code=="CEN")for(auto&t:doors)if(t.label=="J3"){
+  t.run=max(t.run,2.26f);
+  t.ground=db.ground(t.p+t.n*t.run)+.065f;
+ }
  // The front marker is only one channel across the full, shared
  // Bonham Road stair. Multiple parallel runs in the survey define its width.
  if(code=="SYP"){

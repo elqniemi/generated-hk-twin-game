@@ -17,6 +17,19 @@ build/harbour --station WAC --street --guide
 build/harbour --station HOK --street --guide
 ```
 
+## Replay a complete street-to-street walk
+
+The [Sai Ying Pun input track](../tools/tracks/syp-a1-a2.txt) walks through A1, follows the passage beneath the street and climbs out at A2 in 31 seconds. It supplies movement, look and lens controls at 24 frames per second. The same 120 Hz collision simulation used during play determines every position. With the [film tools](../tools/film.py) and FFmpeg installed, run this from the project root.
+
+```sh
+mkdir -p shots
+python3 tools/film.py --binary build/harbour --size 1920 1080 --fps 24 --trace \
+  --track tools/tracks/syp-a1-a2.txt --hud shots/Harbour-Sai-Ying-Pun-A1-to-A2.mp4 \
+  -- --quality 2 --scale 1 --station SYP --exit A1 --weather 1 --time 2 --shutter 95
+```
+
+At Central J3 the starting view follows the tactile paving into the stair opening. The survey also labels the bottom landing as an exit. That label sits several metres below the street. The stride test walks down at an angle and holds forward against the rail at two speeds to check that losing support there cannot lift the player to street level.
+
 ## From survey to walkable space
 
 The entrance is selected from indoor openings in the [Lands Department maps](sources.md). A survey line supplies the doorway width and axis. The public floor polygon, approaching walkways and top of the closest descending flight resolve which way the entrance faces. Stairs, covered pavilions, drainage, handrails, tile finishes and nameplates are generated. A landing joins an offset flight to the door. Where the ground and the station surveys differ, a local apron takes up the height difference.

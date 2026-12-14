@@ -15,6 +15,24 @@ int main(int argc,char**argv){
   city.stations.clear();city.tiles.clear();
   auto m=std::make_unique<Metro>();m->load(id,false);m->furnish();m->rooms.parts.clear();
   auto&metro=*m;city.stations.emplace_back(std::move(m));
+  if(metro.s.code=="CEN"){
+   // Follow the oblique approach all the way down J3 while pressing into
+   // the side rail. A second J3 label is on the underground landing.
+   auto e=entrances.byName(id,"J3");if(!e)return 1;
+   pedestrianTiles(city,e->at);
+   for(float speed:{.81f,1.f}){
+    Walker w;vec3 start(-371.070f,4.671f,4185.167f);
+    w.place(start,yawOf(e->at-start),-1);
+    Controls input;input.fwd=speed;
+    for(int tick=0;tick<1500;tick++){
+     float last=w.p.y;w.tick(city,input,1.f/120.f);
+     if(abs(w.p.y-last)>.62f){
+      std::cerr<<"Central J3 grade jump "<<last<<" to "<<w.p.y<<"\n";return 1;
+     }
+    }
+    if(w.mode!=id||w.p.y>.42f){std::cerr<<"Central J3 missed lower landing\n";return 1;}
+   }
+  }
   for(auto&e:entrances.rows(id)){
    ++gates;pedestrianTiles(city,e.at);
    for(bool back:{false,true}){

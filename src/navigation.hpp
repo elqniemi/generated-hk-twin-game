@@ -348,7 +348,11 @@ struct Walker{
    }
    bool exit=false;
    for(auto e:m->entries)if(dist(e->p[0],q)<6.5f&&abs(e->p[0].y-current)<1.5f)exit=true;
-   if(!exit&&abs(current-ground)>1.05f)return false;
+   // A surveyed exit label can be at the foot of a staircase, several
+   // metres below the street. Losing support beside that label must not
+   // send the walker through the ceiling. Real apron and bridge surfaces
+   // have already been checked above.
+   if(abs(current-ground)>(exit?1.31f:1.05f))return false;
    next=-1;
   }else{
    for(auto&m:city.stations)if(dist(m->s.platform,q)<520){

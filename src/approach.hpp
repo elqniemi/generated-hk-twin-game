@@ -82,9 +82,11 @@ inline Approach approach(City&city,const Metro&m,const Walker&player,const strin
    }
    vector<float> angles{0,-.29f,.29f,-.58f,.58f,-.96f,.96f};
    if(abs(aim)>.005f)angles.insert(angles.begin(),aim);
-   // The estimated road width on Queen's Road West includes the
-   // pavement at A1. Prefer its actual gap between the two guard ends.
-   float atKerb=s.code=="SYP"&&t.label=="A1"?4.91f:0.f;
+   // Estimated road widths include the pavement at A1 on Queen's Road
+   // West and the tactile strip in front of J3 on Chater Road. Prefer
+   // the clear centre of each approach, then run all collision checks.
+   float atKerb=s.code=="SYP"&&t.label=="A1"?4.91f:
+                s.code=="CEN"&&t.label=="J3"?5.86f:0.f;
    for(float h:{ideal,atKerb,5.8f,7.36f,4.36f,9.3f,3.32f,11.8f,2.4f,14.f}){
     for(float side:angles){
      if(h<t.run+.56f)continue;

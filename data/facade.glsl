@@ -231,7 +231,29 @@ vec3 roomRadiance(sampler2D atlas,vec2 st,vec2 ray,vec2 span,float old,vec3 refl
  return mix(source,reflected*reflected,fres)*(.57+.43*smoothstep(.0,.043,border));
 }
 
-void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, inout float emit, inout float rough,inout vec3 radiance){
+// Area of a repeated narrow strip under the pixel. Once a period is
+// subpixel, the visible fraction tends to its exact mean. In particular
+// thin bright fins must not flicker or grow thick at skyline distances.
+float facadeStrip(float x,float period,float width,float pixel){
+ float d=abs(mod(x+.5*period,period)-.5*period);
+ pixel=clamp(pixel,.0005,period);
+ float halfSpan=.5*(pixel+width);
+ // At the seam a broad strip can cover the pixel from both sides.
+ float cover=clamp(halfSpan-d,0.,min(width,pixel))+max(halfSpan+d-period,0.);
+ return mix(cover/pixel,width/period,smoothstep(period*.67,period,pixel));
+}
+
+// Once a cluster spans less than a pixel, its mean energy is stable as
+// the eye moves past a grazing wall or the tower crosses the horizon.
+float clusterLight(vec2 st,vec2 span,vec2 key){
+ vec2 scale=vec2(.132,.34);
+ float weight=1.-smoothstep(.59,1.48,max(span.x*scale.x,span.y*scale.y));
+ if(day>.996||weight<.002)return .5;
+ return mix(.5,noise(st*scale+key),weight);
+}
+
+void facadeFlats(sampler2D atlas,vec2 st,vec3 position,vec3 n,vec3 v,float dist,
+                 inout vec3 albedo,inout float emit,inout float rough,inout vec3 radiance){
  // Integer atlas repeats carry the same treatment on the flat wall and
  // its projected bays. Decode with eight repeats of slack at the low edge.
  int skin=int(floor((st.x-56.)/128.));
@@ -251,17 +273,23 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  if(skin==4||skin==5)span.x*=1.-.44*service;
  float choice=floor(roll*16.);
  vec2 crop=vec2(mod(choice,4.),floor(choice*.25));
- vec2 fw=clamp(fwidth(grid),vec2(.002),vec2(.37));
+ vec2 pixel=max(fwidth(grid),vec2(.0001));
+ vec2 fw=clamp(pixel*.632,vec2(.001),vec2(.38));
+ vec2 resolution=1.-smoothstep(vec2(.209),vec2(.891),pixel);
+ float resolved=1.-smoothstep(.082,.364,max(pixel.x,pixel.y));
  vec2 border=abs(p-.5)-span*.5;
- vec2 mask=1.-smoothstep(-fw,fw,border);
+ vec2 mask=mix(span,1.-smoothstep(-fw,fw,border),resolution);
  float aperture=mask.x*mask.y;
- // Project through the opening to a recessed pane. The narrow visible
- // side and top reveals swap naturally at the end of a street.
- vec2 slope=vec2(-dot(v,vec3(n.z,0.,-n.x)),v.y)/max(.26,dot(n,v));
- vec2 shift=slope*(.052+.045*stack)*(1.-smoothstep(.064,.31,max(fw.x,fw.y)));
+ // Project through the opening to a recessed pane. The shaded jambs
+ // trade places as the observer crosses a balcony. Deeper loggias see
+ // more of the ceiling and the back of their side partitions.
+ float cosine=clamp(dot(n,v),.001,1.);
+ vec2 slope=vec2(-dot(v,vec3(n.z,0.,-n.x)),v.y)/max(.26,cosine);
+ float depth=skin==2?.193+.071*stack:skin==5?.108:.038+.057*stack;
+ vec2 shift=slope*depth*resolved;
  vec2 back=p-.5+shift;
  vec2 reveal=smoothstep(-fw,fw,abs(back)-span*.5);
- float glass=aperture*(1.-max(reveal.x,reveal.y));
+ float glass=aperture*(1.-max(reveal.x,reveal.y)*resolved);
  vec2 scale=vec2(.864,.78)/span;
  vec2 q=mix(p-.5,back,aperture)*scale+.5;
  if(stack<.46)q.x=1.-q.x;
@@ -270,27 +298,57 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  vec3 photo=textureGrad(atlas,uv,dx*scale,dy*scale).rgb;
 
  vec3 tint=albedo;
- vec3 wall=mix(vec3(dot(photo,vec3(.29,.57,.14))),vec3(.72),.48-.21*old)*tint*1.27;
- // Deep shadow under the sill, a lighter header and rainy streaks at piers.
+ float luma=dot(photo,vec3(.29,.57,.14));
+ vec3 wall=tint*(.94+(luma-.47)*(.34+.451*old));
+ // Dark jambs, the shadow under the sill and vertical streaks on the
+ // weather side accumulate on aligned parts of the whole elevation.
  float shade=smoothstep(-.02,.08+fw.y,border.y);
  float under=step(.5,p.y)*mask.x*(1.-shade);
- wall*=.914+.156*stack-.39*under-.09*(1.-mask.x)*(1.-shade);
- wall=mix(wall,tint*(.32+.075*stack),aperture);
- // Repainted stacks and an occasional darker tiled service pier.
+ float drip=facadeStrip(abs(p.x-.5)-span.x*.5,1.,.049,pixel.x);
+ wall*=.911+.156*stack-.261*under-.112*(1.-mask.x)*(1.-shade);
+ wall*=1.-drip*shade*(.081+.186*old)*step(.5,p.y)*resolved;
+ vec3 jamb=tint*(.352+.107*stack+.178*step(0.,back.y)*reveal.y);
+ jamb*=1.-.39*reveal.x*reveal.y;
+ wall=mix(wall,jamb,aperture);
  float pier=(1.-mask.x)*smoothstep(.74,.85,stack);
  wall=mix(wall,wall*vec3(.69,.78,.79),pier);
- vec3 pane=photo*mix(vec3(.86,.95,1.09),vec3(1.),old);
- pane*=.741+.261*stack;
+ float aged=clamp(.237+.627*old+.147*roll,0.,1.);
  vec3 lamp=flatLamp(suite,roll);
- // Large-scale cladding survives at flying height. Fold the smaller rails
- // and window shades out before they become subpixel during a drive.
- float resolved=1.-smoothstep(.105,.32,max(fw.x,fw.y));
  float sill=1.-smoothstep(.032,.086+fw.y,abs(p.y-.881));
+ vec2 panePos=back/span+.5;
+ // Daylight returns on modern glazing follow the sky and view. On the
+ // older openings the original fanlights and grille photos predominate.
+ vec3 air=airColor();
+ float rim=1.-cosine;
+ float fresnel=.136+.445*rim*rim*rim;
+ float skyCover=.42+.41*smoothstep(-.3,.45,reflect(-v,n).y);
+ vec3 outside=air*skyCover*(.81+.22*stack);
+ if(quality>=2&&dist<191.&&old<.5){
+  vec2 tilt=vec2(roll-.5,stack-.5)*vec2(.093,.054);
+  vec3 reflected=reflectedStreet(atlas,position,n,v,vec4(-1.,0.,4.,-1.),tilt,dist);
+  outside=mix(outside,reflected,(1.-smoothstep(102.,191.,dist))*.853);
+ }
+ vec3 coat=mix(vec3(.129,.207,.243),vec3(.321,.344,.384),stack);
+ vec3 pane=mix(coat*(.56+.668*roll),photo,aged*.909+.047);
+ pane=mix(pane,outside,fresnel*(1.-.56*aged));
  // Suites share a fabric colour, but the roller position differs per room.
  float lowered=.254+.413*roll;
- float blind=(1.-smoothstep(lowered-fw.y,lowered+fw.y,p.y))*step(.682,suite)*resolved;
- vec3 linen=mix(vec3(.792,.735,.596),vec3(.503,.624,.665),stack);
- pane=mix(pane,linen*(.6+.17*stack+.14*lit),blind*.64);
+ float blind=(1.-smoothstep(lowered-fw.y,lowered+fw.y,panePos.y))*step(.682,suite)*resolved;
+ float ripple=facadeStrip(panePos.y,.052,.019,pixel.y/span.y);
+ vec3 linen=mix(vec3(.747,.719,.633),vec3(.503,.624,.665),stack);
+ pane=mix(pane,linen*(.6+.17*stack+.14*lit-.073*ripple),blind*.791);
+ // Casements and a transom. Reduce to the actual covered fraction as
+ // their projected width falls below a pixel. Tiled piers and humidity
+ // stains continue past the edge of the individual photograph crops.
+ float repeatX=stack>.538?.333333:.5;
+ float sash=facadeStrip(panePos.x,repeatX,.018,pixel.x/span.x);
+ float crossbar=facadeStrip(panePos.y-(stack>.76?.726:.247),1.,.023,pixel.y/span.y);
+ float frame=max(sash,crossbar)*(.942-.54*aged)*resolved;
+ vec3 steel=mix(tint*.283,vec3(.682,.718,.741),step(.471,stack));
+ pane=mix(pane,steel,frame);
+ float transmission=(1.-blind*.612)*(1.-frame*.913);
+ vec3 guardColour=tint;
+ float screen=0.;
  if(skin==1){
   // Faded striped canvas. Vary the fall of the separate apartment shades.
   float drop=.21+.116*suite;
@@ -304,16 +362,21 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
   wall=mix(wall,cotton*(1.05-.53*p.y-.27*hem),cover);
   glass*=1.-cover;
  }else if(skin==2){
-  // Recessed loggias have a shaded ceiling, blue-green guard and solid toe.
-  float guard=smoothstep(.57-fw.y,.57+fw.y,p.y)*mask.x;
-  float handrail=(1.-smoothstep(.013,.031+fw.y,abs(p.y-.58)))*resolved;
-  pane*=.57+.43*smoothstep(.13,.5,p.y);
-  vec3 panel=mix(vec3(.148,.31,.324),tint,.29);
-  pane=mix(pane,panel*(1.28-.49*smoothstep(.59,.82,p.y)),guard*.88);
-  wall=mix(wall,tint*.72,guard*.63);
-  wall*=.61+.39*smoothstep(.08,.27+fw.y,p.y);
-  wall=mix(wall,vec3(.73,.79,.78),handrail);
-  glass*=1.-handrail;
+  // Shallow glass rails, some open balustrades, and a solid toe run
+  // in front of the opening. The thin handrail catches the sky.
+  float panel=smoothstep(.57-fw.y,.57+fw.y,p.y)*mask.x;
+  float bar=facadeStrip(p.y-.579,1.,.021,pixel.y);
+  float rod=facadeStrip(p.x-.5,stack>.684?.105:.333333,.012,pixel.x);
+  float apron=smoothstep(.826-fw.y,.826+fw.y,p.y);
+  float steelwork=max(bar,rod*panel)*resolved;
+  float glazed=step(stack,.684);
+  vec3 shield=mix(vec3(.118,.244,.261),outside,.293+.372*rim);
+  shield*=1.24-.42*smoothstep(.58,.813,p.y);
+  guardColour=mix(shield,steel,steelwork);
+  guardColour=mix(guardColour,tint*(.792+.172*sill),apron);
+  screen=max(max(steelwork,panel*(.189+glazed*.467)),apron);
+  pane*=.599+.401*smoothstep(.12,.406,p.y);
+  wall*=.65+.35*smoothstep(.08,.27+fw.y,p.y);
  }else if(skin==3){
   // Continuous factory spandrels and closely divided ribbon windows.
   float apron=smoothstep(.826-fw.y,.826+fw.y,p.y);
@@ -338,12 +401,31 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
   wall=mix(wall,tint*(.61+.43*post),.63*(1.-aperture));
   pane=mix(pane,vec3(.225,.285,.308),.34);
  }
- albedo=mix(wall,pane,glass);
- // Keep the window's own light separate from the exterior sunshine.
- vec3 fixture=lamp*lit*(.067+.628*photo*photo+.088*roll);
- radiance+=fixture*(1.-day)*glass*(1.-blind*.46);
+ albedo=mix(mix(wall,pane,glass),guardColour,screen);
+ // Warmth, brightness and the lower portion of the drawn curtains vary
+ // per room. A nearer lamp moves behind the registration of the frame.
+ float luminous=.097+.139*roll+.164*stack;
+ float bulb=0.;
+ if(resolved>.03&&lit>.03){
+  vec2 spot=panePos+slope*(.151+.135*suite)-vec2(.211+.569*suite,.269+.071*roll);
+  float glow=exp(-dot(spot,spot)*16.);
+  bulb=trimBox(spot,vec2(.046+.092*step(.5,roll),.024),max(fw.x,fw.y));
+  luminous+=.202*glow*resolved;
+  float curtain=facadeStrip(panePos.x,.5,.136+.302*roll,pixel.x);
+  luminous*=1.-curtain*.308*step(.417,stack)*resolved;
+ }
+ vec3 interior=mix(vec3(luminous),vec3(.067+.088*roll)+.628*photo*photo,aged*.864);
+ interior+=vec3(bulb*1.082*resolved*(1.-.778*aged));
+ vec3 fixture=lamp*lit*interior*transmission;
+ float suites=1.-smoothstep(.314,1.076,max(pixel.x*.5,pixel.y));
+ if(suites<.999){
+  float block=clusterLight(grid,pixel,floor(tint.xy*255.+.5));
+  fixture=mix(vec3(1.,.723,.433)*(.017+.135*block),fixture,suites);
+ }
+ vec3 mirror=outside*outside*fresnel*(.654-.406*aged);
+ radiance+=(fixture*(1.-day)+mirror)*glass*(1.-screen);
  emit=.026+glass*.034;
- rough=mix(.82,.48,glass);
+ rough=mix(.82,.307+.179*aged,glass);
  // Use the physical casement's grille crop on upper-storey window units.
  if(skin!=2&&skin!=3&&hash(cell+seed+8.27)<.235+.18*old&&resolved>.01){
   vec2 size=vec2(.255,.171)*(.852+.25*stack);
@@ -366,17 +448,6 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  }
 }
 
-// Area of a repeated narrow strip under the pixel. Once a period is
-// subpixel, the visible fraction tends to its exact mean. In particular
-// thin bright fins must not flicker or grow thick at skyline distances.
-float facadeStrip(float x,float period,float width,float pixel){
- float d=abs(mod(x+.5*period,period)-.5*period);
- pixel=clamp(pixel,.0005,period);
- float halfSpan=.5*(pixel+width);
- // At the seam a broad strip can cover the pixel from both sides.
- float cover=clamp(halfSpan-d,0.,min(width,pixel))+max(halfSpan+d-period,0.);
- return mix(cover/pixel,width/period,smoothstep(period*.67,period,pixel));
-}
 vec3 towerAccent(float pattern){
  if(pattern<.5)return vec3(1.,.796,.553);
  if(pattern<1.5)return vec3(.533,.812,.945);
@@ -533,7 +604,7 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  bool room=mat==21&&emit<-.5;
  if(mat==21&&!room){
   if(st.x>=64.&&emit>.0005){
-   facadeFlats(atlas,st,n,v,albedo,emit,rough,radiance);
+   facadeFlats(atlas,st,position,n,v,dist,albedo,emit,rough,radiance);
    return;
   }
   albedo*=texture(atlas,st).rgb;
@@ -615,15 +686,6 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  if(st.y>=256.)towerScreen(st,max(fwidth(st),vec2(.0001)),tint,spandrel,albedo,glazing);
  radiance+=glazing;
  emit=.036;
-}
-
-// Once a cluster spans less than a pixel, its mean energy is stable as
-// the eye moves past a grazing wall or the tower crosses the horizon.
-float clusterLight(vec2 st,vec2 span,vec2 key){
- vec2 scale=vec2(.132,.34);
- float weight=1.-smoothstep(.59,1.48,max(span.x*scale.x,span.y*scale.y));
- if(day>.996||weight<.002)return .5;
- return mix(.5,noise(st*scale+key),weight);
 }
 
 // Radiance from rooms several hundred metres away. Office suites share a

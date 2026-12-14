@@ -187,7 +187,7 @@ struct Irradiance {
 struct LightVolume {
  Irradiance job;
  GLuint texture=0;
- int quality=-1,weather=-1;
+ int quality=-1,weather=-1,allocatedWidth=0;
  u32 signature=0;
  size_t damage=0;
  vec3 anchor{1e6},minimum{},inverseExtent{};
@@ -227,7 +227,10 @@ struct LightVolume {
   }
   if(pending&&job.advance(sun,direct,sky,cut?64:4)){
    glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_3D,texture);
-   glTexImage3D(GL_TEXTURE_3D,0,GL_RGBA8,job.width,job.width,job.height,0,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
+   if(allocatedWidth!=job.width){
+    glTexImage3D(GL_TEXTURE_3D,0,GL_RGBA8,job.width,job.width,job.height,0,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
+    allocatedWidth=job.width;
+   }else glTexSubImage3D(GL_TEXTURE_3D,0,0,0,0,job.width,job.width,job.height,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
    minimum=job.lower;inverseExtent=1.f/job.span();anchor=job.centre;
    valid=true;pending=false;
   }

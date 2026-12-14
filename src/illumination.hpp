@@ -5,6 +5,7 @@ struct Sunlight{
  Shader depth;
  GLuint fbo{},maps[2]{};
  int side=0,maxSide=4096;
+ bool direct=true;
  int lastWeather=-1;
  u32 lastSeed=0;
  vec3 anchor{1e6},beam{};
@@ -18,14 +19,16 @@ struct Sunlight{
   glGenTextures(2,maps);
   allocate(4);
  }
- void allocate(int n){
+ void allocate(int n,bool withSun=true){
   n=min(n,maxSide);
-  if(n==side)return;
-  side=n;
+  if(n==side&&direct==withSun)return;
   for(int i=0;i<2;i++){
+   // Both night presets only use the overhead sky and rain map. Leave a
+   // complete comparison texture bound, without a 4096² sun allocation.
+   if(n==side&&i==1)continue;
    glActiveTexture(i?GL_TEXTURE15:GL_TEXTURE13);
    glBindTexture(GL_TEXTURE_2D,maps[i]);
-   int size=i?side/2:side;
+   int size=i?n/2:withSun?n:1;
    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,size,size,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -34,7 +37,7 @@ struct Sunlight{
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   }
-  dirty=true;
+  side=n;direct=withSun;dirty=true;
  }
  template<class Collect>
  void prepare(Shader&world,GLuint target,int w,int h,vec3 eye,bool outside,int weather,int quality,bool streaming,Collect collect){
@@ -42,9 +45,10 @@ struct Sunlight{
   vec3 sun=weather==4?vec3(-.95,.243,.224):vec3(.474,.746,.511);
   beam=normalize(sun);
   world.set("sun",beam);
-  world.set("shaded",int(enabled));
+  bool sunActive=weather!=2&&weather!=5;
+  world.set("shaded",enabled?(sunActive?1:2):0);
   if(!enabled)return;
-  allocate(quality==3?4096:quality==2?3072:1536);
+  allocate(quality==3?4096:quality==2?3072:1536,sunActive);
   vec3 targetCell=round(eye/vec3(4,16,4))*vec3(4,16,4);
   if(lastSeed!=seed||lastWeather!=weather||(!streaming&&(pending||anchor!=targetCell))||dirty){
    anchor=targetCell;
@@ -66,8 +70,7 @@ struct Sunlight{
    collect([&](vec3 lo,vec3 hi,const GPU&g){
     if(hi.y<anchor.y-130||lo.x>hi.x||(!g.cubes&&!g.indices))return;
     if(len2(clamp(anchor,lo,hi)-anchor)>610.f*610.f)return;
-    for(int i=0;i<2;i++){
-     if(!i&&(weather==2||weather==5))continue;
+    for(int i=direct?0:1;i<2;i++){
      auto&matrix=i?sky:solar;
      vec3 midpoint=(hi+lo)*.5f-anchor;
      vec3 span=(hi-lo)*.5f;
@@ -77,7 +80,7 @@ struct Sunlight{
      casters[i].push_back(&g);
     }
    });
-   for(int i=0;i<2;i++){
+   for(int i=direct?0:1;i<2;i++){
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,maps[i],0);
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
      throw std::runtime_error("Light buffer unavailable");

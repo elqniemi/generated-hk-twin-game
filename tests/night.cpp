@@ -31,6 +31,13 @@ int main(){
   active+=count;
  }
  check(records==144995&&active>130000,"unexpected lamp count");
+ Key k{3,-1};auto sample=light.sources(k);
+ light.retain(k,20);
+ check(light.lamps.size()<=43*43&&light.lamps.count(k),"lamp cache exceeds local atlas window");
+ light.retain({162,99},10);
+ check(!light.lamps.count(k)&&light.lamps.size()<=23*23,"stale lamp tile across travel");
+ light.retain(k,20);
+ check(sample.size()==light.sources(k).size(),"lost lamp sources on return");
  int w=0,h=0,n=0;
  auto pixels=stbi_load("data/lamps.jpg",&w,&h,&n,1);
  check(pixels&&w==2048&&h==6144&&n==1,"lamp field");

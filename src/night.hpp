@@ -7,6 +7,19 @@
 struct NightLighting{
  struct Source{vec3 p;u32 hue;float gain,height;};
  map<Key,vector<Source>> lamps;
+ Key retained={-100000,-100000};
+ int retainedReach=-1;
+ void retain(Key here,int reach){
+  if(retained==here&&retainedReach==reach)return;
+  retained=here;retainedReach=reach;
+  // One extra tile prevents look-ahead near a boundary from thrashing
+  // a decoded neighbourhood. Never retain the whole atlas on a long drive.
+  for(auto it=lamps.begin();it!=lamps.end();){
+   auto k=it->first;
+   if(max(abs(here.first-k.first),abs(here.second-k.second))>reach+1)it=lamps.erase(it);
+   else ++it;
+  }
+ }
  Mesh sprites;
  GPU buffer;
  const vector<Source>&sources(Key k){
@@ -65,6 +78,7 @@ struct NightLighting{
    });
   }
   Key here=key(c.eye);int radius=int(ceil(reach/T));
+  retain(here,radius);
   for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++){
    Key k={here.first+x,here.second+z};
    auto mid=center(k);

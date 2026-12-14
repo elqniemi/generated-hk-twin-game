@@ -49,7 +49,7 @@ vec2 visibility(vec3 n,float diff,float dist){
  q.z-=.000027+.000029*(1.-diff);
  float fade=smoothstep(.363,.489,max(abs(q.x-.5),abs(q.y-.5)));
  float lit=1.;
- if(fade<1.&&diff>.001){
+ if(shaded==1&&fade<1.&&diff>.001){
   vec2 stepA=vec2(.932,.407)*pcfStep;
   vec2 stepB=vec2(-stepA.y,stepA.x);
   float a=texture(solarDepth,q+vec3(stepA,0.))+texture(solarDepth,q-vec3(stepA,0.));
@@ -577,7 +577,7 @@ void main(){
   irradiance+=mix(distantBounce,transport.rgb*(.82-.21*n.y),transport.a);
   reflection+=transport.rgb*transport.a*mix(f0,vec3(.37),grazing)*(1.-rough);
   vec3 direct=weather==4?vec3(1.76,.736,.232):vec3(1.69,1.48,1.27);
-  float solar=light.x*(weather==4?.88:day*day)*(1.-cloud*.942);
+  float solar=shaded==2?0.:light.x*(weather==4?.88:day*day)*(1.-cloud*.942);
   irradiance+=diff*direct*solar;
   if(rough<.89&&quality>0){
    reflection+=min(vec3(5.),microfacet(n,v,sun,f0,rough))*direct*solar;

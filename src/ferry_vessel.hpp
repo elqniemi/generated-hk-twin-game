@@ -1,0 +1,127 @@
+#pragma once
+#include "citizens.hpp"
+#include "ferry_cabin.hpp"
+#include "ferry_wake.hpp"
+
+namespace ferry {
+// Small immutable local meshes are shared by both departures on a line.
+// Only the animated passengers and wake history need streamed vertices.
+struct Vessels {
+ const Crowd*crowd=nullptr;
+ struct Model {GPU hull; vector<Light> lights;};
+ struct Cache {array<Model,4> levels;GPU gate;};
+ array<Cache,3> models;
+ GPU gangway,people;
+ array<GPU,6> wash;
+ Mesh moving;
+ vector<Light> lamps;
+ static int detail(const Renderer&r,const Spec&v,float distance,bool aboard){
+  float scale=clamp(tan(radians(r.cam.fov)*.5f)*1.5f,.5f,1.9f);
+  float rel=distance*scale/v.length;
+  if(aboard)return r.quality==0?2:3;
+  if(r.quality>=2&&rel<1.46f)return 3;
+  float budget=r.quality==0?.48f:r.quality==1?.76f:1.f;
+  if(rel<3.41f*budget)return 2;
+  if(rel<12.f*budget)return 1;
+  return 0;
+ }
+ void boardBridge(Renderer&r,const Spec&v,const mat4&frame,float openSide){
+  float extension=smoothstep(.03f,.79f,abs(openSide));
+  if(extension<.008f)return;
+  if(!gangway.vao){
+   // A ship-side telescopic gangway overlaps the fixed landing by at
+   // least 30 cm at every berth. Keep both kerbs inside its 2.04 m gate.
+   Mesh m;
+   m.block({.5f,-.076f,0},1.f,.144f,1.909f,vessel::steel);
+   m.block({.5f,.001f,0},1.f,.019f,1.751f,vessel::iron);
+   for(float d:vessel::sides){
+    m.block({.5f,.108f,d*.921f},1.f,.212f,.083f,{0xf5c54a,PLAIN,.217f});
+    m.block({.5f,.013f,d*.776f},1.f,.02f,.06f,vessel::white);
+   }
+   for(int i=1;i<17;i++)m.block({float(i)/17,.013f,0},.011f,.013f,1.512f,vessel::steel);
+   gangway.upload(m);
+  }
+  mat4 base=translate(frame,{sign(openSide)*(v.beam*.5f-.118f),v.deck,v.access});
+  float span=2.57f*extension;
+  // Preserve the winding of the reflected vessel frame on both sides.
+  if(openSide<0)base=rotate(base,PI,Y);
+  r.model(scale(base,{span,1,1}));r.draw(gangway);
+ }
+ void doors(Renderer&r,Cache&cache,const Spec&v,const mat4&frame,float openSide){
+  if(!cache.gate.vao){
+   Mesh m;vessel::Cabin(m,v,2).gateLeaf();cache.gate.upload(m);
+  }
+  for(float s:vessel::sides){
+   float open=clamp(s*openSide,0.f,1.f);
+   float x=s*(deck::sideWall(v,false)+.134f);
+   for(float d:vessel::sides){
+    float z=v.access+d*deck::gateHalf*(.5f+open);
+    r.model(translate(frame,{x,v.deck,z}));r.draw(cache.gate);
+   }
+  }
+  boardBridge(r,v,frame,openSide);
+ }
+ void commuters(Renderer&r,const Spec&v,const mat4&frame){
+  if(!crowd||!crowd->people[0].frames)return;
+  auto&list=seats(v);
+  moving.clear();
+  for(int i=0;i<int(list.size());i++)if(occupied(v,i)){
+   auto&seat=list[i];
+   vec3 centre=vec3(frame*vec4(seat.p,1)),to=centre-r.cam.eye;
+   float d2=len2(to);
+   if(d2>sq(r.quality==0?11.f:21.5f)||dot(to,r.cam.dir)<-1.11f)continue;
+   if(!r.cam.intersects(centre-vec3(.39f,0,.39f),centre+vec3(.39f,1.48f,.39f)))continue;
+   u32 id=hash32(unsigned(i)+1193u*(int(v.kind)+1));
+   RNG rng(id);bool female=rng.yes(.5f);
+   auto clip=rng.yes(.38f)?Cycle::Browse:rng.yes(.52f)?Cycle::Hold:Cycle::Seat;
+   int lod=Crowd::level(sqrt(d2)*(r.quality<2?2.58f:1.55f));
+   float phase=r.visualTime()*rng.range(.1f,.19f)+rng.f();
+   auto axis=Z*float(seat.facing);
+   crowd->people[female].draw(moving,seat.p+axis*.029f,{X*float(seat.facing),Y,axis},
+                              phase,id,female,lod,clip,.051f);
+  }
+  if(moving.v.empty())return;
+  people.upload(moving,GL_STREAM_DRAW);r.model(frame);r.draw(people);
+ }
+ void draw(Renderer&r,const Spec&v,const mat4&frame,float signedSpeed,float openSide,bool aboard,
+           const std::function<vec3(float)>&history){
+  vec3 center(frame[3]),axis(frame[2]);
+  float d=distance(center,r.cam.eye),range=r.quality==0?2048.f:r.quality==1?3360.f:4700.f;
+  if(!aboard){
+   float half=v.length*.55f;
+   if(d>range||!r.cam.intersects(center-vec3(half,1,half),center+vec3(half,15,half)))return;
+  }
+  int level=detail(r,v,d,aboard);
+  auto&cache=models[int(v.kind)];
+  auto&model=cache.levels[level];
+  if(!model.hull.vao){
+   Mesh m;vessel::Cabin(m,v,level).build();
+   model.hull.upload(m);model.lights=std::move(m.lights);
+  }
+  lamps.clear();
+  for(auto lamp:model.lights){
+   lamp.p=vec3(frame*vec4(lamp.p,1));lamps.push_back(lamp);
+  }
+  r.environment(false,lamps);
+  // +X = out(bow), +Y = up, +Z = bow makes a left-handed transform.
+  // Correct the box winding during this draw and restore the world default.
+  glFrontFace(GL_CW);
+  r.model(frame);r.draw(model.hull);
+  if(level>=2)doors(r,cache,v,frame,openSide);
+  if(d<40.f)commuters(r,v,frame);
+  r.global();glFrontFace(GL_CCW);
+  if(d>v.length*38.f)return;
+  moving.clear();
+  wake::append(moving,center,axis,signedSpeed,v.length,v.beam,!deck::star(v),level,d,[&](float age){
+   return history?history(age):center-axis*(signedSpeed*age);
+  });
+  if(moving.transparent.empty())return;
+  // Deferred glass and foam retain a pointer to the GPU stream until
+  // finish(). Always use a different slot for each visible departure.
+  for(auto&stream:wash){
+   if(std::any_of(r.glassQueue.begin(),r.glassQueue.end(),[&](auto&layer){return layer.mesh==&stream;}))continue;
+   stream.upload(moving,GL_STREAM_DRAW);r.draw(stream);break;
+  }
+ }
+};
+} // ferry

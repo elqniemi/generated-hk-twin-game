@@ -62,6 +62,7 @@ void main(){
   }
  }
  if(M==27){
+  if(E<-.01){frag=wakeScatter(P.xz,uv,-E-.012,dist);return;}
   vec2 q=abs(uv*2.-1.);
   float a=E<1.5?1.-smoothstep(.0,.93,dot(q,q)):
               (1.-smoothstep(.36,1.,q.x))*(1.-smoothstep(.51,1.,q.y));

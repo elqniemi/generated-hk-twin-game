@@ -68,6 +68,14 @@ inline const vector<Seat>& seats(const Spec&v){
  return table[int(v.kind)];
 }
 
+// Keep an aisle or window seat available in every bank. Occupancy does
+// not depend on frame order, the current LOD or the direction of travel.
+inline bool occupied(const Spec&v,int seatIndex){
+ int n=deck::count(v),column=seatIndex%n;
+ if(column<1||column>=n-1)return false;
+ return hash32(unsigned(seatIndex)+1193u*(int(v.kind)+1))%100u<(n==3?24u:14u);
+}
+
 inline vec3 spawn(const Spec&v,float side){
  return {side*(v.beam*.5f-.92f),v.deck,v.access};
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "ferry_wake.hpp"
 namespace mobility {
 namespace detail {
 // Ambient launches and tugs share the water with the passenger simulation.
@@ -563,64 +564,10 @@ inline void Ship::junk(){
 // SHADOW is the renderer's existing soft, elliptical alpha falloff. Tint
 // short overlapping splashes instead of allocating a foam texture or a
 // new shader branch. Sample the past path so the wake bends round turns.
-inline void wake(Mesh&m,const Voyage&v,Pose pose,float clock,int lod,float distance,u32 id){
- auto dims=hulls[v.kind];
- float speed=abs(pose.speed),sign=pose.speed<0?-1.f:1.f;
- float l=dims.length,w=dims.beam;
- float level=.738f+min(.204f,distance*.00031f);
- vec3 forward=pose.f*sign,right=out(forward),center=at(pose.p,level);
- if(lod>=2)m.pane(center,right*w*1.584f,forward*l*1.363f,{0x122732,SHADOW,1});
- if(speed<.52f)return;
- float power=clamp(speed*.191f,.17f,1.f);
- int steps=lod==3?15:lod==2?10:lod==1?6:3;
- int bows=lod>=2?8:lod?4:1;
- // Paired bow waves begin at the waterline and broaden towards the stern.
- for(float s:sides)for(int j=0;j<bows;j++){
-  float t=(j+.5f)/bows;
-  float flare=v.kind==Cat?.335f:0;
-  float x=w*(mix(flare,.457f,smoothstep(0.f,.348f,t))+t*.162f);
-  vec3 axis=unit(forward-right*s*(t<.35f?.317f:.113f));
-  auto p=center+forward*l*(.467f-.876f*t)+right*s*x;
-  m.pane(p,out(axis)*(w*power*(.091f+.179f*t)),axis*(1.962f*l/bows),{0x9ec2c1,SHADOW,1});
-  if(lod>=2){
-   float t2=fract(clock*.609f+j*.613f);
-   auto q=p+right*(s*w*(.052f+.091f*t2))-axis*(t2-.5f)*(l/bows);
-   m.pane(q,out(axis)*(.045f+w*.064f*sin(t2*PI)),axis*(1.194f*l/bows),{0xb3cec7,SHADOW,1});
-  }
- }
- float age=min(11.f,(.984f*l+23.f)/max(1.f,speed));
- for(int j=0;j<steps;j++){
-  float t=(j+.5f)/steps;
-  auto past=v.sample(clock-age*t);
-  if(past.speed*sign<=0)break;
-  vec3 axis=past.f*sign,n=out(axis);
-  auto p=at(past.p,level)-axis*l*.428f;
-  float gain=power*(1-.832f*t);
-  vec3 tint=mix(rgb(0x476878),rgb(0x99b9ba),gain);
-  float span=2.276f*age*speed/steps;
-  m.pane(p,n*(w*(.653f+t*.741f)),axis*span,{tint,SHADOW,1});
-  if(!lod)continue;
-  for(float s:sides){
-   float shift=sin(t*22.39f-clock*.548f)*w*.043f;
-   auto crest=p+s*n*(w*.574f+t*age*speed*.21f+shift);
-   auto drift=unit(axis-n*(s*.21f));
-   m.pane(crest,out(drift)*(w*(.235f+.244f*t)),drift*(span*.947f),{tint,SHADOW,1});
-   if(lod<2)continue;
-   if(j%2==0){
-    auto lateral=unit(n*s-axis*1.63f);
-    m.pane(crest+n*s*w*.124f,lateral*(w*.784f),out(lateral)*(.173f+w*.046f),{tint,SHADOW,1});
-   }
-   RNG random(id+u32(j*19)+(s>0?1u:0u));
-   for(int i=0;i<(lod==3?4:2);i++){
-    float a=fract(random.f()+clock*.596f);
-    float foam=sin(PI*a)*gain;
-    vec3 spot=crest+n*(w*random.range(-.181f,.171f))-drift*(span*(a-.5f));
-    auto spray=unit(drift+n*random.range(-.21f,.21f));
-    m.pane(spot,out(spray)*(.072f+w*.065f*foam),spray*(.41f+span*.459f*foam),
-           {mix(tint,vec3(.789f,.867f,.851f),foam),SHADOW,1});
-   }
-  }
- }
+inline void wake(Mesh&m,const Voyage&v,Pose pose,float clock,int lod,float distance,u32){
+ auto dim=hulls[v.kind];
+ ferry::wake::append(m,pose.p,pose.f,pose.speed,dim.length,dim.beam,v.kind==Cat,lod,distance,
+                     [&](float age){return v.sample(clock-age).p;});
 }
 } // detail
 

@@ -1,0 +1,87 @@
+#pragma once
+#include "mesh.hpp"
+
+namespace ferry::wake {
+// Foam strips share edge vertices. Lateral UVs measure the distance
+// across a streak and longitudinal UVs measure metres along its course.
+// Negative emission on SHADOW marks a procedural wake for both renderers.
+struct Ribbon {
+ int previous=-1;
+ void emit(Mesh&m,vec3 p,vec3 side,float width,float along,float strength){
+  int i=int(m.v.size());
+  Paint paint(0xbde1dd,SHADOW,-.012f-strength);
+  m.vertex(p-side*width,Y,{-1,along},paint);
+  m.vertex(p+side*width,Y,{1,along},paint);
+  if(previous>=0){
+   u32 j=unsigned(previous),k=unsigned(i);
+   m.transparent.insert(m.transparent.end(),{j,j+1,k+1,j,k+1,k});
+  }
+  previous=i;
+ }
+};
+
+template<class History>
+inline void append(Mesh&m,vec3 centre,vec3 bow,float signedSpeed,float length,float beam,
+                   bool twin,int lod,float distance,History history){
+ float speed=abs(signedSpeed);
+ vec3 forward=unit(horiz(bow))*(signedSpeed<0?-1.f:1.f),side=out(forward);
+ float y=.708f+min(.19f,distance*.00031f);
+ auto p=at(centre,y);
+ if(lod>=2){
+  m.pane(p,side*beam*1.72f,forward*length*1.41f,{0x0d1e2a,SHADOW,1});
+  if(twin)for(float s:{-1.f,1.f})
+   m.pane(p+side*(s*beam*.355f),side*beam*.566f,forward*length*1.54f,{0x0d1728,SHADOW,1});
+ }
+ float thrust=smoothstep(.15f,twin?8.2f:5.2f,speed);
+ if(thrust<.008f)return;
+ int steps=lod==3?24:lod==2?16:lod?9:5;
+ float lifetime=min(12.f,(1.98f*length+52.f)/max(1.f,speed));
+ float dt=lifetime/steps;
+ // Flaring bow wash continues past the transom in a pair of diverging
+ // crests. Twin wave-piercing hulls also kick spray into the tunnel.
+ Ribbon outer[2],inner[2],jet[2];
+ int count=lod>=2?10:lod?6:3;
+ for(int k=0;k<=count;k++){
+  float t=float(k)/count;
+  auto c=p+forward*(length*(.492f-.936f*t));
+  float x=beam*(mix(twin?.335f:.014f,.459f,smoothstep(0.f,.274f,t))+t*.165f);
+  float foam=thrust*smoothstep(0.f,.126f,t)*(1.09f-.51f*t);
+  for(int j:{0,1}){
+   float s=j?1.f:-1.f;
+   outer[j].emit(m,c+side*(s*x),side,beam*(.061f+.176f*t),length*(t-1),foam);
+   if(twin&&lod>=2)
+    inner[j].emit(m,c+side*(s*beam*(.333f-.226f*t)),side,beam*(.032f+.128f*t),length*(t-1),foam*.63f);
+  }
+ }
+ vec3 prev=p,tangent=forward;
+ float chain=0.f;
+ for(int k=0;k<=steps;k++){
+  float t=float(k)/steps;
+  if(k){
+   auto past=at(history(dt*k),y);
+   auto d=prev-past;
+   float gap=glm::length(d);
+   // A previous docking, reversal or timetable wrap must end the
+   // wake instead of drawing a strip through the harbour.
+   if(gap<.012f||gap>max(5.f,34.f*dt)||dot(tangent,d)<.49f*gap)break;
+   tangent=unit(mix(tangent,d/gap,.72f));
+   prev=past;
+   chain+=gap;
+  }
+  auto n=out(tangent),stern=prev-tangent*(.444f*length);
+  float fade=thrust*(1.f-smoothstep(.075f,1.f,t));
+  for(int j:{0,1}){
+   float s=j?1.f:-1.f;
+   if(k){
+    float x=beam*.624f+chain*(twin?.222f:.316f);
+    outer[j].emit(m,stern+n*(s*x),n,beam*.237f+chain*.022f,chain,fade*(.584f-.266f*t));
+   }
+   if(j&&!twin)continue;
+   float offset=twin?s*beam*.331f*(1.f-.34f*t):0.f;
+   float spread=beam*(twin?.18f:.316f)+chain*(twin?.058f:.096f);
+   float power=fade*(twin?.785f:.678f)*(1.f-.48f*t);
+   jet[j].emit(m,stern+n*offset,n,spread,chain,power);
+  }
+ }
+}
+} // ferry::wake

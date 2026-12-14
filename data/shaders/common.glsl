@@ -252,3 +252,31 @@ vec3 onLens(sampler2D img,vec2 screen,vec2 dimensions,vec3 base,float coating){
  vec3 pooled=picked*(.82+.38*rim)+(.13*picked+.038)*rim;
  return mix(base,pooled,clamp(.65*mask*lensDrop.z,0.,.86));
 }
+
+// A ribbon provides the history of the propeller or moving waterline.
+// Turbulence lives in the water's frame, not the ship's, so the irregular
+// edges and fine bubbles stay behind while the vessel changes heading.
+vec4 wakeScatter(vec2 p,vec2 along,float thrust,float range){
+ vec2 drift=time*vec2(.237,-.161);
+ float whirl=noise(p*.547+drift*.64);
+ float veins=noise(p*1.419+vec2(whirl*1.6,-whirl)+drift);
+ float far=smoothstep(66.,286.,range);
+ float broken=whirl*.6+veins*.4;
+ float lateral=abs(along.x+(broken-.5)*.564);
+ float broad=1.-smoothstep(.036,.987,lateral);
+ float ridge=1.-smoothstep(.012,.196,abs(lateral-.456));
+ float turbulence=smoothstep(.265,.707,broken);
+ float foam=mix(.119+1.048*turbulence,.688,far);
+ float bubble=0.;
+ if(quality>0&&range<181.){
+  float fine=noise(p*6.41-drift*2.7+veins*.69);
+  float beads=noise(p*17.66+drift*4.413);
+  float close=1.-smoothstep(8.,95.,range);
+  bubble=(smoothstep(.489,.691,.55*fine+.45*beads+broken*.278-.121)-.271)*close;
+  foam+=.627*bubble;
+ }
+ float opacity=(broad*.787+ridge*.242)*thrust*foam;
+ vec3 tint=mix(vec3(.334,.465,.51),vec3(.793,.911,.936),sqrt(day));
+ tint*=.842+.242*turbulence+.276*bubble;
+ return vec4(tint,clamp(opacity,0.,.89));
+}

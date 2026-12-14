@@ -1,6 +1,7 @@
 #pragma once
 #include "footway_collision.hpp"
 #include "traffic.hpp"
+#include "walkway.hpp"
 
 // Walkers retain their surveyed centreline and timetable. At a local
 // obstruction, intersect its footprint with the walker's lateral axis and
@@ -152,6 +153,48 @@ struct Clearance {
   if(stop< -2.13f||stop>=0||!free({0,stop})||!allow(p+d*stop))return false;
   shift={0,stop};return true;
  }
+};
+
+// Reserve only the cloth, after all bodies have passed the original
+// clearance test. An umbrella cannot claim another walker's side of the
+// perpendicular bisector, even if they turn round in the same frame.
+struct Canopy {
+ vec3 p,rim;
+ float radius,available;
+ Canopy(vec3 carrier,vec3 centre,float width):p(carrier),rim(centre),radius(width),available(width){}
+ void person(vec3 q,bool umbrella){
+  vec3 v=horiz(q-p);
+  float d2=len2(v);
+  if(d2<.001f||d2>4.41f||abs(q.y-p.y)>.75f)return;
+  if(umbrella)available=min(available,(.5f*d2-dot(rim-p,v))/sqrt(d2)-.026f);
+  else available=min(available,dist(rim,q)-.208f);
+ }
+ template<class Lot>void shop(const Lot&v){
+  if(abs(p.y-v.p.y)>.732f)return;
+  vec3 q=v.local(rim);
+  if(q.z< -radius-.245f||q.z>v.depth+radius)return;
+  float side=max(q.x-v.rightPier,-q.x-v.leftPier)-.5f*v.width;
+  // Include corner returns and the entrance header, even with both
+  // leaves fully retracted.
+  float door=abs(q.x-v.door)-.5f*v.gap;
+  float wall=max(side,max(-q.z,q.z-v.depth));
+  available=min(available,min(wall-.039f,max(door,max(q.z-.128f,-q.z-.242f))));
+ }
+ void roof(float gap){
+  available=min(available,radius*smoothstep(-.074f,1.15f,gap));
+ }
+ void deck(const walkway::Strip&s){
+  if(abs(p.x-s.a.x)>abs(s.b.x-s.a.x)+s.half+abs(s.bias)+1.4f||
+     abs(p.z-s.a.z)>abs(s.b.z-s.a.z)+s.half+abs(s.bias)+1.4f)return;
+  vec3 axis=s.axis();
+  float along=dot(p-s.a,axis),length=s.run();
+  float gap=max(abs(dot(p-s.a,out(axis))-s.bias)-s.half,max(-along,along-length));
+  if(gap>1.17f)return;
+  float above=s.height(along/max(length,.01f))-p.y;
+  // A covered way at the walker's level, or a deck immediately overhead.
+  if((abs(above)<.62f&&(s.covered()||(s.flags&walkway::sheltered)))||(above>1.57f&&above<5.68f))roof(gap);
+ }
+ float opening()const{return clamp(available/radius,0.f,1.f);}
 };
 
 template<class Town,class Vehicles,class Ped>

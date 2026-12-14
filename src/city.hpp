@@ -380,7 +380,10 @@ struct City{
   auto&c=r.cam;auto eye=c.eye;auto time=r.time;
   peopleMesh.clear();carsMesh.clear();
   nearestCar=100;nearestPerson=100;
-  struct Ped{vec3 p,d;float phase,dist;u32 id;bool wet,inside,idle=false;float turn=0;};
+  struct Ped{
+   vec3 p,d;float phase,dist;u32 id;bool wet,inside,idle=false;float turn=0;
+   Crowd::Outfit outfit{};
+  };
   vector<Ped> people;
   auto walks=[&](const Feature&f,bool inside){
    if(f.sub!=1&&f.sub!=23)return;
@@ -462,6 +465,8 @@ struct City{
   if(c.interior<.01f)lkf::nightlife(people,c,time,quality,*this);
   std::sort(people.begin(),people.end(),[](auto&a,auto&b){return a.dist<b.dist;});
   vector<vec3> drawn;
+  // Defer skinning until both sides of each pass have been accepted.
+  // Compact in place to preserve the same order, budget and poses.
   const anatomy::Ground pavement=[this](vec3 p){return surfaceHeight(p);};
   for(auto&w:people){
    if(drawn.size()>=size_t(quality==0?6:quality==1?13:quality==3?34:24))break;
@@ -472,10 +477,30 @@ struct City{
    }
    bool overlap=false;for(auto q:drawn)if(dist(w.p,q)<.86f)overlap=true;
    if(overlap)continue;
+   if(!w.idle)w.outfit=Crowd::Outfit(w.id,w.wet);
+   people[drawn.size()]=w;
    drawn.push_back(w.p);nearestPerson=min(nearestPerson,w.dist);
+  }
+  const anatomy::CanopySpace space=[&](vec3 p,vec3 rim,float width){
+   pedestrians::Canopy area(p,rim,width);
+   if(abs(eye.y-rim.y)<.51f)area.available=min(area.available,dist(eye,rim)-.18f);
+   for(size_t i=0;i<drawn.size();i++)area.person(drawn[i],people[i].outfit.clip==Cycle::Rain);
+   for(auto&entry:stores.live)area.shop(entry.second->plan);
+   auto&net=walkway::network();
+   for(auto i:net.near(key(p)))area.deck(net.strips[i]);
+   for(auto&walk:ferry::pier::approaches())if(walk.near(p)){
+    for(size_t i=walk.shelterStart();i<walk.line.size();i++){
+     auto q=foot(p,walk.line[i-1],walk.line[i]);
+     if(abs(p.y-q.y)<.64f)area.roof(dist(p,q)-ferry::pier::half);
+    }
+   }
+   return area.opening();
+  };
+  for(size_t i=0;i<drawn.size();i++){
+   auto&w=people[i];
    w.d=pedestrians::Step::facing(w.d,w.turn);
    if(w.idle)crowd.idle(peopleMesh,w.p,w.d,w.dist,time,w.id,false);
-   else crowd.walker(peopleMesh,w.p,w.d,w.dist*(quality==0?1.92f:quality==3?.78f:1.f),w.phase,w.id,w.wet,w.inside?nullptr:&pavement);
+   else crowd.walker(peopleMesh,w.p,w.d,w.dist*(quality==0?1.92f:quality==3?.78f:1.f),w.phase,w.id,w.outfit,w.inside?nullptr:&pavement,&space);
    if(w.inside)peopleMesh.pane(w.p+Y*.013f,out(w.d)*.872f,w.d*1.204f,{0x0b1216,SHADOW,1});
    else contact(peopleMesh,w.p,w.d,.87f,1.304f);
   }

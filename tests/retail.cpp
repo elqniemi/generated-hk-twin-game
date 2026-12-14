@@ -420,6 +420,43 @@ void yielding(){
  }
 }
 
+// Use the actual posed rim, including hand sway, build and side of
+// carriage. Two umbrellas passing at minimum character separation must
+// keep all eight gores on their own side of the separating plane.
+void rainClearance(const Crowd&crowd){
+ using pedestrians::Canopy;
+ Mesh m;
+ for(int k:{0,1})for(int lod:{0,1,2})for(int i:{0,6,9,16,23,27,31,34}){
+  auto&rig=crowd.people[k];
+  for(int j=0;j<20;j++){
+   float angle=(j-10)*.0785f;
+   auto axis=vec3(sin(angle),0,cos(angle));
+   float t=i*.14159f+j*.059f;
+   anatomy::CanopySpace target=[&](vec3 p,vec3 rim,float width){
+    Canopy area(p,rim,width);area.person(axis*.861f,true);
+    return area.opening();
+   };
+   m.clear();
+   rig.draw(m,{},mat3(1),t,i+7,k,lod,Cycle::Rain,0,false,nullptr,0,nullptr,1.f,&target);
+   auto start=m.v.size()-rig.mesh[lod][Cycle::Umbrella].samples.size();
+   for(size_t n=start;n<m.v.size();n++)if((m.v[n].color>>24)==Cycle::Canopy)
+    check(dot(m.v[n].pos,axis)<.431f,"umbrella entered neighbour's half of a pass");
+  }
+ }
+ // The roof carries a raised return, so use the fitted offset and
+ // distinguish its covered deck from an unrelated path at street level.
+ walkway::Strip deck{-Z*5.f,Z*5.f,1.f,1,1,8,.35f};
+ auto checkRoof=[&](float side,float height){
+  auto p=out(deck.axis())*side+Y*height;
+  Canopy area(p,p+1.79f*Y,.581f);area.deck(deck);
+  return area.opening();
+ };
+ check(checkRoof(1.13f,0)==0&&checkRoof(-1.13f,0)>.1f,"ignored shifted canopy edge");
+ check(checkRoof(0,3.f)==1.f&&checkRoof(0,-3.f)==0,"missed raised deck shelter");
+ deck.flags=0;
+ check(checkRoof(0,0)==1.f,"closed umbrella on uncovered walk");
+}
+
 void pedestriansAtShop(City&city,const Plan&v){
  struct Body{vec3 a,b;float width;};
  struct Ped{vec3 p,d;bool wet;u32 id;bool inside=false,idle=false;float phase=.25f;};
@@ -433,6 +470,13 @@ void pedestriansAtShop(City&city,const Plan&v){
    auto q=v.local(w.p);
    check(q.z<-.418f&&(abs(q.x-v.door)>v.gap*.5f||q.z<-.784f),"pedestrian in live doorway");
   }
+ }
+ for(float z:{-.524f,-1.69f,v.depth+1.18f}){
+  auto point=v.entry(z);
+  pedestrians::Canopy cover(point,point+Y*1.78f,.591f);
+  cover.shop(v);
+  if(z==-.524f)check(cover.opening()<.51f,"canopy in shop threshold");
+  else check(cover.opening()==1.f,"closed umbrella beyond shop");
  }
  auto point=city.surfacePoint(v.entry(-1.67f));
  auto&t=*city.tiles.at(key(point));
@@ -452,7 +496,7 @@ void pedestriansAtShop(City&city,const Plan&v){
 }
 
 void checkoutMotion(){
- Crowd crowd;crowd.load();
+ Crowd crowd;crowd.load();rainClearance(crowd);
  for(bool female:{false,true}){
   auto&rig=crowd.people[female];
   vec3 last{};

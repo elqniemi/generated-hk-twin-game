@@ -1,15 +1,34 @@
 # Commuters
 
 `src/citizens.hpp` and `data/citizens.hk` are a matched pair. The runtime
-uses the existing `Mesh`, `PLAIN`, `SHADOW`, `Camera`, `RNG` and stb zlib
-decoder. There is no texture, sampler, GL setup, new shader or per-person
-draw call. All figures append to the caller's world-space dynamic mesh.
+uses the existing `Mesh`, `SHADOW`, `Camera`, `RNG` and stb zlib decoder.
+All figures append to the caller's world-space dynamic mesh. People share
+the existing material programs and require no additional draw call,
+texture, sampler or vertex attribute.
 
 ## Runtime
 
 The city populates walkable links and places passengers in the visible train cars. A passenger identity combines the service, run and car index. Generic platform queues are separate from riders. A local seeded stream chooses gait and phase before camera culling, so turning around does not change the remaining walkers. Interior visitors use the walking cycle and a separate standing animation for a shop worker.
 
 The game reads the compressed `data/citizens.hk` pack. The two staff at [Macchina](macchina.md) also use the small `data/baristas.hk` motion pack, rebuilt with `python tools/citizens.py --baristas`. Their hands carry the cup and pitcher through an animated pour. The full scene uses one dynamic crowd upload, capped by distance and quality.
+
+## Surface detail
+
+The [character material include](../data/shaders/citizens.glsl) serves the
+regular and Fast renderers, Macchina and Ozone. Each vertex retains its
+three original coordinates in metres. The two UV components hold X and Y.
+The remaining coordinate is centred in a two-metre interval in the unused
+emission channel. The interval selects the cut and fabric. Checks, yokes,
+shirt buttons, seams, knee folds and hair follow the limbs throughout the
+animation. The shader filters repeated detail by projected pixel width.
+Fast keeps the main patterns and trims and skips the relief normals and
+individual beads of water.
+
+The same rain rig carries a wet eight-panel umbrella. The upper side picks
+up the sky and adjacent shop lights, and some of their light passes through
+the cloth. The ribs stay opaque. The open canopy also shades the carrier.
+These are material approximations. The cloth does not run a fluid or
+fabric simulation.
 
 ## Placement and motion
 
@@ -19,8 +38,13 @@ The game reads the compressed `data/citizens.hk` pack. The two staff at [Macchin
   A sharp kerb uses its higher edge for support. Soft contact shadows
   follow the planted feet. This work fades out before the distant mesh.
 * In rain, the torso leans forward and the canopy rolls about the
-  gripping hand. The skeleton, skin weights and population caps stay
-  the same at each quality setting.
+  gripping hand. Once the original crowd has been selected, the posed rim
+  checks nearby people, the player, fitted storefronts, sheltered walkways
+  and pier approaches. Two umbrellas passing share the available space
+  on either side of the midpoint. A tight space folds the ribs towards the
+  shaft and rotates the grip. The clearance pass does not move pedestrians
+  or change the crowd budget. It approximates covered areas from mapped
+  decks and approaches and does not model every projecting street sign.
 * The walker checks the local furniture index, shop returns and sliding
   tracks, passage barriers, nearby vehicles and the player's parked car.
   A short approach blends the sidestep into the original path. If there
@@ -110,19 +134,23 @@ ctest --test-dir build -R '^citizens$' --output-on-failure
 
 The CPU test needs no GL context. It checks mesh integrity, all clip
 seams, planted soles after scaling, handrail contact, clothing diversity,
+stable material coordinates, umbrella closure on all three mesh levels,
 repeatability, seed changes, carriage transforms, aisle and door bounds,
 player clearance, budgets and supported waiting positions at Mong Kok.
 The optional `--network` sweep also checks every station and takes
 standing and seated views at 20 points along each service's real route.
 The sweep reports waiting positions and visible riders across the 98
 stations and 26 services in the packaged network. The retail test adds
-shop and vehicle clearance and a complete register cycle for each rig.
+shop and vehicle clearance, a complete register cycle for each rig, close
+umbrella passes and the transition between open and covered walkways.
 The `--profile` option times repeated CPU mesh generation after warm-up.
 It excludes upload and GPU rendering.
 
 ```sh
 mkdir -p shots
 export LP_NUM_THREADS=2
+xvfb-run -a ./build/harbour --no-hud --mute --place mong-kok --weather 5 --capture shots/citizens-street.png
+xvfb-run -a ./build/harbour --no-hud --mute --weather 5 --at 513.389 5.081 -21.837 -.093 -.163 --time 2.71 --capture shots/citizens-register.png
 xvfb-run -a ./build/harbour --no-hud --mute --station MOK --line TWL --platform 2 --ride 42 --seated --capture shots/citizens-seat.png
 xvfb-run -a ./build/harbour --no-hud --mute --station MOK --line TWL --platform 2 --ride 42 --capture shots/citizens-aisle.png
 xvfb-run -a ./build/harbour --no-hud --mute --station MOK --line TWL --platform 2 --dwell 5 --capture shots/citizens-platform.png

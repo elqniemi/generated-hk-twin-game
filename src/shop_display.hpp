@@ -2,6 +2,7 @@
 #include "shop_stock.hpp"
 #include "facade_cloth.hpp"
 #include "facade_districts.hpp"
+#include "facade_projection.hpp"
 
 namespace retail {
 // The source's broad restaurant categories cover everything from noodle
@@ -28,6 +29,7 @@ struct Shopfront {
  townscape::Street street=townscape::Local;
  int variant;
  float mountX=0,above=8.f,setback=.78f;
+ u32 owner=0;
  Shopfront(Mesh& mesh,vec3 base,vec3 axis,float width,float height,int kind,
             const string& label,u32 key,int lod):
    m(mesh),p(base),r(axis),n(out(axis)),w(width),h(height),type(clamp(kind,0,Kinds-1)),name(label),id(key),near(lod>=2){
@@ -106,6 +108,8 @@ struct Shopfront {
   if(glyphs.empty()||glyphs.front()<0x3400||!db.glyphs.count(glyphs.front()))return;
   float radius=min(.406f,cap*.378f);
   vec3 c=pos(side*(w*.5f-.316f),h-cap*.39f,.845f+radius);
+  float reach=.845f+2.f*radius;
+  if(frontage::Projection(c-n*(.845f+radius)-Y*radius,r,.241f,2*radius,reach).fit(owner)<reach)return;
   m.bar(c-n*radius,c-n*(radius+.872f),.055f,.054f,trim);
   m.bar(c-n*(radius+.73f)+Y*min(.233f,cap*.345f),c-n*radius,.023f,.025f,frame);
   m.tube(c-r*.087f,c+r*.087f,radius,radius,frame,16,false);
@@ -199,8 +203,11 @@ struct Shopfront {
    bool large=!compact&&street==townscape::Neon&&above>4.7f;
    float rise=large?rng.range(.57f,min(above*.28f,2.52f)):rng.range(.38f,1.17f);
    if(!compact)rise=max(rise,need);
-   mountedBlade(m,pos(mountX,h+rise,0),r,name,color,id+8321,height-rise,setback,aged,near,closed,
-                large,compact?pavement:bladeReach);
+   auto mount=pos(mountX,h+rise,0);
+   float reach=frontage::Projection(mount,r,.39f,height-rise,compact?pavement:bladeReach).fit(owner);
+   if(reach>=setback+.97f)
+    mountedBlade(m,mount,r,name,color,id+8321,height-rise,setback,aged,near,closed,
+                 large&&reach>=bladeReach-.001f,reach);
   }
  }
  void canopy(){
@@ -210,6 +217,8 @@ struct Shopfront {
   float odds=meal==Dining::Tables?.19f:food?.762f:type==Grocery?.47f:aged?.28f:.16f;
   if(gallery||restricted||closed||opening<2.53f||!rng.yes(odds+(market?.19f:0.f)))return;
   float reach=rng.range(.93f,1.62f);
+  reach=frontage::Projection(pos(0,opening-.26f,0),r,w-.078f,.36f,reach+.11f).fit(owner)-.11f;
+  if(reach<.51f)return;
   float fall=type==Diner||type==Roast?.36f:.478f;
   vec3 o=pos(0,opening+.067f,.08f),d=n*reach-Y*min(fall,opening-2.374f);
   bool stripe=(food||market)&&meal!=Dining::Tables&&rng.yes(market?.83f:.64f);

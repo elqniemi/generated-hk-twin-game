@@ -23,6 +23,43 @@ void volumes(){
  require(!field.built({-75.2f,6,47},.24f,5,418),"owner exemption lost");
 }
 
+void projections(){
+ using frontage::Projection;
+ Projection full({0,5,0},X,.39f,2,4.28f);
+ auto overhead=full;
+ overhead.crossing({-3,10,2},{3,10,2},1.7f,.45f,2.38f,false);
+ require(overhead.room==full.room,"clear sign below bridge shortened");
+ auto slope=full;
+ slope.crossing({0,1,.5f},{0,8,4},.2f,.31f,2.36f,false);
+ require(slope.room>.87f&&slope.room<1.17f,"sloping stair did not trim sign bracket");
+ auto post=full;
+ post.crossing({.142f,0,2.24f},{.142f,0,2.24f},.12f,0,7,false);
+ require(post.room>2&&post.room<2.1f,"post missed inside bracket");
+ auto f=db.blocks.load({3,-1}).at(0);
+ f.id=123;f.a=4;f.b=18;
+ f.p={{-7,0,6},{7,0,6},{7,0,10},{-7,0,10}};
+ auto opposite=full;
+ opposite.wall(scenery::Building(f),41);
+ require(opposite.room>2.91f&&opposite.room<2.99f,"opposite facade did not preserve its half of lane");
+ size_t tested=0,fitted=0,shortened=0;
+ for(Key k:{Key{3,-1},Key{4,-1},Key{2,-2},Key{-2,-7},Key{2,24}}){
+  for(const auto&building:db.blocks.load(k)){
+   Architecture style(building);
+   for(size_t i=0;i<building.p.size();i++){
+    Edge e(building,int(i),style);
+    if(!e.shop||e.w<3)continue;
+    auto p=db.floorPoint(e.center,5.25f);
+    float reach=Projection(p,e.r,.39f,3.8f,retail::bladeReach).fit(building.id);
+    require(reach>=0&&reach<=retail::bladeReach,"invalid bracket limit");
+    ++tested;fitted+=reach>=2.2f;shortened+=reach<retail::bladeReach;
+    if(reach>0)require(Projection(p,e.r,.39f,3.8f,reach).fit(building.id)>=reach-.001f,"inconsistent re-fit");
+   }
+  }
+ }
+ require(tested>50&&shortened>0&&fitted>tested/3,"poor frontage coverage");
+ std::cout<<fitted<<" / "<<tested<<" street elevations accept projecting signs, "<<shortened<<" need shorter brackets or omission\n";
+}
+
 void remote(){
  // The first point of the path is nineteen tiles west. A conventional
  // neighbour search misses the entire route near its opposite end.
@@ -108,5 +145,5 @@ void trees(bool all){
 
 int main(int argc,char**argv){
  db.init();
- volumes();remote();trailCentres();trees(argc>1&&string(argv[1])=="--all");
+ volumes();projections();remote();trailCentres();trees(argc>1&&string(argv[1])=="--all");
 }

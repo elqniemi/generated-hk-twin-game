@@ -286,7 +286,7 @@ Paint shellWindows(const Architecture& t){
 struct Wings {
  int start[2]={-1,-1},span=0,first=0;
  float reach=0;
- Wings(const Edge& e,const Architecture& t,int count,bool economical=false){
+ Wings(const Edge& e,const Architecture& t,int count,bool economical=false,u32 owner=0){
   if(economical||t.house||t.publicUse||e.clipped||count<3||e.levels<6||
      t.skin==townscape::Plain||t.skin==townscape::Ribbon||(!e.cls&&e.w<14.f))return;
   float fh=(e.top-e.podium)/e.levels;
@@ -302,6 +302,16 @@ struct Wings {
    start[0]=rng.i((count-2*span+1)/2);
    start[1]=count-span-start[0];
   }else start[0]=rng.i(count-span+1);
+  if(owner){
+   float module=e.w/count;
+   for(auto&slot:start)if(slot>=0){
+    vec3 back=at(e.b,e.podium+first*fh)+e.r*(module*(slot+span*.5f));
+    float room=Projection(back,e.r,module*span-.036f,e.top-back.y,reach+.148f).fit(owner);
+    if(room<reach+.147f)slot=-1;
+   }
+   if(start[0]<0)std::swap(start[0],start[1]);
+   if(start[0]<0)span=0;
+  }
  }
  bool contains(int j)const{
   for(int x:start)if(x>=0&&j>=x&&j<x+span)return true;
@@ -340,7 +350,7 @@ struct Wings {
   }
  }
 };
-void flats(Mesh& m,const Edge& e,const Architecture& t,float base,bool far){
+void flats(Mesh& m,const Edge& e,const Architecture& t,float base,bool far,u32 owner=0){
  float h=e.top-base;
  int columns=modules(e,t);
  vec3 c=at(e.center,base);
@@ -373,7 +383,7 @@ void flats(Mesh& m,const Edge& e,const Architecture& t,float base,bool far){
    m.rect(p+e.n*reach*.5f-Y*size*.5f,e.r*e.w,e.n*reach,{t.paint*.56f,SLAB});
   }
  }
- Wings(e,t,columns).build(m,e,t,columns,start);
+ Wings(e,t,columns,false,owner).build(m,e,t,columns,start);
 }
 // Continue an occupied stack above the individually fitted storeys.
 // Four faces cover the whole rise. The front shares the exact upper wall
@@ -490,7 +500,7 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economic
   }else if(t.style==3||e.w<1.6f){
    m.quad(at(a,floorH),at(b,floorH),at(b,f.b),at(a,f.b),material,{0,0},{e.w*.28f,(f.b-floorH)*.28f});
   }else if(t.curtain||t.arcade)frontage::tower(m,e,t,floorH,far||economical,f.id);
-  else frontage::flats(m,e,t,floorH,far||economical);
+  else frontage::flats(m,e,t,floorH,far||economical,f.id);
   if(!far&&!economical&&e.w>4)m.box(at(e.center,f.b-.135f),e.r,e.w,.34f,.34f,{t.paint,CONCRETE});
  }
 
@@ -648,7 +658,7 @@ void shopRow(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture& t,
    p+=e.r*free.first;width=free.second;
   }
   retail::Shopfront bay(m,p,e.r,width,h,slot.kind,slot.name,slot.id,lod);
-  bay.aged=t.old;
+  bay.aged=t.old;bay.owner=f.id;
   if(slot.kind==previousKind&&bay.variant==previousVariant)bay.variant=(bay.variant+1)%3;
   bay.identify(observed.count(slot.name)>0,t.street);
   previousKind=slot.kind;previousVariant=bay.variant;
@@ -910,7 +920,7 @@ void detailBays(Mesh& m,const Feature& f,int i,const Edge& e,const Architecture&
  // Avoid a thin strip of flat windows on the last few residential floors.
  if(level>1&&e.levels-high<=3)high=e.levels;
  int count=frontage::modules(e,t);
- frontage::Wings wings(e,t,count,economical);
+ frontage::Wings wings(e,t,count,economical,f.id);
  frontage::Reflection street;
  if(!economical&&e.cls)street=frontage::Reflection::sample(e.center,e.n,f.id);
  float bw=e.w/count,h=high*fh;

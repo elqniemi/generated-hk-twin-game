@@ -12,6 +12,7 @@ struct Span {
  float half;
  Kind kind;
  u32 id;
+ float height=0;
  bool walk()const{return kind<=Deck;}
  bool elevated()const{return kind==Deck||kind==Viaduct;}
  bool traffic()const{return kind==Street||kind==Viaduct;}
@@ -25,6 +26,7 @@ struct Span {
   return elevated()?q.y:db.ground(q);
  }
  float clearance()const{
+  if(height>0)return height;
   if(traffic())return 4.86f;
   return kind==Fixture?2.45f:2.28f;
  }
@@ -67,8 +69,8 @@ struct Chunk {
   id=k;spans.clear();mass.clear();
   for(auto&f:highways::streetBlocks(k))
    if(f.id!=1103118632u&&f.p.size()>=3)mass.emplace_back(f);
-  auto add=[&](vec3 p,float radius,Kind kind,u32 tag){
-   spans.push_back({p,p,radius,kind,tag});
+  auto add=[&](vec3 p,float radius,Kind kind,u32 tag,float height=0){
+   spans.push_back({p,p,radius,kind,tag,height});
   };
   auto line=[&](const Feature&f,float half,Kind kind){
    for(size_t j=1;j<f.p.size();j++){
@@ -115,7 +117,7 @@ struct Chunk {
    auto&s=walks.strips[i];
    if(s.tube()||key(s.a)!=k)continue;
    auto fit=s.footprint();
-   spans.push_back({fit.a,fit.b,fit.half+.06f,Deck,s.id});
+   spans.push_back({fit.a,fit.b,fit.half+.06f,Deck,s.id,s.covered()?3.4f:2.28f});
   }
   auto raw=nature::habitat().pack.decode(k);
   if(!raw.empty()){
@@ -130,12 +132,12 @@ struct Chunk {
   for(auto p:{peakBoard,cecilBoard})if(key(p)==k)add(p,.52f,Fixture,0);
   streets::Map survey;survey.load(k,true);
   for(auto&m:survey.marks){
-   if(m.layer==streets::Tree)add(m.p,clamp(m.radius,.041f,.66f),Tree,m.id);
+   if(m.layer==streets::Tree)add(m.p,clamp(m.radius,.041f,.66f),Tree,m.id,clamp(m.type*.25f,1.72f,28.f));
    if(m.layer==streets::Lamp||m.layer==streets::NamePlate||m.layer==streets::Signal)
-    add(m.p,.121f,Fixture,m.id);
+    add(m.p,.121f,Fixture,m.id,m.layer==streets::Lamp?10.3f:m.layer==streets::Signal?4.5f:2.97f);
   }
   for(auto&f:parkSurvey().load(k))if(f.k==70)
-   add(f.p[0],clamp(.0005f*f.flags,.045f,.62f),Tree,f.id);
+   add(f.p[0],clamp(.0005f*f.flags,.045f,.62f),Tree,f.id,f.a);
  }
 };
 inline const Chunk& source(Key k){

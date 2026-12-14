@@ -184,7 +184,7 @@ void main(){
  bool exterior=inside==0;
  bool road=M==0||M==11||M==56||M==57;
  bool floorMat=M==6||M==5;
- bool sidewalk=M==1||M==31||(M>=53&&M<=55);
+ bool sidewalk=M==1||M==31||(exterior&&M==12&&n.y>.81)||(M>=53&&M<=55);
  if(M>=48&&M<=51){
   vec3 ray=transpose(mat3(object))*reflect(-v,n);
   vec3 local=transpose(mat3(object))*(P-object[3].xyz);
@@ -611,6 +611,12 @@ void main(){
   reflection*=.12;
  }
  float emission=max(.0,emit)*(exterior?1.-day*.55:1.);
+ // Preserve the spectral colour of neon and LED sources at night. Their
+ // energy also feeds the separate radiance pyramid before tone mapping.
+ if(exterior&&(M==16||M==19)){
+  float night=(1.-day)*(1.-day);
+  emission*=1.+night*smoothstep(.17,.95,emit)*(M==19?.816:1.17);
+ }
  vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection+windowsAtNight;
  vec3 col=sqrt(max(radiance,vec3(.0)));
  if(shine>.0)col+=shine*vec3(.021,.031,.048);
@@ -628,5 +634,8 @@ void main(){
   vec3 transmission=exp(-dist*density*vec3(.94,1.,1.099));
   col=mix(air,col,transmission);
  }else col=mix(col,air,fog);
+ // The alpha payload is a *floor* reflection mask. Gloss on tilted
+ // metal, parcel labels and vertical glass is handled above in world space.
+ if(M!=24&&M!=62)shine=min(.89,shine*smoothstep(.67,.934,N.y));
  frag=vec4(col,shine);
 }

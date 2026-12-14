@@ -1,6 +1,6 @@
 in vec2 tc;
 out vec4 frag;
-uniform sampler2D scene,depthTex;
+uniform sampler2D scene,depthTex,halo;
 uniform mat4 vp;
 uniform vec2 pixel;
 uniform float rain,interior,fade;
@@ -42,6 +42,7 @@ float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
  vec2 centre=(floor(p/pixel)+.5)*pixel;
  vec3 origin=pointAt(centre,depth);
  vec3 dx=dFdx(origin),dy=dFdy(origin);
+ if(z>=112.||depth>=.99999)return 1.;
  if(dot(dx,dx)<1.e-14){
   vec2 q=centre+vec2(pixel.x,0.);
   dx=pointAt(q,textureLod(depthTex,q,0.).x)-origin;
@@ -83,6 +84,16 @@ float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
  float ao=sum/float(steps);
  bounce*=3.7/float(steps);
  return clamp(1.-2.41*ao,.445,1.);
+}
+// Bilinear taps on a half-resolution bright pyramid approximate the
+// point spread of the lens. Level is in display units, so the halo
+// keeps its angular size as dynamic resolution changes.
+vec3 scatter(vec2 p,float level){
+ float lod=max(0.,level+log2(1./(pixel.y*900.)));
+ vec2 delta=pixel*exp2(lod)*1.3;
+ vec2 other=vec2(delta.x,-delta.y);
+ return (textureLod(halo,p+delta,lod).rgb+textureLod(halo,p-delta,lod).rgb
+        +textureLod(halo,p+other,lod).rgb+textureLod(halo,p-other,lod).rgb)*.25;
 }
 vec3 film(vec3 x){
  // Shoulder rolloff in scene-referred colour. Keep red neon red when the
@@ -190,10 +201,23 @@ void main(){
   col=mix(col,ref,raw.a*(.46+.47*pow(1.-abs(d.y),3.)));
  }
  if(quality>0){
+  if(quality>=2){
+   vec3 core=scatter(tc,.84);
+   vec3 aura=scatter(tc,2.38);
+   vec3 haze=scatter(tc,4.14);
+   vec3 glow=core*.57+aura*.286+haze*.144;
+   float amount=weather==5?.212:mix(.144,.061,day);
+   if(lens==3){
+    glow+=(core*.27+aura*.13)*vec3(1.,.382,.16);
+    amount*=1.24;
+   }
+   col=sqrt(col*col+glow*amount*(hdr==1?1.:2.1));
+  }else{
   vec3 bloom=max(vec3(0.),textureLod(scene,tc,2.).rgb-.78)*.32;
   bloom+=max(vec3(0.),textureLod(scene,tc,4.).rgb-.71)*.20;
   bloom+=max(vec3(0.),textureLod(scene,tc,6.).rgb-.59)*.153;
-  col+=bloom*(hdr==1?.63:1.);
+  col+=bloom*(hdr==1?.88:1.18);
+  }
  }
  if(quality==0&&rain>.0&&interior<.99){
   vec2 p=tc*vec2(131.,8.);
@@ -204,6 +228,12 @@ void main(){
  col=max(col,vec3(.0));
  if(quality>0)col=film(col);
  else col=col*(1.07+.19*col)/(1.+.22*col+.14*col*col);
+ if(weather==5&&interior<.99){
+  float t=smoothstep(.04,.77,luminance(col));
+  vec3 grade=mix(vec3(.94,1.012,1.071),vec3(1.043,1.009,.963),t);
+  col=(col*grade-.245)*1.09+.245;
+  col=mix(vec3(luminance(col)),col,1.088);
+ }
  vec2 v=tc-.5;
  col*=1.-.36*dot(v,v);
  if(temporalPhase<0)col+=(hash(tc/pixel)-.5)*.013;

@@ -5,6 +5,8 @@ uniform vec3 eye,lightCenter;
 uniform vec2 viewport;
 uniform mat4 vp,zenithVP;
 uniform sampler2DShadow zenithDepth;
+uniform sampler3D probeField;
+uniform vec3 volumeOrigin,volumeScale;
 out vec2 st;
 out vec4 tint;
 vec3 particle(float ordinal){
@@ -40,5 +42,13 @@ void main(){
  pos.xy+=across*st.x*pos.w*(1.09+.63*s.z)/viewport;
  gl_Position=pos;
  vec3 reflected=mix(vec3(.41,.541,.72),vec3(.793,.862,.974),day);
- tint=vec4(reflected,strength*alphaScale*(.056+.254*s.x*s.x)*(.42+rain*.58));
+ // Individual drops scatter the light of nearby windows and lamps.
+ // There is no second CPU rain simulation or screen-attached streak map.
+ vec3 uvw=(eye+p-volumeOrigin)*volumeScale;
+ vec3 edge=min(uvw,1.-uvw);
+ if(day<.57&&min(edge.x,min(edge.y,edge.z))>.02){
+  vec4 light=textureLod(probeField,uvw.xzy,0.);
+  reflected+=light.rgb*1.41;
+ }
+ tint=vec4(reflected,strength*alphaScale*(.075+.28*s.x*s.x)*(.42+rain*.58));
 }

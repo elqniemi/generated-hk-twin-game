@@ -74,6 +74,7 @@ struct Camera{
  }
 };
 #include "optics.hpp"
+#include "bloom.hpp"
 #include "temporal.hpp"
 struct Weather{float day=.19f,cloud=.8f,wet=1,rain=.62f;};
 const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0},{.067f,.91f,1.f,.88f}};
@@ -126,6 +127,7 @@ struct Renderer{
  District district;
  Temporal temporal;
  Optics optics;
+ Bloom bloom;
  vec2 readout{};
  GLuint atlasTex=0;
  // Cache the static street, building and rail layers at display resolution.
@@ -398,9 +400,11 @@ struct Renderer{
   auto&shader=precipitation;
   if(!shader.id){
    shader.init("rain.vert","rain.frag");
-   shader.use();shader.set("zenithDepth",15);
+   shader.use();shader.set("zenithDepth",15);shader.set("probeField",5);
   }
   uniforms(shader);
+  shader.set("volumeOrigin",indirect.minimum);
+  shader.set("volumeScale",indirect.valid&&indirect.enabled?indirect.inverseExtent:vec3(0));
   shader.set("viewport",vec2(w,h));shader.set("nearFade",covered?3.8f:.48f);
   shader.set("alphaScale",(quality==1?1.26f:quality==3?.79f:1.f)*(1.f-cam.interior));
   shader.set("zenithVP",sunlight.sky);shader.set("lightCenter",sunlight.anchor);
@@ -418,11 +422,14 @@ struct Renderer{
    glDepthMask(GL_FALSE);uniforms(sky);fullscreen();glDepthMask(GL_TRUE);
   }
   shower();layers();mark("glass");
-  glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:optics.target);glViewport(0,0,sw,sh);
+  glBindFramebuffer(GL_FRAMEBUFFER,0);
   glDisable(GL_DEPTH_TEST);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,scene);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,quality>0?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
   if(quality>0)glGenerateMipmap(GL_TEXTURE_2D);
-  mark("post_mips");uniforms(post);post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
+  mark("post_mips");
+  bloom.gather(*this);
+  glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:optics.target);glViewport(0,0,sw,sh);
+  uniforms(post);post.set("halo",bloom.target?5:6);post.set("lens",lens);post.set("pixel",vec2(1.f/w,1.f/h));post.set("interior",cam.interior);post.set("fade",fade);
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");
   temporal.finish(*this);mark("temporal");

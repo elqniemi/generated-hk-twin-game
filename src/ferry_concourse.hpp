@@ -1,5 +1,6 @@
 #pragma once
 #include "ferry_terminal.hpp"
+#include "ferry_cover.hpp"
 namespace ferry::pier {
 // Build the gate and the footway from the same mitred walk used for
 // collision. The door itself belongs to the vessel and retracts with it.
@@ -246,6 +247,8 @@ struct Concourse {
  void build(){
   for(size_t i=1;i<walk.line.size();i++)walkway(i);
   threshold();canopy();passage();
+  walk.ticket.hardware(m,lod,trim,stripe);
+  Shelter{m,walk,lod,trim,stripe}.build();
   if(lod)switch(walk.stop.building){
    case kowloon:terminal::kowloon(m,lod==2);break;
    case 1109182693:terminal::cheungChau(m,lod==2);break;

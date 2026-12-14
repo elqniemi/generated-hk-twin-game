@@ -333,6 +333,7 @@ struct City{
  Crowd crowd;
  GPU peopleGPU,carsGPU;
  Mesh peopleMesh,carsMesh;
+ ferry::pier::GateDrive ticketGates;
  float nearestCar=100,nearestPerson=100;
  // Soften the contact between moving objects and the road without updating
  // the cached light maps. Clip the decal to the same triangles as the road.
@@ -479,6 +480,7 @@ struct City{
    else contact(peopleMesh,w.p,w.d,.87f,1.304f);
   }
   if(c.interior<.01f){
+   ticketGates.draw(peopleMesh,c,time);
    times_square::plaza(peopleMesh,crowd,c,time,quality);
    choi_hung::practice(peopleMesh,crowd,c,time,quality);
   }

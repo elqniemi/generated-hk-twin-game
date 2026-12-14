@@ -676,7 +676,7 @@ struct Walker{
   // A change of posture need not involve horizontal motion. Stop a
   // jump or standing up under a low stair before the camera reaches it.
   if((jump>0||rising)&&(mode>=-3)){
-   float room=mode==-1?city.stores.headroom(p):1e6f;
+   float room=mode==-1?min(city.stores.headroom(p),ferry::pierCeiling(p)):1e6f;
    if(mode==-2){
     auto&net=walkway::network();
     for(u32 j:net.near(key(p))){

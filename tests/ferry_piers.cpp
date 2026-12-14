@@ -45,9 +45,7 @@ void sailing(){
 
 void publicApron(City&city,const ferry::pier::Approach&walk,vector<vec3>&lane){
  auto shore=lane.back(),axis=unit(horiz(shore-lane[lane.size()-2]));
- if(walk.landing.empty()){
-  lane.push_back(city.surfacePoint(shore+axis*2.35f));return;
- }
+ require(!walk.landing.empty(),"missing ferry threshold");
  auto end=walk.landing.back()[2];
  float peak=0;
  // Cross either side of the ramp as well as the centre. The eastern
@@ -67,6 +65,17 @@ void publicApron(City&city,const ferry::pier::Approach&walk,vector<vec3>&lane){
  }
  require(peak<.03f,walk.stop.name+" abrupt threshold");
  std::cout<<"  worst 5 cm apron step "<<peak<<" m\n";
+ if(walk.stop.building==1109182693||walk.stop.building==1103046964){
+  float post=1e6f,pad=1e6f;
+  auto home=key(walk.stop.shore);
+  for(int x=home.first-1;x<=home.first+1;x++)for(int z=home.second-1;z<=home.second+1;z++)
+   for(auto&f:db.traffic.load({x,z}))for(size_t i=1;i<f.p.size();i++){
+    auto clearance=[&](vec3 p){return dist(p,foot(p,f.p[i-1],f.p[i]));};
+    for(auto p:walk.landing.front())post=min(post,clearance(p));
+    for(auto p:walk.landing.back())pad=min(pad,clearance(p));
+   }
+  require(post>3.5f&&post<8&&pad>1.92f&&pad<6,walk.stop.name+" threshold in traffic");
+ }
  for(size_t j=1;j<walk.landing.size();j++)lane.push_back(walk.landing[j][2]);
  if(walk.stop.building==1103121430){
   // Follow the public route west of the station along 250016492.
@@ -139,6 +148,52 @@ void crowdRoutes(City&city,const ferry::pier::Approach&walk){
  require(count>0,walk.stop.name+" missing public crowd route");
 }
 
+void ticketGates(City&city,const ferry::pier::Approach&walk){
+ auto&g=walk.ticket;
+ Walker jump;jump.place(city.surfacePoint(g.p),0);
+ Controls input;input.jump=true;
+ float peak=0;
+ for(int i=0;i<105;i++){
+  jump.tick(city,input,1.f/120);input.jump=false;
+  peak=max(peak,jump.eyeH+jump.jump);
+ }
+ require(peak>1.82f&&peak<2.11f,"jump through ticket board");
+ for(float side:{-1.f,1.f}){
+  // The blade must clear a sprint on a slow renderer. Test the hold,
+  // lingering in the opening, reversing, and arrival after a clock jump.
+  ferry::pier::GateMotion motion;
+  auto probe=[&](float t,float z){motion.update(g,g.floor(.47f,z*side)+Y*1.63f,t);};
+  probe(0,4);require(motion.open==0,"gate open before approach");
+  Mesh closed;motion.draw(closed,g);
+  fitout::Passage lane(g.floor(.49f,-1.7f),g.floor(.49f,1.7f));
+  require(lane.obstructed(closed),"missing closed gate");
+  probe(.12f,2.73f);require(motion.open>0&&motion.open<1,"gate snapped open");
+  probe(.32f,1.31f);
+  require(motion.open==1&&motion.swing==-side,"gate swings into passenger");
+  Mesh open;motion.draw(open,g);
+  require(!open.transparent.empty(),"missing glass leaves");
+  for(float shift:{0.f,-.74f,.74f}){
+   auto a=g.floor(shift,side*1.46f),b=g.floor(shift,-side*1.46f);
+   require(!fitout::Passage(a,b).obstructed(open),"gate blade into open lane");
+   Walker w;w.place(city.surfacePoint(a),0);
+   for(int i=1;i<=55;i++){
+    auto p=mix(a,b,float(i)/55);
+    require(w.move(city,horiz(p-w.p))&&dist(p,w.p)<.012f&&w.mode==-1,"gate passage blocked");
+   }
+  }
+  probe(1.47f,.15f);probe(3.43f,-.89f);probe(4.31f,.23f);
+  require(motion.open==1&&motion.swing==-side,"gate closes on reversing passenger");
+  probe(5.33f,4);require(motion.open==1,"missing gate hold");
+  probe(5.84f,4);require(motion.open>0&&motion.open<1,"gate snapped shut");
+  probe(6.41f,4);require(motion.open==0,"gate still open");
+  probe(1800,.5f);require(motion.open==1,"arrival inside closed gate");
+  Walker w;w.place(city.surfacePoint(g.floor(0,side*.17f)),0);
+  bool stopped=false;
+  for(int j=0;j<26;j++)if(!w.move(city,g.r*(side*.054f))){stopped=true;break;}
+  require(stopped&&dist(w.p,g.p)<1.f,"walker through card reader");
+ }
+}
+
 void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
  auto&stop=walk.stop;
  city.tiles.clear();pedestrianTiles(city,stop.shore);pedestrianTiles(city,stop.gate);
@@ -167,6 +222,7 @@ void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
   routes.compose(k);
  }
  if(layer==61)upperStair(city,objects);
+ ticketGates(city,walk);
  for(auto&entry:city.tiles)for(auto&item:entry.second->bridges.elevated.parts)
   objects.push_back(std::move(item.second.m));
  auto lane=walk.line;lane[0]=stop.gate;
@@ -187,8 +243,7 @@ void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
    for(int k=1;k<=count;k++){
     auto p=mix(a,b,float(k)/count),q=w.p;
     bool ok=w.move(city,horiz(p-w.p));
-    float limit=walk.landing.empty()?.26f:.05f;
-    if(!ok||dist(w.p,p)>.02f||abs(w.p.y-q.y)>limit||w.mode!=-1){
+    if(!ok||dist(w.p,p)>.02f||abs(w.p.y-q.y)>.05f||w.mode!=-1){
      std::cerr<<stop.name<<" stopped at "<<q.x<<" "<<q.y<<" "<<q.z<<" to "<<p.x<<" "<<w.p.y<<" "<<p.z<<" layer "<<w.mode<<"\n";
      require(false,"disconnected pier");
     }

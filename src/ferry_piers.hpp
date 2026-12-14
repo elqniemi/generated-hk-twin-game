@@ -3,6 +3,8 @@
 #include "mesh.hpp"
 #include "pavement.hpp"
 #include "ferry_quay.hpp"
+#include "ferry_gate.hpp"
+#include "quays.hpp"
 
 namespace ferry {
 namespace pier {
@@ -77,6 +79,7 @@ struct Approach {
  vector<vec3> line,rim;
  using Row=array<vec3,5>;
  vector<Row> landing;
+ Gate ticket;
  vec3 lo{1e6},hi{-1e6};
 
  // The traffic-side landing stays tangent to the hull. The walk then
@@ -101,7 +104,13 @@ struct Approach {
           {-13102.88f,3.31f,3810.45f},{-13106.9f,3.61f,3797.92f},{-13110.1f,3.87f,3785.45f}});
    if(id==2)line.insert(line.end(),{point(hallStart,hallFloor),point(hallEnd,hallFloor)});
   }
-  line.push_back(stop.shore);
+  // The island streets run across the public landing. End the guards
+  // before the street, leaving the full lane clear of posts and flaps.
+  // San Hing Praya Street passes within 74 cm of the ferry reference.
+  bool island=end&&id!=2;
+  auto axis=unit(horiz(stop.shore-line.back()));
+  auto heel=stop.shore-axis*(island?(id?1.76f:2.84f):0.f);
+  line.push_back(heel);
   // One transverse vector per joint. The mesh, guard rails and player
   // all use these same mitres, including the return beside Lo Peng St.
   for(size_t i=0;i<line.size();i++){
@@ -110,24 +119,28 @@ struct Approach {
    auto r=out(left+right)*(half/(1.f+dot(left,right)));rim.push_back(r);
    lo=min(lo,line[i]-abs(r)-2.f);hi=max(hi,line[i]+abs(r)+2.f);
   }
+  ticket.place(line,stop.building==kowloon);
+  floor(ticket.p,ticket.p.y);
   // Leave the surveyed shore coordinates intact. Small fan-shaped
   // thresholds carry the passenger from the raised pier into the pavement.
   // At Pier 6 the nearest public paving stops 8 m before the ramp.
-  if(end&&id!=2)return;
-  float length=!end&&id==1?8.86f:2.26f;
+  float length=island?(id?1.76f:1.63f):id==1?8.86f:2.26f;
   int rows=int(ceil(length/.73f));
-  auto axis=unit(horiz(stop.shore-line[line.size()-2]));
   for(int j=0;j<=rows;j++){
    float s=length*j/rows;
    auto&row=landing.emplace_back();
    for(int i=0;i<5;i++){
     float u=.5f*i-1.f;
-    auto q=stop.shore+axis*s+rim.back()*(u*(1+.115f*s/length));
-    float h=apron(q,db.ground(q)+streets::top(3))+.017f;
-    q.y=mix(q.y,h,clamp(s/1.76f,0.f,1.f));
+    auto q=heel+axis*s+rim.back()*(u*(1+.115f*s/length));
+    float h=island?quays::walkHeight(q,streets::top(2)):apron(q,db.ground(q)+streets::top(3));
+    q.y=mix(q.y,h+.017f,clamp(s/min(length,1.76f),0.f,1.f));
     row[i]=q;lo=min(lo,q-.01f);hi=max(hi,q+.01f);
    }
   }
+ }
+ size_t shelterStart()const{
+  size_t end=line.size()-1;
+  return stop.building==kowloon?end:std::max(size_t(3),end-2);
  }
  bool near(vec3 q)const{return q.x>=lo.x&&q.x<=hi.x&&q.z>=lo.z&&q.z<=hi.z;}
  // Match the exact diagonal and floor triangles, including a change
@@ -152,6 +165,7 @@ struct Approach {
  }
  bool blocks(vec3 from,vec3 q)const{
   if(!near(q))return false;
+  if(ticket.blocks(from,q))return true;
   auto edge=[&](vec3 a,vec3 b){
    auto p=foot(q,a,b);float gap=dist(q,p);
    return gap<.26f&&abs(p.y-from.y)<.64f&&gap+.0001f<dist(from,foot(from,a,b));
@@ -166,6 +180,21 @@ inline const array<Approach,6>& approaches(){
  static const array<Approach,6> all{{{0,0},{0,1},{1,0},{1,1},{2,0},{2,1}}};
  return all;
 }
+
+struct GateDrive {
+ array<GateMotion,6> motion{};
+ template<class Lens>void draw(Mesh&m,const Lens&c,float time){
+  auto&locations=approaches();
+  for(size_t i=0;i<locations.size();i++){
+   auto&g=locations[i].ticket;
+   float gap=len2(g.p-c.eye);
+   if(gap>sq(115.f))continue;
+   motion[i].update(g,c.eye,time);
+   if(c.intersects(g.p-vec3(2,.12f,2),g.p+vec3(2,1.42f,2)))
+    motion[i].draw(m,g,gap<sq(37.f));
+  }
+ }
+};
 }
 inline float pierFloor(vec3 p,float baseline){
  baseline=pier::apron(p,baseline);
@@ -182,6 +211,32 @@ inline bool pierSupport(vec3 from,vec3 p,float&floor){
   if(walk.floor(p,level)&&abs(level-from.y)<.55f){floor=level;return true;}
  }
  return false;
+}
+// Eye clearance below the gate signs, hall lintels and lights. Only
+// consider passengers on this deck. The upper galleries cross it.
+inline float pierCeiling(vec3 p){
+ for(auto&walk:pier::approaches()){
+  float floor;
+  if(!walk.floor(p,floor)||abs(floor-p.y)>.355f)continue;
+  auto&g=walk.ticket;
+  if(abs(dot(p-g.p,g.d))<.51f&&abs(dot(p-g.p,g.r))<1.6f)
+   return g.p.y-p.y+g.signCenter-.5f*(g.signHeight+.075f)-.15f;
+  auto v=p-walk.stop.gate;
+  if(len2(horiz(v))<sq(5.f)){
+   float t=dot(v,unit(horiz(walk.line[1]-walk.stop.gate)));
+   if(abs(t-3.82f)<.5f)return 2.147f;
+   if(abs(t)<1.98f&&dot(v,out(walk.stop.axis))*walk.stop.side>1.f)return 2.15f;
+   if(abs(t)<4.59f)return 2.7f;
+  }
+  if(walk.stop.building==pier::kowloon){
+   auto t=dot(v,walk.stop.axis);
+   if(t>pier::hallStart-.43f&&t<pier::hallEnd+.43f)
+    return min(abs(t-pier::hallStart),abs(t-pier::hallEnd))<.445f?2.055f:2.48f;
+  }
+  for(size_t i=walk.shelterStart();i<walk.line.size();i++)
+   if(dist(p,foot(p,walk.line[i-1],walk.line[i]))<1.85f)return 2.64f;
+ }
+ return 1e6f;
 }
 
 // Cut just the passenger corridor through the Tsim Sha Tsui terminal.

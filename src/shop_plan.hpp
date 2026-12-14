@@ -20,7 +20,10 @@ struct Lot {
  float left=0,right=0;  // Street y at each corner of the entrance sill.
  float height(float x,float z)const{
   float u=clamp(.5f+(x-door)/(gap+.158f),0.f,1.f);
-  return mix(mix(left,right,u),p.y,clamp((z+ramp)/ramp,0.f,1.f));
+  float v=clamp((z+ramp)/ramp,0.f,1.f);
+  // Match the two triangles of the ramp, including a sloping pavement
+  // meeting a level threshold. The diagonal runs from (0,0) to (1,1).
+  return p.y+(1.f-max(u,v))*(left-p.y)+max(u-v,0.f)*(right-p.y);
  }
  bool measured=false,supermarket=false,seven=false;
  u32 id()const{return std::get<2>(key);}

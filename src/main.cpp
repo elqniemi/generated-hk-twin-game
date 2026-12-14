@@ -250,6 +250,16 @@ struct Harbour: Explore {
    if(!rooms.active()){
     city.update(player.p,true);
     auto*shop=options.position&&!options.floorSpecified&&options.room.empty()?streetShop():nullptr;
+    if(options.place==sevenEleven.code&&!options.position&&options.station.empty()&&!options.ride){
+     // The launch camera is farther back than the door sensor. Keep the
+     // named destination when the player starts straight in the aisle.
+     for(auto&[id,s]:city.stores.live)if(s->plan.seven&&dist(s->plan.entry(0),player.p)<5.f){
+      if(options.floorSpecified||!options.room.empty())
+       player.place(city.surfacePoint(s->plan.entry(-1.27f)),yawOf(-s->plan.n));
+      else shop=s.get();
+      break;
+     }
+    }
     if(shop&&visitShop(shop->plan,false)){
      player.yaw=options.yaw.value_or(player.yaw);
      player.pitch=options.pitch.value_or(player.pitch);

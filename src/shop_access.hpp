@@ -10,7 +10,7 @@ using Obstruction=streets::Obstruction;
 
 // Project a complete segment into the doorway's rectangular approach.
 // A post or corner at either end matters as much as the centre.
-inline bool strip(const Lot&lot,vec3 a,vec3 b,float padding,float outwards=1.36f){
+inline bool strip(const Lot&lot,vec3 a,vec3 b,float padding,float outwards=1.36f,float height=-1.f){
  auto x=lot.local(a),y=lot.local(b);
  float begin=0,end=1;
  auto clip=[&](float u,float v,float lo,float hi){
@@ -21,7 +21,8 @@ inline bool strip(const Lot&lot,vec3 a,vec3 b,float padding,float outwards=1.36f
   return begin<=end;
  };
  float r=padding+.429f;
- return clip(x.x,y.x,lot.door-r,lot.door+r)&&clip(x.z,y.z,-outwards-padding,.046f+padding);
+ return clip(x.x,y.x,lot.door-r,lot.door+r)&&clip(x.z,y.z,-outwards-padding,.046f+padding)&&
+        (height<0||clip(x.y,y.y,-height-.04f,lot.head()+.071f));
 }
 
 template<class Town>
@@ -30,9 +31,9 @@ bool entranceClear(const Town&city,Lot&lot){
  if(frontage::transit().hit(apron,lot.r,1.094f,-.79f,.68f,2.4f,true))return false;
  for(auto&[key,t]:city.tiles){
   if(t->lod!=2||dist(center(key),apron)>170.f)continue;
-  for(auto&o:t->shopLimits)if(strip(lot,o.a,o.b,o.radius))return false;
+  for(auto&o:t->shopLimits)if(strip(lot,o.a,o.b,o.radius,1.36f,o.height))return false;
   for(auto&o:t->posts.items)
-   if(strip(lot,o.p-o.halfSpan,o.p+o.halfSpan,o.radius()))return false;
+   if(strip(lot,o.p-o.halfSpan,o.p+o.halfSpan,o.radius(),1.36f,o.height()))return false;
   for(auto&o:t->bridges.barriers){
    auto p=foot(apron,o.a,o.b);
    if(p.y+o.base<lot.p.y+2.2f&&p.y+o.top>lot.p.y&&strip(lot,o.a,o.b,o.width))return false;

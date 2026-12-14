@@ -84,14 +84,16 @@ struct RoomMesh {
   }
   float a=v.gap+.158f,x=v.door;
   auto l=::at(p(x-a*.5f,0,-Lot::ramp),v.left),r=::at(p(x+a*.5f,0,-Lot::ramp),v.right);
-  auto b=p(x-a*.5f,.008f,0),c=p(x+a*.5f,.008f,0);
+  auto b=p(x-a*.5f,0,0),c=p(x+a*.5f,0,0);
   m.quad(l,r,c,b,{0x968e82,STONE},{0,0},{a*.59f,.38f});
   // Follow the measured crossfall all the way to the end of the ramp.
   m.quad(l-Y*.231f,b-Y*.231f,b,l,{0x716b64,STONE});
   m.quad(c-Y*.231f,r-Y*.231f,r,c,{0x716b64,STONE});
   for(float t:{.067f,.21f,.31f}){
    float k=.015f;
-   m.quad(mix(l,b,t)+Y*.003f,mix(r,c,t)+Y*.003f,mix(r,c,t+k)+Y*.003f,mix(l,b,t+k)+Y*.003f,edge);
+   auto low=mix(l,c,t)+Y*.003f,high=mix(l,c,t+k)+Y*.003f;
+   m.quad(mix(l,b,t)+Y*.003f,low,high,mix(l,b,t+k)+Y*.003f,edge);
+   m.quad(low,mix(r,c,t)+Y*.003f,mix(r,c,t+k)+Y*.003f,high,edge);
   }
   box(x,.005f,.067f,a,.018f,.183f,metal);
   for(float z:{.02f,.071f,.121f})box(x,.014f,z,a-.051f,.009f,.014f,edge);

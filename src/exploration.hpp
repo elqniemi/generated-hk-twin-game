@@ -109,7 +109,16 @@ struct Explore{
   }
   vec3 p=db.floorPoint({t.x,0,t.z});
   if(t.code=="choi-hung")p.y=choi_hung::level;
-  if(t.code==sevenEleven.code)p=city.surfacePoint(p);
+  if(t.code==sevenEleven.code){
+   auto k=key(p);auto it=city.tiles.find(k);
+   if(it!=city.tiles.end()&&it->second->lod==2)p=city.surfacePoint(p);
+   else{
+    // At cold start the camera has not streamed the pavement yet.
+    // Read just the ground grid so the first step stays on the kerb.
+    streets::Map pavement;pavement.load(k,false,true);
+    p.y+=streets::top(pavement.atPoint(p));
+   }
+  }
   if(t.code=="macchina")p=macchina::place({macchina::door,0,-2.62f}),p=city.surfacePoint(p);
   player.place(p,t.yaw,t.code=="choi-hung"?-3:-1);player.pitch=t.pitch;
   if(t.altitude>0){

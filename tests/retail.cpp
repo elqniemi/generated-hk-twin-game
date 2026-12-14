@@ -60,14 +60,56 @@ void neighbourhood(City&city,vec3 p){
   auto&t=city.tiles[k];if(t)continue;
   t=std::make_unique<Tile>();t->k=k;t->lod=2;
   t->buildings=highways::streetBlocks(k);t->roads=highways::load(k);
+  t->buildings.erase(std::remove_if(t->buildings.begin(),t->buildings.end(),natureOpenBay),t->buildings.end());
   t->loops=db.traffic.load(k);t->survey.load(k);t->bank.load(k);t->bank.fit(t->buildings);
+  t->bank.filter(t->roads);
   streets::Layout{t->survey,{}}.physical(t->roads,t->posts.items,t->shopLimits);
+  bearings::survey().collision(k,[&](vec3 a,vec3 b,float radius,float height){
+   t->shopLimits.push_back({a,b,radius,height});
+  });
   t->footway.build(t->posts.items,t->shopLimits);
   t->bridges.ensure(k);
   t->survey.discardVectors();
  }
  p=city.surfacePoint(p);
  city.stores.collect(city,City::focusOf(p),p+Y*1.63f);
+}
+
+// Optional citywide replay. Only a small neighbourhood of survey and
+// collision tiles is resident, with no textures, graphics driver or GL.
+void grocers(){
+ Explore game;auto&city=game.city;
+ game.rooms.init();surface::load();skyline.init();
+ int surveyed=0,allotted=0,active=0,sevens=0,markets=0;
+ std::set<StoreId> visited;
+ for(auto&tile:db.blocks.index)for(auto&f:db.blocks.load(tile.first)){
+  if(f.sub==3||f.sub>=10||f.p.size()<3)continue;
+  for(auto&s:f.shops)if(retail::sevenEleven(upperAscii(s.name)))++surveyed;
+  for(auto&shop:allot(f,Architecture(f))){
+   if(!shop.measured||shop.trade!=Grocery||!visited.insert(shop.key).second)continue;
+   ++allotted;
+   if(city.tiles.size()>18)for(auto it=city.tiles.begin();it!=city.tiles.end();){
+    if(dist(center(it->first),shop.p)>240.f)it=city.tiles.erase(it);
+    else ++it;
+   }
+   neighbourhood(city,shop.p);
+   auto&street=city.stores;
+   auto found=street.live.find(shop.key);
+   if(found==street.live.end())continue;
+   auto&site=*found->second;auto&v=site.plan;
+   auto start=city.surfacePoint(v.entry(-1.27f));
+   auto&w=game.player;w.place(start,yawOf(-v.n));
+   site.door={};street.tick(start,.57f);
+   check(site.door.open()==1.f,"grocery entrance sensor missed walker");
+   if(!w.move(city,-v.n*2.26f)||street.inside(w.p)!=&site||
+      !w.move(city,v.n*2.26f)||dist(w.p,start)>.01f)
+    throw std::runtime_error("blocked shop "+to_string(f.id)+" "+v.name);
+   ++active;sevens+=v.seven;markets+=v.supermarket;
+  }
+ }
+ std::cout<<active<<" mapped grocery round trips ("<<allotted<<" candidate bays), "
+          <<sevens<<" 7-Elevens ("<<surveyed<<" survey labels), "<<markets<<" supermarkets\n";
+ check(active>650&&sevens>350&&markets>145,"lost a district of mapped groceries");
 }
 
 size_t geometry(const Plan&v,int lod){
@@ -95,6 +137,9 @@ void obstruction(City&city,const Plan&v){
  // A pole can move the door within the bay, without moving the survey.
  auto site=Lot(v);
  auto pole=v.entry(-.62f);
+ tile.shopLimits.push_back({pole+Y*4.f,pole+Y*4.f,.17f});
+ check(entranceClear(city,site),"unrelated upper-level obstacle closes entrance");
+ tile.shopLimits.pop_back();
  tile.shopLimits.push_back({pole,pole,.17f});
  check(!entranceClear(city,site),"post blocks the entrance");
  check(fitStreet(city,site)&&abs(v.door-site.door)>.614f,"did not use the other hand of the door");
@@ -235,8 +280,11 @@ void walk(Explore&game,retail::Shop&shop,bool automatic){
 void approach(Explore&game){
  auto&city=game.city;auto&street=city.stores;
  vec3 pos{::sevenEleven.x,0,::sevenEleven.z};
+ game.visitPlace(::sevenEleven);
+ auto cold=game.player.p;
  neighbourhood(city,pos);
  auto start=city.surfacePoint(pos),dir=forward(::sevenEleven.yaw);
+ check(distance(start,cold)<.003f,"launcher height differs from streamed footway");
  check(streets::raised(city.tiles.at(key(start))->survey.atPoint(start)),"store spawn is in road");
  for(int q:{0,1,2,3}){
   city.quality=q;street.clear();
@@ -323,6 +371,7 @@ void local(){
 int main(int argc,char**argv){
  db.init();
  if(argc==2&&string(argv[1])=="--world")world();
- else{check(argc==1,"usage: harbour_retail [--world]");local();}
+ else if(argc==2&&string(argv[1])=="--grocers")grocers();
+ else{check(argc==1,"usage: harbour_retail [--world|--grocers]");local();}
  return 0;
 }

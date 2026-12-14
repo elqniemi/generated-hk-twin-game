@@ -20,6 +20,12 @@ uniform float inner;
 uniform int inside,numLights,numHoles;
 uniform vec4 lights[24],power[24];
 uniform vec2 shopAxis[24];
+uniform uvec3 lightMasks[16];
+uint lightsAt(vec3 delta){
+ if(numLights<=4)return (1u<<uint(numLights))-1u;
+ ivec3 cell=ivec3(clamp(delta*vec3(.25,.5,.25)+8.,0.,15.));
+ return lightMasks[cell.x].x&lightMasks[cell.y].y&lightMasks[cell.z].z;
+}
 uniform int doorCount;
 uniform vec4 doors[24];
 uniform vec4 holes[24],limits[24];
@@ -829,9 +835,15 @@ void main(){
    reflection*=lampReach;
   }
  }
- if(dist<68.){
-  for(int i=0;i<24;i++){
-   if(i>=numLights)break;
+ if(dist<68.&&numLights>0){
+  uint nearby=lightsAt(-delta);
+  for(int pass=0;pass<24;pass++){
+   if(nearby==0u)break;
+   // The exponent of a single set bit is its exact index in both
+   // GLSL 330 and ES 300. Keep the original accumulation order.
+   uint bit=nearby&(~nearby+1u);
+   nearby^=bit;
+   int i=int(floatBitsToUint(float(bit))>>23u)-127;
    vec3 d=lights[i].xyz-P;
    float span=power[i].w;
    float aperture=1.;

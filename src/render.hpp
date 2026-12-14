@@ -50,6 +50,7 @@ struct Shader{
 #include "district.hpp"
 #include "illumination.hpp"
 #include "irradiance.hpp"
+#include "light_masks.hpp"
 struct RectHole{vec3 center,r;float hw,hd,lo,hi;};
 #include "occlusion.hpp"
 struct Camera{
@@ -396,7 +397,7 @@ struct Renderer{
   };
   if(climate().day>=.6f)
    ls.erase(std::remove_if(ls.begin(),ls.end(),[](auto&l){return l.downlight;}),ls.end());
-  int n=min(int(ls.size()),quality==0?4:quality==1?12:24);
+  int n=min(int(ls.size()),quality==0?4:quality==1?12:LightMasks::limit);
   std::partial_sort(ls.begin(),ls.begin()+n,ls.end(),[&](const Light&a,const Light&b){
    float d=cost(a),e=cost(b);if(d!=e)return d<e;
    if(a.p.x!=b.p.x)return a.p.x<b.p.x;
@@ -406,8 +407,10 @@ struct Renderer{
   array<vec4,24> a,b;
   array<vec2,24> axes;
   bool panels=false;
+  LightMasks masks;
   for(int i=0;i<n;++i){
    const auto&l=ls[i];
+   if(n>4)masks.insert(i,l,cam.eye);
    float span=l.span();
    // The fourth power component tags point lights (0), window half
    // widths (>0), and downlights (-1, or -2..-5 for a shadow tile).
@@ -419,6 +422,7 @@ struct Renderer{
   }
   world.set("numLights",n);
   if(n){
+   if(n>4)glUniform3uiv(world.loc("lightMasks"),LightMasks::bins,masks.bits.data());
    glUniform4fv(world.loc("lights"),n,value_ptr(a[0]));
    glUniform4fv(world.loc("power"),n,value_ptr(b[0]));
    if(panels)glUniform2fv(world.loc("shopAxis"),n,value_ptr(axes[0]));

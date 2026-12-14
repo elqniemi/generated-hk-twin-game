@@ -99,7 +99,8 @@ def plates(dest, names, binary):
     dest.mkdir(exist_ok=True, parents=True)
     for name in names:
         tmp = dest/f'{name}-pending.png'
-        args = [binary, '--size', '1280', '720', '--quality', '3', '--samples', '6',
+        size = ('1920', '1080') if name=='last' else ('1280','720')
+        args = [binary, '--size', *size, '--quality', '3', '--samples', '6',
                 '--mute', '--no-hud', *shlex.split(PLATES[name]), '--capture', tmp]
         env = dict(os.environ, HARBOUR_TAKE='portrait' if name == 'last' else '')
         sp.run(args, cwd=ROOT, env=env, check=True)
@@ -159,6 +160,7 @@ def main():
     parser.add_argument('--binary', type=Path, default=BINARY)
     parser.add_argument('--out', type=Path, default=OUT)
     parser.add_argument('--movie', type=Path, default=FILM)
+    parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--force', action='store_true')
     a = parser.parse_args()
     timeline = edit()
@@ -170,7 +172,7 @@ def main():
         plates(dest/'plates', a.only or list(PLATES), binary)
     elif a.stage == 'finish':
         from one_frame_lab import develop
-        develop(timeline, dest/'shoot', a.movie.resolve())
+        develop(timeline, dest/'shoot', a.movie.resolve(), a.workers, a.force)
     else:
         pos = 0
         for scene in timeline:

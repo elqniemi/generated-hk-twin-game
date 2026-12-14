@@ -83,7 +83,14 @@ struct Recording {
 #endif
   pcm.open(audio,std::ios::binary);
   if(!pcm)throw std::runtime_error("Could not write film audio");
-  sound.enabled=!mute;sound.legacySeed=seed;sound.speech.load("data/sound.hk",db.stations);
+  sound.enabled=!mute;sound.legacySeed=seed;
+#ifdef HARBOUR_FILM_MASTER
+  // Keep the train, street, shoes and rain as separate location sound
+  // for the wordless short. Exclude both conversations and station PA.
+  const char*take=std::getenv("HARBOUR_TAKE");
+  if(!(take&&*take))
+#endif
+  sound.speech.load("data/sound.hk",db.stations);
   sound.active=true;
  }
  static Controls drivingInput(char code){

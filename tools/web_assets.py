@@ -6,12 +6,12 @@ import re
 CHUNK=4*1024*1024
 SCRIPT="""<script>
 (async function(){
- const total=__LENGTH__,block=__BLOCK__,count=Math.ceil(total/block);
+ const total=__LENGTH__,ends=__ENDS__,count=ends.length;
  const checksums=__CHECKSUMS__;
  let bytes=new Uint8Array(total),loaded=0,next=0;
  async function work(){
   while(next<count){
-   const i=next++,start=i*block;
+   const i=next++,start=i?ends[i-1]:0;
    for(let attempt=0;;attempt++){
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),60000);
@@ -19,7 +19,7 @@ SCRIPT="""<script>
      const r=await fetch(__BLOCK_URL__,{cache:attempt?'reload':'force-cache',signal:controller.signal});
      if(!r.ok)throw Error('HTTP '+r.status);
      const data=new Uint8Array(await r.arrayBuffer());
-     if(data.length!==Math.min(total-start,block))throw Error('Incomplete file');
+     if(data.length!==ends[i]-start)throw Error('Incomplete file');
      if(globalThis.crypto&&crypto.subtle){
       const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
       const hex=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
@@ -47,16 +47,48 @@ SCRIPT="""<script>
 })().catch(err=>failure('Download interrupted. Reload to resume. '+err.message));
 </script>"""
 
+def block_ends(data, program):
+    """Restart 4 MiB blocks after shader groups.
+
+    Emscripten concatenates files. A one-byte change in GLSL would otherwise
+    invalidate every subsequent block, including whole terrain and street
+    packs. Respect the byte positions in the generated metadata. Other
+    metadata formats can safely fall back to uniform blocks.
+    """
+    marks = []
+    entries = re.finditer(rb'"?filename"?\s*:\s*"([^"]+)"\s*,\s*"?start"?\s*:\s*(\d+)\s*,\s*"?end"?\s*:\s*(\d+)', program)
+    for entry in entries:
+        name, start, end = entry.groups()
+        if not name.endswith((b'.glsl', b'.frag', b'.vert')):
+            continue
+        start, end = int(start), int(end)
+        if not 0 <= start < end <= len(data):
+            continue
+        if marks and marks[-1] == start:
+            marks[-1] = end
+        elif not marks or marks[-1] < start:
+            marks.append(end)
+    cuts = [0]
+    for end in [*marks, len(data)]:
+        cuts.extend(range(cuts[-1]+CHUNK, end, CHUNK))
+        if cuts[-1] != end:
+            cuts.append(end)
+    return cuts[1:]
+
+
 def snapshot(root, *, static=False):
     """Only these six build outputs are inputs. Do not copy the build tree."""
     data=(root/'harbour.data').read_bytes()
     html=(root/'harbour.html').read_text(encoding='utf-8')
     digest=lambda b:hashlib.sha256(b).hexdigest()
-    sums=[digest(data[i:i+CHUNK]) for i in range(0,len(data),CHUNK)]
+
     program=(root/'harbour.js').read_bytes()
     wasm=(root/'harbour.wasm').read_bytes()
     if not data or not wasm.startswith(b'\x00asm') or b'getPreloadedPackage' not in program:
         raise ValueError('Expected a complete Harbour WebGL build')
+    ends=block_ends(data,program)
+    parts=[data[start:end] for start,end in zip([0]+ends,ends)]
+    sums=[digest(part) for part in parts]
     version=digest(program+wasm)
     # Group JS and Wasm in one content-addressed directory. Emscripten
     # resolves the companion Wasm file beside the script. With static hosting
@@ -71,7 +103,7 @@ def snapshot(root, *, static=False):
         script='harbour.js?build='+version[:16]
         locate=f"Module.locateFile=(path,base)=>base+path+'?build={version[:16]}';"
         chunk_url="'world-'+i+'.bin?data='+checksums[i].slice(0,16)"
-    js=(SCRIPT.replace('__LENGTH__',str(len(data))).replace('__BLOCK__',str(CHUNK))
+    js=(SCRIPT.replace('__LENGTH__',str(len(data))).replace('__ENDS__',str(ends))
         .replace('__CHECKSUMS__',repr(sums)).replace('__BLOCK_URL__',chunk_url)
         .replace('__LOCATE__',locate).replace('__SCRIPT__',script))
     html,n=re.subn(r'<script\s+[^>]*src="(?:\./)?harbour\.js"[^>]*>\s*</script>',lambda _:js,html)
@@ -87,7 +119,7 @@ def snapshot(root, *, static=False):
         files[prefix+name]=(blob,mime,False)
         if not static:
             files[name+'.gz']=(gzip.compress(blob,compresslevel=3,mtime=0),mime,True)
-    for i,offset in enumerate(range(0,len(data),CHUNK)):
+    for i,part in enumerate(parts):
         name=f'assets/world/{sums[i]}.bin' if static else f'world-{i}.bin'
-        files[name]=(data[offset:offset+CHUNK],'application/octet-stream',False)
+        files[name]=(part,'application/octet-stream',False)
     return files

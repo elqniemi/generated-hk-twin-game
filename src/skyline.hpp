@@ -1,6 +1,7 @@
 #pragma once
 #include "metro.hpp"
 #include "skyline_wheel.hpp"
+#include "skyline_sectors.hpp"
 #include "skyline_detail.hpp"
 #include "skyline_piers.hpp"
 #include "skyline_harbour.hpp"
@@ -194,10 +195,13 @@ struct Skyline {
  map<u32,Landmark> landmarks;
  struct Cell { Cluster geo;int detail=-1,local=-1; };
  map<Key,Cell> visible;
+ skyline_sectors::Index sectors;
+ map<Key,skyline_sectors::Batch> batches;
  bool initialized=false;
  void init(){
   if(initialized)return;
   sky.open("skyline");models.open("landmarks");
+  skyline_sectors::partition(sectors,sky);
   for(auto&s:split(slurp("data/landmarks.txt"),'\n')){
    auto t=split(s,'\t');if(t.size()!=11)throw std::runtime_error("Invalid model table");
    auto id=u32(stoul(t[0]));auto&o=landmarks[id];
@@ -321,7 +325,7 @@ struct Skyline {
   cell.detail=lod;cell.local=local;cell.geo.bake();
  }
  void reset(){
-  visible.clear();
+  visible.clear();batches.clear();
   wheel.release();clock.release();pierClock.release();accents.clear();
   for(auto&entry:landmarks)entry.second.release();
  }
@@ -350,7 +354,6 @@ struct Skyline {
  void draw(Renderer&r,Pass pass=Pass::Full,vec3 anchor=vec3(0)){
   const auto&cam=r.cam;
   auto eye=cam.eye;
-  auto key=::key(eye/3.f);
   auto focus=round(eye/vec3(4,16,4))*vec3(4,16,4);
   float limit=sight::skylineRange(r.quality);
   // Very distant buildings have less than one percent contrast in a
@@ -389,24 +392,51 @@ struct Skyline {
     accents[s.layer].draw(r,s.layer);
   }
   if(pass==Pass::Nearby)return;
+  using namespace skyline_sectors;
+  // Retain a small overlap so a single step back across a cell boundary
+  // never triggers a full decode. A teleport releases both representations.
   for(auto it=visible.begin();it!=visible.end();){
-   if(dist(center(it->first)*3.f,eye)>limit+590)it=visible.erase(it);else ++it;
+   if(dist(center(it->first)*3.f,eye)>min(limit+590,4600.f))it=visible.erase(it);else ++it;
   }
-  int rad=int(ceil(limit/480.f));
+  for(auto it=batches.begin();it!=batches.end();){
+   float d=dist(midpoint(it->first),eye);
+   if(d>limit+1100||d<3260)it=batches.erase(it);else ++it;
+  }
   r.world.set("inner",inner);
-  for(int i=key.first-rad;i<=key.first+rad;i++)for(int j=key.second-rad;j<=key.second+rad;j++){
-   Key k{i,j};
-   if(!sky.index.count(k))continue;
-   vec3 p=center(k)*3.f;
-   float distance=dist(p,cam.eye);
-   if(distance>limit||distance<inner-360)continue;
-   if(!cam.intersects(p-vec3(340,14,340),p+vec3(340,650,340)))continue;
-   int mask=covered(k,focus,r.quality);
-   if(mask==511&&distance<162)continue;
-   auto&slot=visible[k];
-   int lod=distance<(r.quality==0?805:r.quality==3?2020:1710)?2:distance<(r.quality==0?1350:2930)?1:0;
-   if(slot.detail!=lod||slot.local!=mask)bake(slot,k,lod,mask);
-   if(slot.geo.visible(cam,limit+456))r.draw(slot.geo.gpu);
+  // A few piers span multiple cells. These bounds cover the complete
+  // source atlas, including its longest overhang (checked by view_distance).
+  constexpr vec3 low(1115,80,1115),high(1115,1080,1115);
+  for(auto&[sector,cells]:sectors){
+   vec3 mid=midpoint(sector);
+   if(dist(mid,eye)>limit+680||!cam.intersects(mid-low,mid+high))continue;
+   if(remote(sector,focus)){
+    auto [slot,cold]=batches.try_emplace(sector);
+    if(cold){
+     Mesh mesh;
+     for(auto k:cells)for(auto&f:sky.load(k))block(mesh,f,0);
+     slot->second.upload(mesh,mid);
+    }
+    continue;
+   }
+   for(auto k:cells){
+    vec3 p=center(k)*3.f;
+    float distance=dist(p,cam.eye);
+    if(distance>limit||distance<inner-360)continue;
+    if(!cam.intersects(p-vec3(632,80,632),p+vec3(632,1080,632)))continue;
+    int mask=covered(k,focus,r.quality);
+    if(mask==511&&distance<162)continue;
+    auto&slot=visible[k];
+    int lod=distance<(r.quality==0?805:r.quality==3?2020:1710)?2:distance<(r.quality==0?1350:2930)?1:0;
+    if(slot.detail!=lod||slot.local!=mask)bake(slot,k,lod,mask);
+    if(slot.geo.visible(cam,limit+456))r.draw(slot.geo.gpu);
+   }
   }
+  // Draw only one representation at the transition. Use a single state
+  // change for the entire distant pass, after closer opaque geometry.
+  glUniform1i(r.inst,0);
+  for(auto&[sector,batch]:batches){
+   if(remote(sector,focus)&&dist(midpoint(sector),eye)<=limit+680)batch.draw(r,limit);
+  }
+  r.global();
  }
 } skyline;

@@ -63,13 +63,14 @@ struct Architecture : townscape::Finish {
    if(screen==townscape::Visor)spandrel=.296f;
    if(screen==townscape::Frame)bayWidth=rng.range(1.59f,1.98f);
   }else if(!curtain&&!arcade&&style==0){
+   bayWidth=residentialPitch(bayWidth,rng);
    switch(skin){
     case townscape::Canvas:
-     balcony=.09f;bayWidth=rng.range(2.42f,2.93f);opening=.764f;spandrel=.39f;break;
+     balcony=.09f;opening=.764f;spandrel=.39f;break;
     case townscape::Loggia:
-     balcony=.64f;bayWidth=rng.range(2.93f,3.54f);opening=.841f;spandrel=.29f;break;
+     balcony=.64f;opening=.841f;spandrel=.29f;break;
     case townscape::Ribbon:
-     balcony=.02f;bayWidth=rng.range(3.12f,3.68f);opening=.884f;spandrel=.413f;break;
+     balcony=.02f;opening=.884f;spandrel=.413f;break;
     case townscape::Ceramic:mat=MOSAIC;opening=.793f;spandrel=.34f;break;
     case townscape::Piers:opening=.738f;spandrel=.304f;break;
     case townscape::Plain:break;

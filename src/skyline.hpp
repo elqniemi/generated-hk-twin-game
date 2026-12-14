@@ -262,6 +262,9 @@ struct Skyline {
   float cutoff=lod==2?6.f:lod==1?(shore?12.f:32.f):78.f;
   if(h<cutoff&&!podium)return;
   auto roof=f.p;
+  // A skyline ring stores edge deltas in Y. Street features passed by
+  // interior views have road classes there instead. Neither is a height.
+  for(auto&v:roof)v.y=0;
   vec3 center(0);float longest=0,area=0;vec3 axis=X;
   for(size_t j=0;j<roof.size();++j){
    auto p=roof[j],q=roof[(j+1)%roof.size()];
@@ -281,7 +284,8 @@ struct Skyline {
   float pitch=storeys?h/storeys:0;
   bool valid=pitch>(glass?2.74f:2.46f)&&pitch<(glass?4.94f:4.14f);
   int floors=clamp(valid?storeys:int(round(h/(glass?3.75f:3.08f))),1,120);
-  float bay=glass?finish.towerPitch():rng.range(2.42f,3.54f);
+  float bay=glass?finish.towerPitch():finish.residentialPitch(f.id);
+  if(!glass)rng.next(); // preserve existing roof setback choices
   // A small recessed plant room gives a stepped profile within the
   // published height. Skip narrow and irregular sites without enough roof.
   float setback=0;
@@ -309,12 +313,14 @@ struct Skyline {
   float top=f.b-setback,bottom=f.a-(podium||f.a<14?4.f:1.55f);
   for(auto&p:roof)p=at(p,top);
   m.polygon(roof,{},Paint(mix(tint,vec3(.49f),.65f),45));
+  int source=-1;
   for(size_t j=0;j<roof.size();j++){
    auto p=roof[j],q=roof[(j+1)%roof.size()];
    float w=dist(p,q),bays=max(1.f,round(w/bay));
    vec3 c=tint;
    if(w<3.6f)c*=.78f;
-   u32 edge=hash32(f.id^hash32(u32(j)+174));
+   source+=1+(f.k==15?int(f.p[j].y):0);
+   u32 edge=hash32(f.id^hash32(u32(source)+174));
    vec2 address=glass?finish.towerAddress(edge):
                 vec2(256+4*((edge>>8)%67),512*(1+int(finish.skin))+4*((edge>>16)%71));
    m.quad(at(q,bottom),at(p,bottom),p,q,{c,45,occupancy},address,

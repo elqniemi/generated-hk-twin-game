@@ -171,6 +171,21 @@ struct Finish {
   constexpr u32 colours[]={0xffcb8d,0x88cff1,0x99dbd3,0xffd9ba,0xb7c9f8,0xf6a37f,0x9ac4ff,0xfbefe1};
   return rgb(colours[pattern]);
  }
+ float residentialPitch(float base,RNG& rng)const{
+  if(skin==Canvas)return rng.range(2.42f,2.93f);
+  if(skin==Loggia)return rng.range(2.93f,3.54f);
+  if(skin==Ribbon)return rng.range(3.12f,3.68f);
+  return base;
+ }
+ float residentialPitch(u32 building)const{
+  // Recover the existing street draws for the skyline only. The first
+  // three choose the finish, AC rate and balcony type.
+  RNG rng(building);
+  for(int j=0;j<3;j++)rng.next();
+  float base=rng.range(2.46f,3.54f);
+  rng.next();rng.next(); // opening and spandrel before a skin override
+  return residentialPitch(base,rng);
+ }
  float towerPitch()const{
   float u=pattern*(1.f/7.f);
   return screen==Fluted?mix(1.22f,1.53f,u):screen==Frame?mix(1.59f,1.98f,u):mix(1.31f,1.88f,u);

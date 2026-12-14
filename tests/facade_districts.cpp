@@ -105,6 +105,47 @@ void cladding(){
  }
 }
 
+void registration(bool all){
+ Pack sky;sky.open("skyline");
+ int exact=0,reindexed=0,matched=0;
+ for(auto&entry:sky.index){
+  auto k=entry.first;
+  if(!all&&(abs(k.first)>1||abs(k.second)>1))continue;
+  array<vector<Feature>,9> tiles;
+  for(const auto&f:sky.load(k)){
+   int slot=(f.flags>>8)&15;
+   auto& cell=tiles.at(slot);
+   if(cell.empty())cell=db.blocks.load({3*k.first+slot%3,3*k.second+slot/3});
+   auto original=std::find_if(cell.begin(),cell.end(),[&](const Feature&o){
+    return o.id==f.id&&o.sub==f.sub&&o.a==f.a&&o.b==f.b;
+   });
+   require(original!=cell.end(),"missing parent survey");
+   auto& outline=original->p;
+   Architecture t(*original);
+   Mesh m;Skyline::block(m,f,2);
+   require(m.v.size()>=4*f.p.size(),"missing residential ring");
+   size_t base=m.v.size()-4*f.p.size();
+   int source=-1;
+   for(size_t j=0;j<f.p.size();j++){
+    source+=1+int(f.p[j].y);
+    require(source>=0&&source<int(outline.size()),"edge delta escaped original survey");
+    auto a=flat(f.p[j]),b=flat(f.p[(j+1)%f.p.size()]);
+    if(a!=flat(outline[source])||b!=flat(outline[(source+1)%outline.size()]))continue;
+    exact++;reindexed+=int(j)!=source;
+    if(t.publicUse||t.gallery||t.arcade||(!t.curtain&&t.style!=0))continue;
+    Edge e(*original,source,t);
+    vec2 grid=t.curtain?frontage::towerGrid(e,t):frontage::roomGrid(e)+vec2(0,512*(1+int(t.skin)));
+    auto corner=m.v.at(base+4*j+3).uv;
+    require(grid==corner,"distant room circuit moved");
+    require(m.v.at(base+4*j+2).uv.x-corner.x==frontage::modules(e,t),"distant window spacing drifted");
+    matched++;
+   }
+  }
+ }
+ require(exact>300&&reindexed>100&&matched>200,"insufficient skyline registration coverage");
+ std::cout<<exact<<" retained survey edges, "<<reindexed<<" renumbered, "<<matched<<" aligned apartment or office circuits\n";
+}
+
 void wings(){
  auto f=building({550,-104});Architecture t(f);Edge e(f,0,t);
  e.shop=true;
@@ -312,6 +353,7 @@ void scan(){
 int main(int argc,char** argv){
  try{
   db.init();geography();cladding();wings();fittings();workplaces();roofPads();signs();
+  registration(argc>1);
   if(argc>1&&string(argv[1])=="--scan")scan();
   std::cout<<"District facade checks passed\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

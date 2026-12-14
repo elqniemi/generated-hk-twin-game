@@ -75,12 +75,13 @@ The standalone checks exercise every shop class, ordinary and restricted display
 
 At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,634 retail rows, 202,025 slots and 10,266 mapped shop labels. The transit checks cover 639 portals, 4,656 public flight segments and 10,840 stop flags. Of 652 slots that intersect a public entry, 300 retain space for a narrower display. These counts refer to the current data snapshot.
 
-The district tests check seeded variation, projecting wings, sign and roof bounds, gallery and factory fittings, and the shared landing at Sai Ying Pun exit C. The optional scan compares 24,573 simplified skyline outlines with their corresponding street buildings. It also checks the actual overhanging meshes against terrain. The sign scan checks terrain below the blade overhangs. The separate scenery test checks swept road and walkway envelopes, including elevated crossings.
+The district tests check seeded variation, projecting wings, sign and roof bounds, gallery and factory fittings, and the shared landing at Sai Ying Pun exit C. The optional `--grid` pass walks 24,572 skyline outlines, reconstructs their source edge numbers and checks apartment and office addresses against the street meshes. Of 81,686 exact edge matches, 42,857 have changed index after simplification. The `--scan` pass adds the district finish comparison and terrain checks below projecting signs. The separate scenery test checks swept road and walkway envelopes, including elevated crossings.
 
 ```sh
 cmake --build build --target harbour_facade_districts harbour_facade harbour_facade_light harbour_scenery_clearance
 build/harbour_facade_light
 build/harbour_scenery_clearance
+build/harbour_facade_districts --grid
 build/harbour_facade_districts --scan
 build/harbour_facade --scan
 ```

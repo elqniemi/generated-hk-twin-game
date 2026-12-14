@@ -106,7 +106,7 @@ struct Explore{
   reset();
   escalator.select(escalator.mode,false);
   player.place(hillside::start(),hillside::yaw(),-3);
-  player.pitch=hillside::direction<0?-.255f:.045f;
+  player.pitch=hillside::direction<0?-.12f:-.08f;
   ui.notify(string("Mid-Levels    /    ")+escalator.label()+"    ·    Esc to change");
  }
  bool lowerLift()const{
@@ -825,7 +825,8 @@ struct Explore{
    sub=string(surface::mode(line.kind))+"    /    "+line.code+"    ·    "+integer(int(surfaceRide.state.speed*3.6f+.5f))+" km/h";
    prompt=surfaceRide.prompt();
   }else if(auto*m=player.mode==-3&&!player.flying?hillside::underfoot(player.p):nullptr){
-   sub=string("Mid-Levels    /    ")+to_string(m->number)+(m->travelator()?"T":"E")+"   ·   "+hillside::Timetable::status(m->sign());
+   auto heading=m->hollywood()&&m->sign()?(m->sign()>0?"Shelley Street":"Hollywood Road"):hillside::Timetable::status(m->sign());
+   sub=string("Mid-Levels    /    ")+to_string(m->number)+(m->travelator()?"T":"E")+"   ·   "+heading;
    prompt=m->sign()?"Stand to ride    ·    W to walk":"Esc    Mid-Levels service";
   }else if(!drive.active&&!player.flying&&!rooms.active()&&!riding()&&ozone::inside(player.p)){
    sub=string("Ozone    /    Level 118    ·    ")+(ozone::terrace(player.p)?"Terrace":"The Ritz-Carlton");

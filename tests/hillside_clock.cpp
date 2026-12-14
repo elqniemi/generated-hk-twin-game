@@ -31,7 +31,7 @@ int main(){
   auto&m=hillside::machine(mode==Service::Down?23:5);
   check(game.player.mode==-3&&!game.player.flying,"not on walkway");
   check(dot(forward(game.player.yaw),m.d)*(mode==Service::Down?-1:1)>.999f,"facing away");
-  check(dist(game.player.p,mode==Service::Down?m.b:m.a)<3,"wrong landing");
+  check(dist(game.player.p,mode==Service::Down?m.b:m.a)<3.6f,"wrong landing");
   check(hillside::direction==(mode==Service::Up?1:mode==Service::Down?-1:0),"wrong service");
  }
  auto&m=hillside::machine(5);

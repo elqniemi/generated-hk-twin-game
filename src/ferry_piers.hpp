@@ -1,14 +1,46 @@
 #pragma once
 #include "ferry_routes.hpp"
 #include "mesh.hpp"
+#include "pavement.hpp"
+#include "ferry_quay.hpp"
 
 namespace ferry {
 namespace pier {
-inline constexpr vec3 coast[]={{-870.37f,0,3420.17f},{-782.77f,0,3440.79f},{-687.74f,0,3465.25f},
-   {-593.55f,0,3490.71f},{-499.45f,0,3520.62f},{-407.04f,0,3553.43f},
-   {-341.87f,0,3582.02f},{-249.58f,0,3624.48f}};
-constexpr float quayHeight=4.55f,quayWidth=8.46f,rampHeight=5.51f,rampWidth=19.1f;
-inline vector<vec3> edge(int layer){return {coast[layer-55],coast[layer-56]};}
+// West of the Central terminal the original ramp ended with a 55 cm
+// drop facing the public path. Extend the exposed part to the surveyed
+// red paving. Landings either side of the door stay outside the building.
+struct Promenade {
+ static constexpr int cols=24,rows=4;
+ static constexpr float width=35.2f,depth=5.38f;
+ vec3 p[rows+1][cols+1];
+ Promenade(){
+  auto axis=unit(coast[6]-coast[5]),normal=out(axis);
+  for(int j=0;j<=rows;j++)for(int i=0;i<=cols;i++){
+   float z=depth*j/rows;
+   auto q=coast[5]+axis*(width*i/cols)+normal*(rampWidth+z);
+   float h=db.ground(q)+streets::top(4)+.019f;
+   p[j][i]=at(q,clamp(h,rampHeight-.073f*z,rampHeight+.086f*z));
+  }
+ }
+ float height(float x,float z)const{
+  float u=clamp(x*cols/width,0.f,float(cols)),v=clamp(z*rows/depth,0.f,float(rows));
+  int i=min(cols-1,int(u)),j=min(rows-1,int(v));u-=i;v-=j;
+  float a=p[j][i].y,b=p[j+1][i].y,c=p[j+1][i+1].y,d=p[j][i+1].y;
+  return u<=v?a+(b-a)*v+(c-b)*u:a+(d-a)*u+(c-d)*v;
+ }
+ void draw(Mesh&m)const{
+  for(int j=0;j<rows;j++)for(int i=0;i<cols;i++){
+   auto a=p[j][i],b=p[j+1][i],c=p[j+1][i+1],d=p[j][i+1];
+   vec2 scale(depth/rows*.31f,width/cols*.31f);
+   m.quad(a,b,c,d,{0xb7ada2,STONE},scale*vec2(j,-i-1),scale*vec2(j+1,-i));
+   auto fascia=[&](vec3 x,vec3 y){m.quad(x-Y*.57f,y-Y*.57f,y,x,{0x87827a,CONCRETE});};
+   if(i==0)fascia(a,b);
+   if(i+1==cols)fascia(c,d);
+   if(j+1==rows)fascia(b,c);
+  }
+ }
+};
+inline const Promenade& promenade(){static const Promenade area;return area;}
 // The landmark's paved apron extends inland from its quay line. Keep its
 // public surface available behind the gangway even where terrain cells
 // slope down into the harbour. The same datum drives both meshes.
@@ -20,6 +52,14 @@ inline float apron(vec3 p,float h){
   if(t<0||t>1)continue;
   float z=dot(p-a,out(unit(span)));
   bool rises=i>=5;
+  if(i==5&&z<0&&z>=-stairDepth){
+   float x=t*length(span);
+   if(x>=stairLeft&&x<=stairRight)h=max(h,quayHeight);
+  }
+  if(i==5&&z>rampWidth&&z<=rampWidth+Promenade::depth){
+   auto x=t*length(span);
+   if(x<=Promenade::width)h=max(h,promenade().height(x,z-rampWidth));
+  }
   if(z<0||z>(rises?rampWidth:quayWidth))continue;
   float slope=clamp((z-quayWidth)/(rampWidth-quayWidth),0.f,1.f);
   h=max(h,mix(quayHeight,rampHeight,slope));
@@ -35,6 +75,8 @@ struct Approach {
  const Pier& destination;
  int crossing;
  vector<vec3> line,rim;
+ using Row=array<vec3,5>;
+ vector<Row> landing;
  vec3 lo{1e6},hi{-1e6};
 
  // The traffic-side landing stays tangent to the hull. The walk then
@@ -48,7 +90,10 @@ struct Approach {
    line={p+d*4.4f,p-d*4.4f};
    if(id==0)line.insert(line.end(),{{-560.56f,4.64f,3495.1f},{-562.38f,4.65f,3501.4f}});
    if(id==1)line.insert(line.end(),{{-466.6f,4.64f,3521.1f},{-468.9f,4.65f,3530.05f}});
-   if(id==2)line.insert(line.end(),{{-375.15f,4.64f,3555.2f},{-377.29f,4.65f,3564.6f}});
+   // Pass west of the covered stair at Pier 7. Its retained lower
+   // landing and approach must also fit between the two guard rails.
+   if(id==2)line.insert(line.end(),{{-375.15f,4.64f,3555.2f},{-381.87f,4.65f,3563.65f},
+                                    {-381.87f,4.65f,3566.35f},{-377.81f,4.65f,3570.11f}});
   }else{
    line={p-d*4.4f,p+d*4.4f};
    if(id==0)line.insert(line.end(),{{-14022.85f,3.8f,12197.4f},{-14017.94f,3.87f,12197.56f}});
@@ -65,6 +110,24 @@ struct Approach {
    auto r=out(left+right)*(half/(1.f+dot(left,right)));rim.push_back(r);
    lo=min(lo,line[i]-abs(r)-2.f);hi=max(hi,line[i]+abs(r)+2.f);
   }
+  // Leave the surveyed shore coordinates intact. Small fan-shaped
+  // thresholds carry the passenger from the raised pier into the pavement.
+  // At Pier 6 the nearest public paving stops 8 m before the ramp.
+  if(end&&id!=2)return;
+  float length=!end&&id==1?8.86f:2.26f;
+  int rows=int(ceil(length/.73f));
+  auto axis=unit(horiz(stop.shore-line[line.size()-2]));
+  for(int j=0;j<=rows;j++){
+   float s=length*j/rows;
+   auto&row=landing.emplace_back();
+   for(int i=0;i<5;i++){
+    float u=.5f*i-1.f;
+    auto q=stop.shore+axis*s+rim.back()*(u*(1+.115f*s/length));
+    float h=apron(q,db.ground(q)+streets::top(3))+.017f;
+    q.y=mix(q.y,h,clamp(s/1.76f,0.f,1.f));
+    row[i]=q;lo=min(lo,q-.01f);hi=max(hi,q+.01f);
+   }
+  }
  }
  bool near(vec3 q)const{return q.x>=lo.x&&q.x<=hi.x&&q.z>=lo.z&&q.z<=hi.z;}
  // Match the exact diagonal and floor triangles, including a change
@@ -80,6 +143,10 @@ struct Approach {
   for(size_t i=1;i<line.size();i++){
    auto a=line[i-1],b=line[i],u=rim[i-1],v=rim[i];
    if(sample(a-u,b-v,b+v)||sample(a-u,b+v,a+u))return true;
+  }
+  for(size_t j=1;j<landing.size();j++)for(int i=1;i<5;i++){
+   auto&a=landing[j-1];auto&b=landing[j];
+   if(sample(a[i-1],a[i],b[i])||sample(a[i-1],b[i],b[i-1]))return true;
   }
   return false;
  }

@@ -31,6 +31,10 @@ inline void gallery(Mesh&m,vec3 a,vec3 b,float base,float roof,int bays,Hall hal
  // just over the dark timber of the existing quay, never over the walk.
  m.rect(point(span*.5f,(roof+base)*.5f,.046f),r*span,Y*(roof-base),ceramic,{0,0},{span*.69f,(roof-base)*.69f});
  beam(base+.129f,.242f,.109f,.147f,frame);
+ if(star){
+  m.rect(point(span*.5f,base-.68f,.067f),r*span,Y*1.39f,frame);
+  beam(base-.062f,.108f,.136f,.139f,coping);
+ }
  beam(roof-.24f,.37f,.094f,.173f,column);
  beam(roof-.097f,.116f,.156f,.218f,coping);
  if(island){
@@ -118,10 +122,56 @@ inline void kowloon(Mesh&m,bool close){
   gallery(m,xyz(a),xyz(b),3.7f,9.685f,bays,Hall::Kowloon,close);
  };
  side({401.375f,2766.625f},{390.875f,2753.8125f},8);
+ side({403.5f,2769.25f},{401.375f,2766.625f},2);
+ side({411.f,2772.1875f},{407.6875f,2771.125f},2);
  side({421.5f,2784.875f},{411.f,2772.1875f},8);
  side({358.875f,2822.0625f},{370.5625f,2806.9375f},9);
  side({370.5625f,2806.9375f},{390.8125f,2780.9375f},16);
+ side({390.8125f,2780.9375f},{396.8125f,2777.65625f},3);
+ side({401.25f,2779.539f},{405.3125f,2784.5f},3);
  side({405.3125f,2784.5f},{424.5625f,2808.0625f},14);
+}
+
+// Two octagonal service structures sit beside the landings. Keep their
+// registered outlines and roof levels. The tiles, louvres and information
+// panels stay on the wall so no sign support takes up walking space.
+inline void kiosk(Mesh&m,Key source,u32 id,bool star,bool close){
+ for(auto&f:db.blocks.load(source)){
+  if(f.id!=id||f.p.size()!=8)continue;
+  vec3 centre(0);
+  for(auto p:f.p)centre+=horiz(p)/8.f;
+  Paint trim(star?0x2d594bu:0x264967u,METAL),sill(0x929794,METAL);
+  Paint wall(star?0xd4dacau:0xc2cecbu,MOSAIC),cream(0xe4ddca,PLAIN);
+  auto a=horiz(f.p.back());
+  for(auto corner:f.p){
+   auto b=horiz(corner);
+   auto d=unit(b-a),p=(a+b)*.5f;
+   if(dot(out(d),p-centre)<0)d=-d;
+   auto n=out(d);float w=dist(a,b);
+   auto atWall=[&](float h,float forward){return at(p,h)+n*forward;};
+   auto beam=[&](float h,float thickness,float depth,Paint c){
+    m.box(atWall(h,depth*.5f),d,w+depth*.75f,thickness,depth,c);
+   };
+   m.rect(atWall((f.a+f.b)*.5f,.033f),d*(w+.04f),Y*(f.b-f.a),wall,{0,0},{w*.68f,(f.b-f.a)*.68f});
+   beam(f.a+.32f,.647f,.071f,trim);
+   beam(f.b-.159f,.277f,.094f,trim);
+   beam(f.b-.025f,.076f,.135f,sill);
+   if(close){
+    beam(f.a+.664f,.047f,.086f,sill);
+    beam(f.b-.577f,.105f,.083f,trim);
+    m.rect(atWall(f.b-.406f,.054f),d*w,Y*.219f,0x293535);
+    for(int i=0;i<3;i++)beam(f.b-.346f-.063f*i,.026f,.087f,sill);
+    if(w>1.39f){
+     auto c=atWall(f.b-1.42f,.07f);
+     m.box(c,d,w-.161f,1.11f,.064f,trim);
+     m.rect(c+n*.037f-Y*.498f,d*(w-.242f),Y*.035f,cream);
+     if(!db.glyphs.empty())m.sign(c+n*.044f+Y*.023f,d,w-.291f,.91f,
+          star?"七號碼頭|Pier 7":"五號碼頭|Pier 5",0xfffae7,.79f);
+    }
+   }
+   a=b;
+  }
+ }
 }
 inline void cheungChau(Mesh&m,bool close){
  gallery(m,{-14019.15f,0,12201.68f},{-14079.06f,0,12210.16f},3.7f,9.18f,13,Hall::Cheung,close);

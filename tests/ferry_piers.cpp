@@ -43,9 +43,106 @@ void sailing(){
  std::cout<<probes<<" hull clearance samples in six directions\n";
 }
 
+void publicApron(City&city,const ferry::pier::Approach&walk,vector<vec3>&lane){
+ auto shore=lane.back(),axis=unit(horiz(shore-lane[lane.size()-2]));
+ if(walk.landing.empty()){
+  lane.push_back(city.surfacePoint(shore+axis*2.35f));return;
+ }
+ auto end=walk.landing.back()[2];
+ float peak=0;
+ // Cross either side of the ramp as well as the centre. The eastern
+ // edge at Pier 6 used to pass through the pavement and end in grass.
+ for(float shift:{0.f,-.85f,.85f,-1.23f,1.23f}){
+  auto a=shore-axis*2.f+out(axis)*shift,b=end+axis*.82f+out(axis)*shift;
+  for(int direction=0;direction<2;direction++){
+   Walker w;w.place(city.surfacePoint(a),0);
+   int n=int(ceil(dist(a,b)/.05f));
+   for(int j=1;j<=n;j++){
+    float old=w.p.y;auto p=mix(a,b,float(j)/n);
+    require(w.move(city,horiz(p-w.p))&&dist(w.p,p)<.01f&&w.mode==-1,"blocked edge of pier ramp");
+    peak=max(peak,abs(w.p.y-old));
+   }
+   std::swap(a,b);
+  }
+ }
+ require(peak<.03f,walk.stop.name+" abrupt threshold");
+ std::cout<<"  worst 5 cm apron step "<<peak<<" m\n";
+ for(size_t j=1;j<walk.landing.size();j++)lane.push_back(walk.landing[j][2]);
+ if(walk.stop.building==1103121430){
+  // Follow the public route west of the station along 250016492.
+  for(auto p:{vec3(-382.85f,0,3580.91f),vec3(-389.7f,0,3584.2f),vec3(-392.56f,0,3589.06f),
+              vec3(-390.52f,0,3593.09f),vec3(-390.19f,0,3597.28f)})
+   lane.push_back(city.surfacePoint(p));
+ }else lane.push_back(city.surfacePoint(end+axis*(walk.crossing==2?16.f:5.f)));
+}
+
+void upperStair(City&city,const vector<Mesh>&objects){
+ vector<vec3> path;
+ vector<walkway::Strip> strips;
+ for(auto&s:walkway::network().strips)if(s.id==ferry::pier::westStair)strips.push_back(s);
+ std::sort(strips.begin(),strips.end(),[](auto&a,auto&b){return a.a.x<b.a.x;});
+ for(auto&s:strips){
+  if(path.empty()){
+   path.push_back(city.surfacePoint(s.a-s.axis()*1.08f));path.push_back(s.a);
+   require(abs(s.a.y-path[0].y)<.022f,"stair misses Central quay");
+  }
+  require(distance(path.back(),s.a)<.02f,"west stair disconnected");
+  path.push_back(s.b);
+  for(float shift:{0.f,-.48f,.48f}){
+   auto offset=out(s.axis())*shift;
+   fitout::Passage through(s.a+offset,s.b+offset);
+   for(auto&object:objects)require(!through.obstructed(object),"Central 7 west stair obstructed");
+  }
+ }
+ require(path.size()>=3,"missing west stair");
+ for(int pass=0;pass<2;pass++){
+  Walker w;w.place(path.front(),0,pass?-3:-1);
+  for(size_t j=1;j<path.size();j++){
+   auto a=path[j-1],b=path[j];
+   int n=int(ceil(dist(a,b)/.062f));
+   for(int i=1;i<=n;i++){
+    auto p=mix(a,b,float(i)/n),before=w.p;
+    require(w.move(city,horiz(p-w.p))&&dist(p,w.p)<.012f&&abs(w.p.y-before.y)<.22f,
+            "blocked west stair at "+to_string(p.x)+" "+to_string(p.z));
+   }
+  }
+  require(distance(w.p,path.back())<.06f&&w.mode==(pass?-1:-3),"west stair arrival");
+  std::reverse(path.begin(),path.end());
+ }
+}
+
+void crowdRoutes(City&city,const ferry::pier::Approach&walk){
+ int count=0;
+ for(auto&tile:city.tiles)for(auto&f:tile.second->paths){
+  if((f.sub!=1&&f.sub!=23)||(f.flags&8))continue;
+  auto&line=ferry::pier::crowdPath(f);
+  float length=0;
+  for(size_t j=1;j<line.size();j++)length+=distance(line[j],line[j-1]);
+  if(length<2.8f)continue; // same eligibility as City::populate
+  for(size_t j=1;j<line.size();j++){
+   auto a=line[j-1],b=line[j];
+   if(any(lessThan(max(a,b),walk.lo))||any(greaterThan(min(a,b),walk.hi)))continue;
+   auto side=out(unit(horiz(b-a)));
+   int n=int(ceil(dist(a,b)/.16f));
+   for(int i=0;i<=n;i++)for(float delta:{0.f,-.41f,.41f}){
+    auto p=mix(a,b,float(i)/n)+side*delta;
+    if(!walk.near(p))continue;
+    for(size_t k=1;k<walk.line.size();k++)for(float s:{-1.f,1.f}){
+     auto edge=foot(p,walk.line[k-1]+s*walk.rim[k-1],walk.line[k]+s*walk.rim[k]);
+     require(abs(p.y-edge.y)>1.5f||dist(p,edge)>.425f,
+             walk.stop.name+" crowd crosses rail on "+to_string(f.id));
+    }
+   }
+  }
+  if(&line!=&f.p)count++;
+ }
+ require(count>0,walk.stop.name+" missing public crowd route");
+}
+
 void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
  auto&stop=walk.stop;
  city.tiles.clear();pedestrianTiles(city,stop.shore);pedestrianTiles(city,stop.gate);
+ crowdRoutes(city,walk);
  vector<Mesh> objects;
  for(int lod:{0,1,2}){
   auto&pier=objects.emplace_back();
@@ -60,9 +157,20 @@ void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
   site.supports=models.load({layer,1});site.grade=layer==24?3.7f:4.1f;site.cornice=15;
   for(int lod:{0,1})objects.push_back(site.geometry(models,lod,true));
  }
+
+ // Include the public elevated walk network, whose stairs and canopies
+ // are generated independently of the waterfront landmark itself.
+ for(auto&entry:city.tiles){
+  auto k=entry.first;
+  if(dist(center(k),stop.shore)>145)continue;
+  auto&routes=entry.second->bridges;
+  routes.compose(k);
+ }
+ if(layer==61)upperStair(city,objects);
+ for(auto&entry:city.tiles)for(auto&item:entry.second->bridges.elevated.parts)
+  objects.push_back(std::move(item.second.m));
  auto lane=walk.line;lane[0]=stop.gate;
- vec3 exit=unit(horiz(lane.back()-lane[lane.size()-2]));
- lane.push_back(city.surfacePoint(lane.back()+exit*2.35f));
+ publicApron(city,walk,lane);
  for(int pass=0;pass<2;pass++){
   Walker w;w.place(lane.front(),0);
   for(size_t j=1;j<lane.size();j++){
@@ -79,7 +187,8 @@ void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
    for(int k=1;k<=count;k++){
     auto p=mix(a,b,float(k)/count),q=w.p;
     bool ok=w.move(city,horiz(p-w.p));
-    if(!ok||abs(w.p.y-q.y)>.26f||w.mode!=-1){
+    float limit=walk.landing.empty()?.26f:.05f;
+    if(!ok||dist(w.p,p)>.02f||abs(w.p.y-q.y)>limit||w.mode!=-1){
      std::cerr<<stop.name<<" stopped at "<<q.x<<" "<<q.y<<" "<<q.z<<" to "<<p.x<<" "<<w.p.y<<" "<<p.z<<" layer "<<w.mode<<"\n";
      require(false,"disconnected pier");
     }

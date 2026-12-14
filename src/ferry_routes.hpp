@@ -87,7 +87,7 @@ inline const array<Route,3>& routes(){
         {-14010.7f,3.85f,12198.6f},spec(0),1,13.8f,-.8f),course::way306649135,64,200),
   make("peng-chau","Hong Kong & Kowloon Ferry",false,
    pier("Central Pier 6","中環六號碼頭",1103121206,{-463.68f,3525.52f},{-440.56f,3462.01f},
-        {-472.38f,4.66f,3542.5f},spec(1),1,13.8f),
+        {-472.38f,4.85f,3542.5f},spec(1),1,13.8f),
    pier("Peng Chau","坪洲",1103046964,{-13152.91f,3825.42f},{-13107.33f,3811.17f},
         {-13110.5f,3.87f,3779.25f},spec(1),-1,13.8f,-.8f),course::way306649158,64,93),
   make("star","Star Ferry",true,

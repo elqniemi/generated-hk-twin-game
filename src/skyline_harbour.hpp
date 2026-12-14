@@ -17,6 +17,18 @@ struct Harbour {
  }
  static void quay(Mesh&m,int layer,bool close){
   auto coast=edge(layer);if(coast.empty())return;
+  if(layer==61){
+   using namespace ferry::pier;
+   ferry::pier::promenade().draw(m);
+   auto d=unit(coast[0]-coast[1]),n=out(d);
+   auto a=at(coast[1]+d*stairLeft,quayHeight),b=at(coast[1]+d*stairRight,quayHeight);
+   auto c=b-n*stairDepth,f=a-n*stairDepth;
+   m.quad(a,b,c,f,{0xbab5a8,STONE},{0,0},{2.13f,.68f});
+   auto wall=[&](vec3 p,vec3 q){
+    m.quad(at(p,.58f),at(q,.58f),q,p,{0x817e78,CONCRETE},{0,0},{dist(p,q)*.34f,1.3f});
+   };
+   wall(a,f);wall(f,c);wall(c,b);
+  }
   float y=layer==10?4.65f:ferry::pier::quayHeight;
   auto edgeNormal=[&](size_t i){
    auto p=coast[i];
@@ -32,7 +44,10 @@ struct Harbour {
    auto endA=at(a+u*6.66f,-.87f),endB=at(b+v*6.66f,-.87f);
    m.quad(endA,endB,h,l,{0x595852,ROCK},{0,0},{w*.24f,1.81f});
    m.quad(l,h,b,a,{0x857669,CONCRETE},{0,0},{w*.21f,.14f});
-   m.quad(a,b,b-v*ferry::pier::quayWidth,a-u*ferry::pier::quayWidth,{0xb7afa4,SLAB},{0,0},{w*.23f,1.81f});
+   bool passenger=layer>=59&&layer<=62;
+   auto finish=passenger?Paint(0xbab5a8,STONE):Paint(0xb7afa4,SLAB);
+   m.quad(a,b,b-v*ferry::pier::quayWidth,a-u*ferry::pier::quayWidth,finish,{0,0},
+          passenger?vec2(w*.308f,2.6f):vec2(w*.23f,1.81f));
    auto p=a-u*ferry::pier::quayWidth,q=b-v*ferry::pier::quayWidth;
    // The ferry forecourt rises to the terminal. Its granite ramp joins
    // the surveyed entrance rather than following the DTM down to sea level.

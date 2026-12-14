@@ -378,6 +378,24 @@ struct Build:Layout{
   Paint color=material(f.type);
   float level=top(f.type);
   float scale=f.type==4?.252f:f.type==5?.252f:f.type==3?.314f:.22f;
+  // The Kowloon Star Ferry forecourt is one surveyed patch from
+  // the terminal to the bus bays. Keep its kerbs, holes and elevation.
+  constexpr vec3 forecourt(410.6f,0,2758.1f);
+  if(f.layer==Land&&f.type==3&&key(map.origin)==key(forecourt)){
+   bool inside=false;
+   int first=0;
+   for(int end:f.ends){
+    auto a=f.p[end-1];
+    for(int i=first;i<end;i++){
+     auto b=f.p[i];
+     if((a.z>forecourt.z)!=(b.z>forecourt.z)&&
+        forecourt.x<a.x+(b.x-a.x)*(forecourt.z-a.z)/(b.z-a.z))inside=!inside;
+     a=b;
+    }
+    first=end;
+   }
+   if(inside){color={0xbdb9ad,STONE};scale=.324f;}
+  }
   if(f.layer==Crossing){color=yellow;level=.091f;}
   if(f.layer==Guidance){color={0xdbad4f,TACTILE};level=.194f;scale=.44f;}
   for(size_t i=0;i<idx.size();i+=3){

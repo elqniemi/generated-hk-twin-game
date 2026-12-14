@@ -23,6 +23,7 @@
 #include "temple_street.hpp"
 #include "surface_world.hpp"
 #include "ferry_piers.hpp"
+#include "ferry_walks.hpp"
 #include "ferry_fleet.hpp"
 #include "harbour_water.hpp"
 #include "harbour_shore.hpp"
@@ -380,14 +381,15 @@ struct City{
    if(f.sub!=1&&f.sub!=23)return;
    RNG random(f.id+uint(f.p.front().x*10+321000)*35401u+uint(f.p.front().z*10+333000));
    if(abs(f.p.front().y-eye.y)>3.35f||dist(f.p.front(),eye)>125)return;
-   float l=0;for(size_t j=1;j<f.p.size();j++)l+=distance(f.p[j-1],f.p[j]);
+   const auto&line=inside?f.p:ferry::pier::crowdPath(f);
+   float l=0;for(size_t j=1;j<line.size();j++)l+=distance(line[j-1],line[j]);
    if(l<2.8f)return;
    int count=min(9,int(l/(inside?15.f:12.f)+random.f()));
    for(int i=0;i<count;i++){
     auto id=random.next();float speed=random.range(1.02f,1.53f);
     float t=fmod(time*speed+random.f()*l*2,l*2);
     pedestrians::Step step(t,l,id);
-    vec3 d=X;vec3 p=along(f.p,clamp(step.station,.001f,l-.001f),l,d);
+    vec3 d=X;vec3 p=along(line,clamp(step.station,.001f,l-.001f),l,d);
     p+=out(d)*random.range(-.41f,.41f);
     if(step.returning)d=-d;
     float phase=time*speed/2.6f+random.f();

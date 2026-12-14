@@ -208,10 +208,13 @@ struct Piers {
   case 58:arcade(m,{-610.5f,0,3406.19f},{-631.44f,0,3400.62f},14,6,close,false);break;
   case 59:
    arcade(m,{-513.56f,0,3433.94f},{-533.06f,0,3428.38f},13.7f,6,close,false);
-   ferry::terminal::gallery(m,{-537.f,0,3431.1875f},{-557.5f,0,3499.125f},
+   ferry::terminal::gallery(m,{-537.f,0,3431.1875f},{-558.3125f,0,3501.75f},
                            4.1f,13.735f,16,ferry::terminal::Hall::Central5,close);
    ferry::terminal::gallery(m,{-531.875f,0,3503.4375f},{-511.625f,0,3438.8125f},
                            4.1f,13.735f,15,ferry::terminal::Hall::Central5,close);
+   ferry::terminal::gallery(m,{-558.3125f,0,3501.75f},{-539.5f,0,3507.625f},
+                           4.1f,13.735f,4,ferry::terminal::Hall::Central5,close);
+   ferry::terminal::kiosk(m,{-4,21},1103121501,false,close);
    break;
   case 60:
    arcade(m,{-417.38f,0,3466.12f},{-436.62f,0,3459.56f},14,6,close,false);
@@ -219,12 +222,33 @@ struct Piers {
                            4.11f,13.965f,15,ferry::terminal::Hall::Central6,close);
    ferry::terminal::gallery(m,{-441.25f,0,3541.0625f},{-416.0625f,0,3471.25f},
                            4.11f,13.965f,17,ferry::terminal::Hall::Central6,close);
+   ferry::terminal::gallery(m,{-463.6875f,0,3525.5f},{-459.5625f,0,3533.f},
+                           4.11f,13.965f,2,ferry::terminal::Hall::Central6,close);
+   ferry::terminal::gallery(m,{-460.0625f,0,3534.1875f},{-441.25f,0,3541.0625f},
+                           4.11f,13.965f,4,ferry::terminal::Hall::Central6,close);
    break;
   case 61:{
    vec3 a(-318.75f,0,3504.94f),b(-344.62f,0,3494.38f);
    arcade(m,a,b,15.37f,4,close,true);
    arcade(m,b,{-374.69f,0,3566.75f},15.37f,10,close,true);
    arcade(m,{-349.06f,0,3577.44f},a,15.37f,10,close,true);
+   arcade(m,{-374.69f,0,3566.75f},{-349.06f,0,3577.44f},15.37f,4,close,true);
+   // The west flight and the upper access bridge run through the
+   // gallery. Cut the actual sloping volumes out of the beams, shafts
+   // and balcony skins while retaining the rest of each survey bay.
+   const auto&net=walkway::network();
+   vector<fitout::Passage> access;
+   for(auto i:net.near({-3,22})){
+    const auto&s=net.strips[i];
+    if(s.id!=ferry::pier::westStair&&s.id!=250019635&&s.id!=250020840&&s.id!=250019631)continue;
+    auto deck=s.footprint();
+    auto&cut=access.emplace_back(deck.a,deck.b);
+    cut.doorway=true;cut.limit[2]=cut.limit[3]=deck.half+.054f;
+    cut.limit[4]=3.21f;cut.limit[5]=.22f;
+    cut.lo-=vec3(2);cut.hi+=vec3(2);
+   }
+   fitout::trim(m,access);
+   ferry::terminal::kiosk(m,{-3,22},1109346690,true,close);
    gable(m,a,b,15.37f,5.49f,close);break;
   }
   case 62:terminal(m,close);break;

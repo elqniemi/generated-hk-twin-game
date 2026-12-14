@@ -42,7 +42,7 @@ struct Landmark {
   for(const auto&f:supports){
    bool pier=f.sub==1;
    float deck=pier?f.b-.76f:f.a;
-   if(pier)m.polygon(f.p,{},Paint(0x887f73,SLAB));
+   if(pier)m.polygon(f.p,{},layer==24?Paint(0xbdb9ad,STONE):Paint(0x887f73,SLAB));
    bool masked=pier&&landmark_detail::Piers::central(layer);
    if(masked)landmark_detail::Piers::apron(m,f,layer,level);
    vec3 a=f.p.back();
@@ -111,7 +111,7 @@ struct Landmark {
     landmark_detail::clubFoot(geo,b,c,tex[pt[1]],tex[pt[2]]);
     landmark_detail::clubFoot(geo,c,a,tex[pt[2]],tex[pt[0]]);
    }
-   if(layer==61&&abs(n.y)<.05f&&(n.z<.1f||abs(n.x)>.7f))continue;
+   if(layer==61&&abs(n.y)<.05f)continue;
    if(layer==28&&abs(n.y)<.01f){
     // Each vertical panel has exactly one top and one bottom triangle.
     if(a.y>20&&b.y>20)landmark_detail::culturalWall(geo,a,b,n,level,onFoot);

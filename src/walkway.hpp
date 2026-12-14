@@ -1,5 +1,6 @@
 #pragma once
 #include "pavement.hpp"
+#include "ferry_quay.hpp"
 #include "quays.hpp"
 #include "surface_platforms.hpp"
 
@@ -342,6 +343,9 @@ struct Network{
    // External nodes meet the rendered pavement. Do not bend a free
    // crossing of the terrain, an interior joint or a high podium to it.
    auto seat=[&](vec3&v,vec3 inward){
+    // The west stair at Pier 7 opens on the built stone quay.
+    // The DTM falls away below the projecting landing here.
+    if(s.id==ferry::pier::westStair){v.y=ferry::pier::quayHeight;return .589f;}
     float y=db.ground(v)+.197f;
     if(!s.tube())if(auto bank=quays::cached(key(v))){
      float landing=bank->pedestrian(v,db.ground(v),.197f);

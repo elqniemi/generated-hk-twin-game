@@ -634,8 +634,9 @@ struct Interface:Canvas{
   text(81,45,22,name,paper,header-95);text(81,70,14,sub,muted,header-94);
   if(!player.flying&&!rooms.active())tripStatus(rail);
   if(!player.flying&&!driving){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
+  bool showPlan=player.mode>=0||rooms.active()||approachStation>=0;
   if(rail.riding<0&&!driving){
-   if(player.mode>=0||rooms.active()||approachStation>=0){
+   if(showPlan){
     round(w-449,h-58,135,34,6,ink,.82f);badge(w-438,h-41,"I");text(w-409,h-41,15,"Floor plan",paper,85);
    }
    round(w-306,h-58,281,34,6,ink,.82f);badge(w-296,h-41,"M");text(w-267,h-41,15,"Map");
@@ -643,7 +644,10 @@ struct Interface:Canvas{
   }
   if(!prompt.empty()){
    float widthPx=min(w-535.f,width(prompt)*17.f+38);
-   float y=rail.riding>=0?h-124:driving?h-37:h-62;
+   // Keep the centred prompt clear of the right-hand key hints on
+   // narrow canvases. Use the actual text width, including local names.
+   bool crowded=(w-widthPx)*.5f<(showPlan?449.f:306.f)+8.f;
+   float y=rail.riding>=0?h-124:driving?h-37:crowded?h-85:h-62;
    round((w-widthPx)*.5f,y-19,widthPx,38,7,ink,.95f);
    center(w*.5f,y,17,prompt,amber,widthPx-16);
   }

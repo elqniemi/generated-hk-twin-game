@@ -112,7 +112,21 @@ var places={'mong-kok':'Mong Kok',seven:'7-Eleven',braemar:'Braemar Hill',lugard
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
 const requestedDrive=activePlace==='macchina'&&query.has('enter')&&/^(cross|east|west)-[ns]$/.test(query.get('drive'))?query.get('drive'):'';
 const driveNames={cross:'Cross-Harbour Tunnel',east:'Eastern Harbour Crossing',west:'Western Harbour Crossing'};
-const firstPlace=requestedDrive?driveNames[requestedDrive.split('-')[0]]:places[activePlace];
+// Exact views for a shared walk or a regression shot. No arbitrary
+// command-line tokens are accepted and the ordinary start list is unchanged.
+function sharedView(){
+ if(query.has('place')||query.has('directory')||query.has('find'))return null;
+ const ground=query.has('ground'),name=ground?'ground':'at';
+ const fields=(query.get(name)||'').split(',');
+ if(fields.length!==(ground?4:5)||fields.some(v=>!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v.trim())))return null;
+ const p=fields.map(Number);
+ const [x,y,z,yaw,pitch]=ground?[p[0],0,...p.slice(1)]:p;
+ if(x < -34900||x>28600||y < -120||y>2200||z < -27900||z>19900||
+    Math.abs(yaw)>6.284||Math.abs(pitch)>1.55||!p.every(Number.isFinite))return null;
+ return ['--'+name,...p.map(String)];
+}
+const cameraStart=sharedView();
+const firstPlace=cameraStart?'Shared viewpoint':requestedDrive?driveNames[requestedDrive.split('-')[0]]:places[activePlace];
 if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query.get('seed');
 if(safe)$('quality').value='0';
 else if(/^[0123]$/.test(query.get('quality')))$('quality').value=query.get('quality');
@@ -129,10 +143,10 @@ var stations=new Map(),initialSearch=query.has('directory')||!!query.get('find')
 function stationChoices(){
  const read=name=>Module.FS.readFile('data/'+name+'.txt',{encoding:'utf8'}).trim().split(/\r?\n/);
  const select=$('station');
- select.options[0].text=initialSearch?'Building directory':firstPlace+' · '+(requestedDrive?'McLaren':activePlace==='mong-kok'?'旺角':'On location');
+ select.options[0].text=initialSearch?'Building directory':cameraStart?firstPlace:firstPlace+' · '+(requestedDrive?'McLaren':activePlace==='mong-kok'?'旺角':'On location');
  // A walking start, clear of the traffic lane, facing an operable entrance.
  if(activePlace!=='seven'||initialSearch)select.add(new Option('7-Eleven · Mong Kok','seven'));
- if(activePlace!=='mong-kok'||initialSearch)select.add(new Option('Mong Kok · 旺角','mong-kok'));
+ if(activePlace!=='mong-kok'||initialSearch||cameraStart)select.add(new Option('Mong Kok · 旺角','mong-kok'));
  const services=document.createElement('optgroup');
  services.label='Trams and buses';
  for(const [id,title] of surfaceStarts)services.appendChild(new Option(title,id));
@@ -377,6 +391,8 @@ function start(choose){
  }else if(initialSearch){
   args.push('--directory');
   if(query.get('find'))args.push('--find',query.get('find').slice(0,96));
+ }else if(cameraStart){
+  args.push(...cameraStart);
  }else{
   args.push('--place',activePlace);
   if(activePlace==='macchina' && query.has('enter'))args.push('--enter');

@@ -1,0 +1,37 @@
+// Run the small pure launcher decisions without decoding the full map or
+// relying on the particular GPU installed on the test machine.
+const {strict:assert}=require('node:assert')
+const {readFileSync}=require('node:fs')
+const {join}=require('node:path')
+const {runInNewContext}=require('node:vm')
+const shell=readFileSync(join(__dirname,'..','web','shell.html'),'utf8')
+function launcher(name,context){
+ const first=shell.indexOf('function '+name+'(')
+ const last=shell.indexOf('\n}',first)+2
+ assert(first>=0&&last>first,'missing '+name)
+ return runInNewContext('('+shell.slice(first,last)+')',context)
+}
+function view(url){
+ const query=new URLSearchParams(url)
+ const args=launcher('sharedView',{query})()
+ return args&&Array.from(args)
+}
+assert.deepEqual(view('ground=4291.8,4148.2,1.57,.1&weather=1'),['--ground','4291.8','4148.2','1.57','0.1'])
+assert.deepEqual(view('at=468.92413,4.16669,420.03110,-.18379,.12'),
+ ['--at','468.92413','4.16669','420.0311','-0.18379','0.12'])
+for(const q of ['','ground=1,2,3','ground=0,0,--places,1','at=1,2.4,3,4,','ground=Infinity,1,1,1',
+ 'ground=0,-28900,0,.7','at=0,0,0,1,91','ground=1,2,0,0&place=cecil','ground=0,0,0,0&find=seven'])
+ assert.equal(view(q),null,q)
+function preset(name,limit=16384,floats=true,touchMode=false,safe=false){
+ return launcher('graphicsPreset',{touchMode,safe})(name,limit,floats)
+}
+for(const name of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti)','AMD Radeon RX 7900 XTX','Apple M4 Pro'])
+ assert.equal(preset(name),3,name)
+assert.equal(preset('ANGLE (NVIDIA, NVIDIA GeForce GTX 1080)'),2)
+assert.equal(preset('WebKit WebGL'),2)
+assert.equal(preset('Apple GPU',8192,false),1)
+assert.equal(preset('Intel UHD Graphics 630'),1)
+assert.equal(preset('ANGLE (Google, Vulkan 1.3.0 SwiftShader Device)'),0)
+assert.equal(preset('Apple M4 Pro',16384,true,true),0)
+assert.equal(preset('RTX 4080',16384,true,false,true),0)
+console.log('Shared view validation, automatic GPU presets and conservative fallbacks passed')

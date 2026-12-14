@@ -212,7 +212,7 @@ struct Street {
   if(live.empty())return;
   auto&c=r.cam;
   vector<Light> lights;
-  vector<GPU*> draws;
+  bool drawn=false,usingProbes=false;
   auto*occupied=inside(c.eye);
   moving.clear();
   for(auto&[id,s]:live){
@@ -228,16 +228,29 @@ struct Street {
     RoomMesh(s->shape.m,v,lod).build();
     s->shape.bake();s->detail=lod;
    }
-   draws.push_back(&s->shape.gpu);
+   // Keep the neighbouring tenant's ceiling lights on their side of
+   // the party wall. A street-facing spill light is collected separately.
+   r.environment(true,s->shape.lights);
+   float blend=0;
+   if(r.quality>=2&&r.indirect.enabled){
+    auto q=v.local(c.eye);
+    float d=length(vec2(max(0.f,abs(q.x)-v.width*.5f),min(q.z,0.f)));
+    float limit=r.quality==3?7.4f:5.8f;
+    blend=1-smoothstep(limit-2.7f,limit,d);
+   }
+   if(blend>0)s->lighting.bind(r,v,s->shape.lights,blend);
+   else if(usingProbes)ShopLight::restore(r);
+   usingProbes=blend>0;
+   r.draw(s->shape.gpu);drawn=true;
    lights.insert(lights.end(),s->shape.lights.begin(),s->shape.lights.end());
    holes.insert(holes.begin(),recess(v));
    RoomMesh batch(moving,v,lod);
    batch.leaves(s->door.open(),automaticDoors);
    batch.clerk(crowd,c.eye,r.time,r.quality);
   }
-  if(draws.empty())return;
+  if(!drawn)return;
+  if(usingProbes)ShopLight::restore(r);
   r.environment(true,lights);
-  for(auto*mesh:draws)r.draw(*mesh);
   people.upload(moving,GL_STREAM_DRAW);r.draw(people);
  }
 };

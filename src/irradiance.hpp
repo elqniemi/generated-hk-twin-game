@@ -16,7 +16,7 @@ struct Irradiance {
   vec3 direction;
  };
  int width=0,height=0,plane=0;
- static constexpr float spacing=2.f;
+ float spacing=2.f;
  vec3 lower{},centre{};
  vector<Cell> cells;
  vector<u32> pixels;
@@ -30,10 +30,12 @@ struct Irradiance {
  vec3 span()const{return vec3(width,height,width)*spacing;}
  void start(vec3 anchor,int quality){
   centre=anchor;
-  width=quality==3?48:quality==2?40:28;
-  height=quality==3?18:quality==2?14:10;
-  plane=width*width;
-  lower=centre-vec3(width/2,height/3,width/2)*spacing;
+  int w=quality==3?48:quality==2?40:28;
+  int h=quality==3?18:quality==2?14:10;
+  startGrid(w,h,2.f,centre-vec3(w/2,h/3,w/2)*2.f,quality);
+ }
+ void startGrid(int w,int h,float pitch,vec3 origin,int quality){
+  width=w;height=h;spacing=pitch;plane=width*width;lower=origin;
   cells.assign(height*plane,{});
   tops.assign(plane,lower.y);
   pixels.resize(cells.size());
@@ -86,7 +88,7 @@ struct Irradiance {
  // Splat luminaires into the receiving air cells. Don't send energy
  // through the solid middle of a wall. The nearest point lights are
  // evaluated separately in the material shader for their specular lobe.
- void illuminate(const Light&light){
+ void illuminate(const Light&light,vector<float>*potential=nullptr){
   float radius=min(14.f,light.radius);
   if(radius<.1f)return;
   vec3 q=(light.p-lower)/spacing;
@@ -97,6 +99,8 @@ struct Irradiance {
    if(d2>=radius*radius)continue;
    auto&c=cells[index(x,y,z)];
    if(c.solid)continue;
+   vec3 energy=light.color*(sq(1.f-d2/sq(radius))/(1.f+.13f*d2));
+   if(potential)(*potential)[index(x,y,z)]+=energy.r+energy.g+energy.b;
    vec3 path=q-vec3(x+.5f,y+.5f,z+.5f);
    int steps=int(ceil(max(abs(path.x),max(abs(path.y),abs(path.z)))));
    bool clear=true;
@@ -104,7 +108,7 @@ struct Irradiance {
     ivec3 p=ivec3(floor(vec3(x+.5f,y+.5f,z+.5f)+path*(float(j)/steps)));
     if(valid(p.x,p.y,p.z)&&cells[index(p.x,p.y,p.z)].solid){clear=false;break;}
    }
-   if(clear)c.source+=light.color*(sq(1.f-d2/sq(radius))/(1.f+.13f*d2));
+   if(clear)c.source+=energy;
   }
  }
  // Trace direct sunlight once per voxel using the vertical extent of

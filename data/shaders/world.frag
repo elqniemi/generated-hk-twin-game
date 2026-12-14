@@ -30,6 +30,9 @@ uniform float pcfStep;
 uniform int shaded;
 uniform sampler3D probeField;
 uniform vec3 volumeOrigin,volumeScale;
+// Horizontal axis and strength of a fitted room's local light volume.
+// Its shelves remain in the same grid at any street orientation.
+uniform vec3 shopLight;
 vec4 bouncedLight(vec3 n){
  if(volumeScale.x<=0.)return vec4(0.);
  // Normal bias selects the air side of the surface. The data layout
@@ -563,6 +566,7 @@ void main(){
  float diff=max(0.,dot(n,sun));
  vec3 irradiance=vec3(0.);
  vec3 reflection=vec3(0.);
+ float lampReach=1.;
  if(exterior){
   vec2 light=visibility(n,diff,dist);
   float exposed=mix(.169,1.,light.y*(.328+.672*light.y));
@@ -605,6 +609,17 @@ void main(){
  }else{
   irradiance=mix(vec3(.246,.263,.29),vec3(.457,.496,.535),.51+.49*n.y);
   reflection+=vec3(.108,.113,.117)*mix(f0,vec3(.52),grazing)*(1.-rough);
+  if(shopLight.z>0.){
+   vec3 d=P+n*.202-volumeOrigin;
+   vec2 along=shopLight.xy;
+   vec3 local=vec3(dot(d.xz,along),d.y,dot(d.xz,vec2(along.y,-along.x)));
+   vec4 volume=textureLod(probeField,(local*volumeScale).xzy,0.);
+   float strength=shopLight.z;
+   lampReach=mix(1.,.51+.49*volume.a,strength);
+   vec3 ambient=irradiance*(.3+.21*volume.a)+volume.rgb*volume.rgb*.868;
+   irradiance=mix(irradiance,ambient,strength);
+   reflection*=lampReach;
+  }
  }
  if(dist<68.){
   for(int i=0;i<24;i++){
@@ -613,7 +628,7 @@ void main(){
    float d2=dot(d,d),fall=max(0.,1.-d2*lights[i].w);
    if(fall<=0.)continue;
    vec3 l=d*inversesqrt(max(.001,d2));
-   vec3 energy=power[i].rgb*fall*fall/(1.+.133*d2);
+   vec3 energy=power[i].rgb*lampReach*fall*fall/(1.+.133*d2);
    irradiance+=energy*(.112+.774*max(0.,dot(n,l)));
    if(rough<.86){
     // Widen the specular response for light strips at close range.

@@ -1,5 +1,6 @@
 #pragma once
 #include "shop_plan.hpp"
+#include "shop_light.hpp"
 #include "pavement.hpp"
 #include "footway_collision.hpp"
 
@@ -99,6 +100,7 @@ struct Shop {
  Plan plan;
  Door door;
  Cluster shape;
+ ShopLight lighting;
  int detail=-1;
  explicit Shop(const Lot&lot):plan(lot){}
  // Return zero for unrelated street motion, +1 for a supported step and

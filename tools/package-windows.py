@@ -101,7 +101,7 @@ def verify(path):
         nature.jpg land.jpg shops.jpg windows.jpg posters.jpg packaging.jpg relief.jpg places.jpg
         trails.glsl nature.glsl fitout.glsl station_mask.glsl facade.glsl shaders/common.glsl
         shaders/world.vert shaders/world.frag shaders/ozone.frag shaders/full.vert shaders/lite.frag
-        shaders/sky.frag shaders/post.frag shaders/ui.vert shaders/ui.frag shaders/optics.frag shaders/bloom.frag shaders/meter.frag shaders/street_mist.glsl shaders/harbour_signs.glsl shaders/city_lights.glsl
+        shaders/sky.frag shaders/post.frag shaders/ui.vert shaders/ui.frag shaders/optics.frag shaders/bloom.frag shaders/meter.frag shaders/street_mist.glsl shaders/harbour_signs.glsl shaders/city_lights.glsl shaders/citizens.glsl
         shaders/cafe.frag shaders/cafe_depth.frag shaders/distant.frag shaders/present.frag
         shaders/rain.frag shaders/rain.vert shaders/solar.frag shaders/solar.vert shaders/temporal.frag
     """.split())

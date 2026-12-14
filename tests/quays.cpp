@@ -1,8 +1,46 @@
-#include "city.hpp"
+#include "terrain.hpp"
+#include "harbour_shore.hpp"
 #include <iostream>
 static void check(bool ok,const char*what){if(!ok)throw std::runtime_error(what);}
+struct Contact {
+ double wall=0,coast=0;
+ size_t wetTerrain=0,panels=0;
+ void verify(Mesh&m,Key tile,const quays::Strip&strip){
+  auto start=m.v.size(),solid=m.idx.size(),panes=m.transparent.size();
+  harbourWater::Shore shore{tile,strip};shore.build(m);
+  check(m.idx.size()==solid&&(m.v.size()-start)%4==0,"shoreline altered solid terrain");
+  for(size_t j=0;j<start;j++){
+   auto&v=m.v[j];auto material=v.color>>24;
+   if(material==quays::seawall){
+    check(abs(unpackSnorm4x8(v.normal).y)<.01f,"tide stain on a walking surface");
+    panels++;
+   }
+   if(v.emit<-.001f){
+    check((material==GRASS||material==GROUND)&&v.emit>=-1.f,"shoreline reached non-terrain geometry");
+    wetTerrain++;
+   }
+  }
+  check(m.transparent.size()-panes==6*((m.v.size()-start)/4),"missing contact edge");
+  for(size_t j=start;j<m.v.size();j+=4){
+   auto a=m.v[j],b=m.v[j+1],c=m.v[j+2],d=m.v[j+3];
+   float face=cross(b.pos-a.pos,c.pos-a.pos).y,back=cross(b.pos-c.pos,d.pos-c.pos).y;
+   check(face*back>0,"folded contact edge");
+   for(auto&v:{a,b,c,d})check((v.color>>24)==SHADOW&&v.pos.y>.69f&&v.pos.y<.76f&&
+       std::isfinite(v.uv.x+v.uv.y),"shoreline material or height");
+   check(shore.wet((b.pos+d.pos)*.5f),"wash edge on dry ground");
+   if(a.emit==-4.f){
+    check(a.uv.y==0&&c.uv.y==0,"displaced seawall contact");
+    wall+=dist(a.pos,c.pos);
+   }else{
+    check(a.emit==-5.f&&a.uv.y>0&&c.uv.y>0,"missing run-up on a sloping coast");
+    coast+=dist(a.pos,c.pos);
+   }
+  }
+ }
+};
 int main(){
  db.init();
+ Contact wash;
  int cells=0,triangles=0,walls=0,probes=0,decks=0,piles=0;double length=0,rail=0;
  float worst=0;
  for(auto&[tile,dir]:quays::data().index){
@@ -53,10 +91,20 @@ int main(){
   }
   for(int lod:{0,2}){
    Mesh m;Surface::terrain(m,tile,true,lod,&strip);
+   if(lod==2)wash.verify(m,tile,strip);
    for(auto i:m.idx)check(i<m.v.size(),"invalid index");
    for(auto&v:m.v)check(std::isfinite(v.pos.x+v.pos.y+v.pos.z+v.uv.x+v.uv.y),"non-finite shore geometry");
   }
  }
+ for(vec3 p:{vec3(-14692,0,11698),vec3(-12483,0,3293)}){
+  Key tile=key(p);quays::Strip strip;strip.load(tile);Mesh m;
+  Surface::terrain(m,tile,false,2,&strip);
+  double before=wash.coast;auto coloured=wash.wetTerrain;
+  wash.verify(m,tile,strip);
+  check(wash.coast>before+20,"missing outer-island contact wash");
+  check(wash.wetTerrain>coloured,"missing foreshore material");
+ }
+ check(wash.wall>60000&&wash.panels>100000,"incomplete seawall contact coverage");
  std::cout<<quays::data().index.size()<<" tiles, "<<cells<<" replaced cells, "<<triangles<<" faces, "<<walls
           <<" wall segments, "<<length<<" m, "<<decks<<" deck cells, "<<rail<<" m of rail, "
           <<piles<<" piles, "<<probes<<" surface probes, maximum error "<<worst<<" m"<<std::endl;

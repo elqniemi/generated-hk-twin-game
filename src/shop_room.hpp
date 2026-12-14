@@ -167,7 +167,9 @@ struct RoomMesh {
    }
   }
   // The door wash is separate from the lamp nearest the entrance.
-  m.light(p(v.door,v.head()-.192f,.471f),v.tech()?vec3(.173f,.353f,.576f):vec3(.547f,.379f,.213f),3.57f);
+  if(v.seven){
+   m.light(p(v.door,v.head()-.074f,.284f),vec3(.584f,.59f,.515f),3.57f);
+  }else m.light(p(v.door,v.head()-.192f,.471f),v.tech()?vec3(.173f,.353f,.576f):vec3(.547f,.379f,.213f),3.57f);
  }
  // Suspend the department signs over the first metre of each island.
  // They face shoppers entering the shop and people returning to the till.
@@ -233,13 +235,18 @@ struct RoomMesh {
   }else if(v.boutique()){
    box(x,1.105f,z,width,.016f,.007f,metal);
    box(x,1.14f,z,width,.006f,.007f,metal);
-  }else{
-   box(x,1.089f,z,width,.046f,.008f,belt);
-   if(v.seven){
-    box(x,1.127f,z,width,.019f,.008f,0xf3931c);
-    box(x,1.151f,z,width,.019f,.008f,0xe7402c);
+  }else if(v.seven){
+   box(x,1.096f,z,width,.054f,.008f,belt);
+   box(x,1.135f,z,width,.017f,.008f,convenience::orange);
+   box(x,1.057f,z,width,.017f,.008f,convenience::red);
+   if(lod&&width>.345f){
+    int n=clamp(int(width/.506f),1,7);
+    for(int k=0;k<n;k++){
+     float u=x+width*((k+.5f)/n-.5f);
+     m.text(p(u,1.096f,z-.006f),v.r,Y,.039f,"7-ELEVEN",{0xfffce9,LABEL,.239f},.254f);
+    }
    }
-  }
+  }else box(x,1.089f,z,width,.046f,.008f,belt);
  }
  void pane(float x,float y,float z,float w,float h)const{
   // UVs in metres keep the raindrops attached to the sliding glass.
@@ -247,12 +254,13 @@ struct RoomMesh {
  }
  void glazing()const{
   float w=v.width,h=v.front,head=v.head(),x=v.door;
+  Paint orange(convenience::surround,PLAIN,.196f);
   for(float side:{-1.f,1.f}){
    float a=side<0?v.leftPier:v.rightPier;
    if(a<=.001f)continue;
    float axis=side*(w+a)*.5f;
    box(axis,h*.5f-.177f,.027f,a+.014f,h+.364f,.167f,{0x676863,STONE});
-   box(axis,h*.5f,-.062f,a,.997f*h,.019f,edge);
+   box(axis,h*.5f,-.062f,a,.997f*h,.019f,v.seven?orange:edge);
    box(axis,.106f,-.076f,a,.151f,.023f,metal);
    if(a>.348f&&v.trade==Grocery){
     float width=min(a-.081f,.565f);
@@ -265,6 +273,18 @@ struct RoomMesh {
   float track=x+v.slide()*v.gap*.5f;
   box(track,head+.031f,.051f,2*v.gap+.095f,.119f,.188f,v.tech()?edge:metal);
   box(x,head-.022f,.036f,v.gap+.045f,.021f,.131f,edge);
+  if(v.seven){
+   // Coloured wrap on the fixed transom. Leave the header sensor and
+   // the sliding leaves on the separate planes of the door assembly.
+   float height=min(.161f,h-head+.011f),y=head-.025f+height*.5f;
+   box(0,y,-.041f,w-.043f,height,.019f,orange);
+   box(0,head-.024f,-.053f,w-.051f,.012f,.018f,metal);
+   if(lod&&height>.108f)for(float t:{-1.f,1.f}){
+    float side=w*.5f-t*x-v.gap*.5f;
+    if(side>.754f)m.text(p(x+t*(v.gap+side)*.5f,y,-.054f),v.r,Y,.095f,
+                         "7-ELEVEN  便利店",{0xfff7df,LABEL,.364f},side-.278f);
+   }
+  }
   box(x,head+.046f,-.062f,.243f,.063f,.051f,edge);
   box(x+.084f,head+.042f,-.09f,.016f,.011f,.006f,{0x65ce77,PLAIN,1.127f});
   if(h>head+.11f){
@@ -278,28 +298,45 @@ struct RoomMesh {
    float side=w*.5f-s*x-v.gap*.5f;
    float x0=x+s*(v.gap+side)*.5f;
    box(s*(w*.5f-.047f),h*.5f-.14f,.014f,.113f,h+.312f,.138f,edge);
-   box(s*(w*.5f-.061f),h*.5f,-.063f,.024f,h,.015f,metal);
-   box(x+s*(v.gap*.5f+.026f),h*.5f,.006f,.049f,h,.063f,metal);
+   if(v.seven){
+    // Powder-coated aluminium cheeks finish in steel kick plates. The
+    // bright reveal stops outside the entire swept width of the leaves.
+    float a=min(.192f,.231f*side),axis=s*(w-a)*.5f;
+    box(axis,h*.5f+.059f,-.064f,a,h-.121f,.033f,orange);
+    box(axis,.064f,-.063f,a,.126f,.036f,metal);
+    box(s*(w*.5f-a),h*.5f,-.053f,.014f,h,.051f,metal);
+    box(x+s*(v.gap*.5f+.039f),h*.5f,.006f,.074f,h,.063f,orange);
+    box(x+s*(v.gap*.5f+.009f),h*.5f,-.031f,.013f,h,.018f,metal);
+   }else{
+    box(s*(w*.5f-.061f),h*.5f,-.063f,.024f,h,.015f,metal);
+    box(x+s*(v.gap*.5f+.026f),h*.5f,.006f,.049f,h,.063f,metal);
+   }
    box(x0,-.116f,.003f,side,.446f,.098f,{0x766e61,STONE});
    box(x0,.124f,.004f,side,.079f,.081f,metal);
    pane(x0,(h+.15f)*.5f,.011f,side-.041f,h-.15f);
    safety(x0,side-.114f,-.008f);
    if(v.trade==Grocery||v.food())box(x0,.378f,-.008f,side-.112f,.046f,.008f,belt);
    if(v.seven){
-    box(x0,.417f,-.009f,side-.111f,.019f,.008f,0xf3931c);
-    box(x0,.441f,-.009f,side-.111f,.019f,.008f,0xe7402c);
+    box(x0,.417f,-.009f,side-.111f,.019f,.008f,convenience::orange);
+    box(x0,.339f,-.009f,side-.111f,.019f,.008f,convenience::red);
+    if(s>0&&side>.928f){
+     float u=x+v.gap*.5f+.572f;
+     box(u,1.57f,-.022f,.296f,.317f,.009f,belt);
+     m.rect(p(u,1.57f,-.029f),v.r*.251f,Y*.267f,0xfffcf6);
+     convenience::Mark{m,p(u,1.57f,-.033f),v.r,.215f}.paint(false);
+    }
    }
    int count=int(side/1.49f);
    for(int k=1;k<=count;k++)
     box(x0+side*(float(k)/(count+1)-.5f),h*.5f,.003f,.023f,h,.047f,metal);
    if(v.trade==Grocery||v.trade==Bakery||v.trade==Fruit){
     RNG rng(v.id()+(s>0?517:3811));
-    float size=min(.394f,side-.197f);
-    int ads=clamp(int(side/.546f),1,v.seven||v.supermarket?3:2);
+    float size=min(.394f,side-(v.seven?.287f:.197f));
+    int ads=clamp(int((side-(v.seven?.165f:0.f))/.546f),1,v.seven||v.supermarket?3:2);
     // Distinct offers on either side of the door. A small roll and
     // translucent mounting strips break up the computer-perfect grid.
     for(int k=0;k<ads;k++){
-     float x1=x0+s*(k+.5f-.5f*ads)*(size+.052f),y=rng.range(.704f,.74f);
+     float x1=x0+s*((k+.5f-.5f*ads)*(size+.052f)-(v.seven?.043f:0.f)),y=rng.range(.704f,.74f);
      float tilt=rng.range(-.023f,.023f);
      vec3 axis=unit(v.r+Y*tilt),up=unit(Y-v.r*tilt),q=p(x1,y,-.021f);
      m.box3(q,axis*(size+.017f),up*(size*1.41f+.014f),v.n*.006f,0xf4efe6);

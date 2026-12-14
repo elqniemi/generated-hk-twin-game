@@ -1,6 +1,7 @@
 #pragma once
 #include "shop_plan.hpp"
 #include "shop_specialty.hpp"
+#include "shop_counter.hpp"
 
 namespace retail {
 // Piece space is shared with collision. +n faces the aisle, +r runs along
@@ -30,7 +31,16 @@ struct FixtureMesh:Specialty {
   Paint trim(0x314047,METAL),stone(0xe4ddca,STONE),till(0x1e292d),display(0x24576a,PLAIN,.84f);
   box(0,.069f,mid-.016f,w-.081f,.138f,deck-.065f,dark);
   box(0,.508f,mid,w-.046f,.774f,deck-.037f,enamel);
-  box(0,.913f,mid,w,.073f,deck,stone);
+  if(room.seven&&lod){
+   // A shallow box would stretch the top UV along the 73 mm edge.
+   // Use measured counter-space UVs on the continuous laminate instead.
+   box(0,.911f,mid,w,.073f,deck,{0x9ca49f,METAL});
+   m.rect(at(0,.9495f,mid),r*w,-n*deck,{0xc9cbc5,ROCK},{0,0},{w*2.35f,deck*2.35f});
+   for(float t:{-1.f,1.f}){
+    box(0,.944f,mid+t*(deck*.5f-.003f),w,.013f,.009f,chrome);
+    box(t*(w*.5f-.004f),.944f,mid,.009f,.013f,deck-.012f,chrome);
+   }
+  }else box(0,.913f,mid,w,.073f,deck,stone);
   for(float y:{.16f,.854f})box(0,y,front-.027f,w-.029f,.031f,.022f,trim);
   if(!express){
    face(0,.521f,front-.031f,w-.12f,.526f,{0xece7db,PLAIN,.127f});
@@ -48,7 +58,11 @@ struct FixtureMesh:Specialty {
    // through the end of the counter as a shopper passes the queue.
    float keyboard=mid-.223f;
    box(screen,.971f,keyboard,.242f,.043f,.108f,till);
-   if(lod){
+   if(lod&&room.seven&&staffed()){
+    convenience::Counter pos(m,p,r);
+    pos.screen(screen,mid,lod);
+    pos.keys(screen,keyboard,lod);
+   }else if(lod){
     face(screen,1.211f,mid-.077f,.331f,.212f,display);
     m.text(at(screen,1.269f,mid-.082f),-r,Y,.043f,"TOTAL  "+total(),{0xe4f8d4,LABEL,.711f},.296f);
     for(int k=0;k<3;k++){
@@ -69,6 +83,11 @@ struct FixtureMesh:Specialty {
    if(lod>=1)for(int j=0;j<3;j++)for(int k=-1;k<=1;k++){
     auto q=terminal+r*(k*.031f)+angle*(.014f+.022f*j)+normal*.018f;
     m.rect(q,r*.024f,angle*.015f,j==2&&k?Paint(k>0?0x4ab27b:0xc57139):chrome);
+   }
+   if(room.seven&&lod){
+    convenience::Counter tillDetails(m,p,r);
+    tillDetails.scanner(screen+.36f,mid,lod);
+    tillDetails.terminal(screen,front,mid,total(),lod);
    }
    if(w>1.41f){
     // Cardboard gum trays face the queue.
@@ -98,7 +117,10 @@ struct FixtureMesh:Specialty {
    box(0,.512f,-front+.059f,w-.049f,1.021f,.112f,0x9c8973);
    box(0,1.902f,-front+.079f,w-.02f,.281f,.15f,0xced0c5);
    box(0,1.751f,-front+.124f,w-.046f,.016f,.056f,{0xffe6c6,PLAIN,1.27f});
-   for(float s:{-.23f,.23f}){
+   if(room.seven&&w>=1.375f&&d>=1.423f){
+    convenience::Counter(m,p,r).service(w,-front,lod);
+    m.light(at(0,1.695f,-front+.221f),vec3(.286f,.231f,.157f),1.532f);
+   }else for(float s:{-.23f,.23f}){
     face(w*s,1.896f,-front+.161f,w*.437f,.229f,0xdedbcf);
     box(w*s,1.841f,-front+.181f,.129f,.015f,.032f,chrome);
    }

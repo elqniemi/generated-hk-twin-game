@@ -1,5 +1,6 @@
 #pragma once
 #include "shop_stock.hpp"
+#include "shop_convenience.hpp"
 #include "facade_cloth.hpp"
 #include "facade_districts.hpp"
 #include "facade_projection.hpp"
@@ -25,7 +26,7 @@ struct Shopfront {
  Mesh& m;vec3 p,r,n;float w,h;int type;string name;u32 id;bool near;
  float depth,cap,opening,side;SignColors color;bool closed,gallery=false;
  Paint trim,frame;
- bool aged=false,restricted=false,entrance=false,observed=false,laundry=false;
+ bool aged=false,restricted=false,entrance=false,observed=false,laundry=false,seven=false;
  Dining meal=Dining::Local;
  townscape::Street street=townscape::Local;
  int variant;
@@ -37,6 +38,7 @@ struct Shopfront {
   RNG rng(id+2743);variant=RNG(id+8911).i(3);
   if(name.empty()&&type<=Bakery)name=inventedShop(rng,type);
   color=scheme(type,name,rng);
+  seven=name.find('7')!=string::npos&&sevenEleven(upperAscii(name));
   depth=clamp(w*.39f,1.08f,1.66f);
   cap=clamp(h*rng.range(.205f,.313f),.61f,min(1.37f,h-2.23f));
   opening=h-cap;
@@ -131,14 +133,14 @@ struct Shopfront {
   bool light=pale(color.bg),plain=gallery||type==Lobby||type==Fashion||type==Jewellery||type==Watches||type==Cafe||meal==Dining::Tables;
   float lit=closed?.024f:plain?.059f:light?.189f:rng.range(.15f,.377f);
   float glow=closed?.081f:light?.075f:rng.range(.48f,.859f);
-  bool seven=name.find('7')!=string::npos&&sevenEleven(upperAscii(name));
   float a=w-.14f,b=cap-.1f;
   box(0,y,z*.45f,w-.024f,cap,z*1.1f,frame);
-  if(near)enamel(m,pos(0,y,z+.012f),r,a,b,color.bg,lit,id,aged&&!plain);
+  if(seven)convenience::lightbox(m,pos(0,y,0),r,w,cap,z,near);
+  else if(near)enamel(m,pos(0,y,z+.012f),r,a,b,color.bg,lit,id,aged&&!plain);
   else panel(0,y,z+.012f,a,b,{color.bg,PLAIN,lit});
   bool inlay=!plain&&rng.yes(.42f)&&!seven;
   if(inlay)outline(m,pos(0,y,z+.021f),r,a-.061f,b-.053f,.017f,{color.ink,PLAIN,glow*.62f});
-  bool badge=!gallery&&(type==Pharmacy||(!observed&&!plain&&rng.yes(.36f)))&&w>3.32f;
+  bool badge=!seven&&!gallery&&(type==Pharmacy||(!observed&&!plain&&rng.yes(.36f)))&&w>3.32f;
   float size=min(b*.69f,w*.152f),offset=badge?(size+.17f)*.5f:0;
   if(badge){
    vec3 c=pos(-a*.5f+size*.5f+.18f,y,z+.038f);
@@ -155,33 +157,18 @@ struct Shopfront {
     }
    }
   }
-  float textW=a-2*offset-.25f,textH=b*(inlay?.85f:.94f);
-  if(seven){
-   // Keep the observed bilingual sign on a deep green lightbox. The
-   // illuminated end bands continue over the folded sides of the tray.
-   float span=a*.202f;
-   textW=a-2*span-.083f;textH=b*.829f;
-   for(float s:{-1.f,1.f}){
-    float x=(a-span)*.5f*s;
-    panel(x,y,z+.024f,span,b,{0xfff4d9,PLAIN,.318f});
-    for(int k=0;k<3;k++){
-     static constexpr u32 ribbon[]={0xf17523,0xdd3429,0x007950};
-     float h=y+b*(.237f-.237f*k);
-     Paint c(ribbon[k],PLAIN,.397f);
-     panel(x,h,z+.032f,span,b*.208f,c);
-     if(!restricted)m.rect(pos(s*(w*.5f-.009f),h,z*.501f),-s*n*z,Y*(b*.208f),c);
-    }
-   }
+  if(!seven){
+   float textW=a-2*offset-.25f,textH=b*(inlay?.85f:.94f);
+   vec3 center=pos(offset,y,z+.051f);
+   if(near)signText(m,center-r*.013f-Y*.021f-n*.021f,r,textW,textH,name,{0x211c18,LABEL});
+   signText(m,center,r,textW,textH,name,{color.ink,LABEL,glow});
   }
-  vec3 center=pos(offset,y,z+.051f);
-  if(near)signText(m,center-r*.013f-Y*.021f-n*.021f,r,textW,textH,name,{0x211c18,LABEL});
-  signText(m,center,r,textW,textH,name,{color.ink,LABEL,glow});
   // Keep the bracket height fixed as the close-only luminaires stream in.
-  bool lamps=!restricted&&!plain&&!closed&&rng.yes(.36f);
+  bool lamps=!seven&&!restricted&&!plain&&!closed&&rng.yes(.36f);
   if(near){
    box(0,h-.024f,z*.5f,w-.03f,.043f,z+.09f,trim);
    box(0,opening+.021f,z*.5f,w-.04f,.035f,z+.035f,trim);
-   if(aged&&!plain){
+   if(aged&&!plain&&!seven){
     // Weather lip, fixings and side rails at the end of the aluminium tray.
     for(float edge:{-1.f,1.f}){
      float x=(a*.5f-.028f)*edge;
@@ -212,6 +199,15 @@ struct Shopfront {
    if(near)box(0,opening-.115f,.339f,w-.61f,.026f,.066f,{0xffedcd,PLAIN,1.31f});
    return;
   }
+  if(seven){
+   // A compact flag sits lower than a generic blade. Keep it entirely
+   // over the pavement and clear of neighbouring façades and shop signs.
+   float span=min(.724f,cap-.098f),reach=span+z+.159f;
+   vec3 base=pos(side*(w*.5f-.214f),y,0);
+   if(y-span*.5f>2.368f&&frontage::Projection(base-Y*(span*.5f),r,.204f,span,reach).fit(owner)>=reach)
+    convenience::flag(m,base,r,span,z,near);
+   return;
+  }
   if(!project&&!closed&&w>3.43f&&id%5==1&&!plain)roundel();
   if(project&&w>2.7f&&!name.empty()){
    // Long brackets may reach past the kerb. Leave room for double-deckers
@@ -237,7 +233,7 @@ struct Shopfront {
   bool food=type==Diner||type==Fruit||type==Roast||type==Bakery;
   bool market=street==townscape::Market||street==townscape::Dockside;
   float odds=meal==Dining::Tables?.19f:food?.762f:type==Grocery?.47f:aged?.28f:.16f;
-  if(gallery||restricted||closed||opening<2.53f||!rng.yes(odds+(market?.19f:0.f)))return;
+  if(seven||gallery||restricted||closed||opening<2.53f||!rng.yes(odds+(market?.19f:0.f)))return;
   float reach=rng.range(.93f,1.62f);
   reach=frontage::Projection(pos(0,opening-.26f,0),r,w-.078f,.36f,reach+.11f).fit(owner)-.11f;
   if(reach<.51f)return;
@@ -290,9 +286,9 @@ struct Shopfront {
   for(float s:{-1.f,1.f}){
    float x=s*(w*.5f-.082f);
    box(x,y,-depth*.5f,.162f,opening,depth+.09f,{0xc4c5ba,FACADE});
-   box(x,y,.056f,.147f,opening,.142f,trim);
+   box(x,y,.056f,.147f,opening,.142f,seven?Paint(convenience::surround,PLAIN,.19f):trim);
    if(near){
-    panel(x,y,.133f,.067f,opening,frame);
+    if(!seven)panel(x,y,.133f,.067f,opening,frame);
     box(x,.21f,.064f,.162f,.36f,.17f,frame);
     box(x,opening-.11f,.058f,.162f,.17f,.17f,frame);
    }
@@ -365,7 +361,8 @@ struct Shopfront {
   vec3 lamp=tech?vec3(.237f,.582f,1.37f):food?vec3(1.33f,.585f,.196f):
     type==Pharmacy?vec3(.38f,1.03f,.914f):type==Grocery?vec3(1.11f,.933f,.71f):
     (type==Bank||type==Office||laundry)?vec3(.593f,.817f,1.084f):vec3(1.1f,.758f,.447f);
-  vec3 face=rgb(color.bg),ink=rgb(color.ink);
+  if(seven)lamp=vec3(1.134f,1.083f,.964f);
+  vec3 face=seven?vec3(.978f,.958f,.919f):rgb(color.bg),ink=rgb(color.ink);
   float peak=max(.25f,max(face.x,max(face.y,face.z)));
   vec3 glow=mix(lamp,face*face/(peak*peak),.293f)+ink*ink*.083f;
   float aperture=clamp(w*.397f,.53f,3.54f);

@@ -9,7 +9,30 @@ void check(bool value,const char*message){
  if(!value)throw std::runtime_error(message);
 }
 
+void convenienceDoor(const Plan&v){
+ Mesh m;
+ RoomMesh(m,v,2).glazing();
+ bool wrap=false,seen=false;
+ for(auto&piece:m.boxes){
+  auto q=v.local(piece.center);
+  float x=.5f*(abs(dot(piece.r,v.r))+abs(dot(piece.u,v.r))+abs(dot(piece.n,v.r)));
+  float y=.5f*(abs(piece.r.y)+abs(piece.u.y)+abs(piece.n.y));
+  // No fixed jamb, window offer or payment plaque may narrow the door.
+  if(q.y-y<v.head()-.086f&&q.y+y>.014f)
+   check(abs(q.x-v.door)-x>v.gap*.5f-.003f,"fixed panel crosses a sliding door");
+  wrap|=piece.color==Paint(convenience::surround).pack()&&y>.49f;
+ }
+ for(auto&vert:m.v){
+  auto q=v.local(vert.pos);
+  seen|=q.y>1.3f&&(vert.color>>24)==LABEL;
+  check(q.x>=-v.width*.5f-v.leftPier-.025f&&q.x<=v.width*.5f+v.rightPier+.025f,
+        "glazing detail crossed the neighbouring frontage");
+ }
+ check(wrap&&seen,"missing 7-Eleven surround or notices");
+}
+
 void dimensions(const Plan&v){
+ if(v.seven)convenienceDoor(v);
  check(v.gap>=1.f&&abs(v.door)+v.gap<v.width*.5f-.144f,"door runs outside its returns");
  check(v.front>=2.15f&&v.ceiling>=v.front&&v.depth>=2.72f,"low or shallow shop");
  check(std::abs(v.height(v.door,0)-v.p.y)<.001f,"floating sill");
@@ -513,6 +536,25 @@ void checkoutMotion(){
           "disconnected cashier arm");
    }
    auto p=sale.item;
+   // Check the skinned finger pads against the packet and the keys.
+   // The two adult models have different palm and phalanx lengths.
+   float skin=1,keys=3;
+   vec3 fingertip{};
+   for(auto&v:rig.mesh[0][Cycle::Body].samples){
+    if(v.slot!=Cycle::Skin)continue;
+    auto q=mix(pose[v.a]*vec4(v.p,1),pose[v.b]*vec4(v.p,1),v.w);
+    if(v.a==14||v.a==15||v.a==23){
+     if(q.y<keys){keys=q.y;fingertip=q;}
+    }else if(v.a==7||v.a==8||v.a==22||v.a==24){
+     auto d=abs(q-p)-vec3(.0415f,.047f,.0205f);
+     skin=min(skin,length(max(d,vec3(0)))+min(max(d.x,max(d.y,d.z)),0.f));
+    }
+   }
+   check(skin>-.0012f&&skin<.0019f,"grip misses or penetrates the package");
+   check(keys>.996f,"fingertips under keycaps");
+   if(sale.tap>.97f)
+    check(keys<1.001f&&abs(fingertip.x+.2573f)<.108f&&abs(fingertip.z-.343f)<.013f,
+          "typing finger missed the keys");
    if(i)check(distance(p,last)<.03f,"cashier animation pops");
    check(p.y-.054f>1.f&&p.z>.39f&&p.z<.639f,"stock penetrated scanner or till");
    x0=min(x0,p.x);x1=max(x1,p.x);tap=max(tap,sale.tap);

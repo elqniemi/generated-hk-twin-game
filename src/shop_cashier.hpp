@@ -31,18 +31,33 @@ struct Cashier {
    vec3 shoulder=pose[2]*vec4(arm.root,1);
    // Both wrist targets are in the counter frame, shared with the
    // register keyboard, display stand and the item held by the fingers.
-   vec3 target=side?vec3(registerX+.034f*cos(2*a),1.103f-.046f*tap,.237f+.009f*look):
+   vec3 target=side?vec3(registerX+.034f*cos(2*a)-(female?.002f:.004f),
+                         (female?1.097f:1.109f)-.013f*tap,(female?.258f:.245f)+.009f*look):
                     vec3(registerX+.36f+.121f*cos(a),1.208f-.063f*scan,.437f+.033f*scan);
    vec3 wrist=arm.solve(pose[j],pose[j+1],shoulder,target,{s*.26f,-.46f,-1});
+   // The two models have different palm lengths. Use their actual middle
+   // knuckle and second phalanx rather than rotating one rigid finger fan.
    vec3 finger=female?vec3(s*.48189f,.96283f,.24214f):vec3(s*.54947f,1.02577f,.29429f);
+   vec3 tip=female?vec3(s*.488967f,.93764f,.26092f):vec3(s*.557844f,.99777f,.31829f);
    auto plane=basis(finger-arm.tip,vec3(-s*.02868f,.0328f,.05989f));
-   auto reach=side?basis(Z-Y*(.251f+.152f*tap),X):basis(Z-Y*.234f,-X);
+   // The index side dips into a key. The other hand spans a 41 mm
+   // packet with the pads against its face and the thumb on the edge.
+   auto reach=side?basis(Z-Y*(.097f+.058f*tap)-X*.162f,X-Y*.275f):
+                   basis(Z-Y*(female?.214f:.17945f),-X);
    auto hand=reach*transpose(plane);
    pose[j+2]=place(hand,arm.tip,wrist);
-   if(!side)pose[24]=pose[j+2];
-   auto curl=mat3(rotate(mat4(1),side?.288f:.891f,X))*hand;
-   pose[j+3]=pose[22+side]=place(curl,finger,wrist+hand*(finger-arm.tip));
-   if(!side)item=wrist+vec3(-.004f,-.078f,.077f);
+   float grip=side?.244f+.069f*tap:female?.5376f:.6534f;
+   auto curl=mat3(rotate(mat4(1),grip,X))*hand;
+   pose[j+3]=place(curl,finger,pose[j+2]*vec4(finger,1));
+   auto pad=mat3(rotate(mat4(1),side?.386f:.606f,X))*curl;
+   pose[22+side]=place(pad,tip,pose[j+3]*vec4(tip,1));
+   if(!side){
+    vec3 thumb=female?vec3(.441008f,1.00498f,.21147f):vec3(.501114f,1.07372f,.25548f);
+    vec3 turn=female?vec3(.053f,-.302f,.154f):vec3(.11f,-.129f,.354f);
+    auto roll=mat3(rotate(mat4(1),length(turn),normalize(turn)));
+    pose[24]=place(roll*hand,thumb,pose[j+2]*vec4(thumb,1));
+    item=wrist+(female?vec3(.0009f,-.087f,.06565f):vec3(.00224f,-.086f,.07935f));
+   }
   }
  }
  void draw(const Crowd&crowd,const FixtureMesh&counter,u32 id,bool female,int lod,float phase)const{
@@ -73,6 +88,23 @@ struct Cashier {
    int cell=room.trade==Grocery?22+int(id%11):44+int(id%11);
    m.box(center,counter.r,w,h,d,wrapper(cell));
    print(m,center+counter.n*(d*.5f+.002f),counter.r*w,Y*h,cell,.143f);
+   if(!lod){
+    // Seen past the clerk, the reverse carries a paper ingredient
+    // panel and striped barcode. Keep it flush with the folded packet.
+    auto back=center-counter.n*(d*.5f+.0007f);
+    m.rect(back-Y*.006f,-counter.r*.056f,Y*.057f,0xf6edda);
+    for(int k=0;k<4;k++){
+     auto p=back-counter.n*.0006f+Y*(.017f-k*.006f);
+     m.rect(p,-counter.r*(.031f+.004f*((k+cell)%5)),Y*.002f,0x414044);
+    }
+    for(int k=-9;k<=9;k++){
+     auto p=back-counter.n*.0006f+counter.r*(.00228f*k)-Y*.019f;
+     m.rect(p,-counter.r*(k%3?.0011f:.0018f),Y*.017f,0x22231e);
+    }
+    print(m,center+counter.r*(.5f*w+.0006f),-counter.n*d,Y*h,cell,.062f);
+    for(float side:{-1.f,1.f})
+     m.rect(back+Y*(side*.043f),-counter.r*w,Y*.005f,rgb(wrapper(cell))*.719f);
+   }
   }else{
    m.box(center,counter.r,w,h,.008f,0xf5eddb);
    m.rect(center+counter.n*.006f,counter.r*.073f,Y*.021f,0x56352c);
@@ -84,6 +116,8 @@ struct Cashier {
   float t=fract(phase);
   if(pack&&t<.5f&&sweep>.025f)
    m.rect(center+counter.n*(d*.5f+.005f),counter.r*(w*.976f),Y*.005f,{0xff1a12,PLAIN,1.67f*sweep});
+  if(room.seven&&counter.lod)
+   convenience::Counter(m,counter.p,counter.r).sale(x,mid,id,counter.total(),t>.257f&&t<.849f);
   if(t>.257f&&t<.849f){
    counter.face(x,1.213f,mid+.021f,.329f,.205f,{0x143e47,PLAIN,.925f});
    counter.label(x,1.257f,mid+.024f,.277f,.048f,"TOTAL   HKD",0xa9dacc,.823f);

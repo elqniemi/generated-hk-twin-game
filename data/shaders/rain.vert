@@ -28,7 +28,9 @@ void main(){
   gl_Position=vec4(0.,0.,-2.,1.);st=vec2(0.);tint=vec4(0.);return;
  }
  vec3 overhead=(zenithVP*vec4(p+eye-lightCenter,1.)).xyz*.5+.5;
- strength*=textureLod(zenithDepth,vec3(overhead.xy,overhead.z-.000071),0.);
+ // Vertex sampling already uses the base level. Explicit LOD on a shadow
+ // sampler can lower to an invalid SampleCmp instruction in D3D11 ANGLE.
+ strength*=texture(zenithDepth,vec3(overhead.xy,overhead.z-.000071));
  float shutter=.014+.023*s.z;
  vec4 b=vp*vec4(p-speed*shutter,1.);
  vec2 direction=(b.xy/max(.01,b.w)-a.xy/a.w)*viewport;

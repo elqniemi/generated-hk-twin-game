@@ -11,13 +11,23 @@
 
 On Balanced, High and Ultra, rain falls in the scene. The sky depth map shelters drops under roofs and the ground shader scatters expanding ripples through puddles. Screen-space reflections use the current frame and fade as the reflected surface leaves the view. Rain and ripples are driven by world coordinates, seed and simulation time.
 
+### Browser startup and recovery
+
+The Windows browser default is Fast. Other desktops default to Balanced. An explicit `?quality=0`, `1`, `2` or `3` selects Fast through Ultra. For the lowest startup load, open `?station=CEN&safe=1`. Compatibility mode overrides the URL quality and scale. On Fast it limits the canvas width to 1024 pixels and starts the world at 50% with Auto 30 enabled.
+
+The browser uses one WebGL 2 context. The game allocates depth for its offscreen scene and only colour for presentation. Startup spreads uploads over animation frames and checks for completion of asynchronous shader linking when supported. Fast loads only the lightweight material program, omits the normal array and uploads smaller colour textures. Fast and Balanced use lower-resolution aerial imagery. An underground start defers aerial pages until the surface becomes visible. The same city data and procedural seed drive all settings.
+
+After a graphics reset, Harbour releases the pointer, stops audio and restarts once in compatibility mode. This starts a new session at your chosen departure, so a walk or drive in progress will restart. The browser profile still holds saved places and vehicle discovery when local storage is available. If the retry also fails, use **Graphics details** to inspect the failed stage and renderer. The game sends no diagnostic data to a server.
+
+To exercise recovery against the packaged game with Playwright Core installed, run `node tests/web-graphics.cjs dist/Harbour.html`. Set `CHROMIUM` to a custom browser executable if needed. For Firefox on a Linux test host, run `BROWSER=firefox xvfb-run -a node tests/web-graphics.cjs dist/Harbour.html`. The test uses the browser's context-loss extension and simulates a memory warning and an unavailable WebGL API.
+
 ### Keeping controls responsive
 
 The pause menu reuses the most recent world image. Quality and resolution changes take effect on resuming play. The controls, minimap and map stay at display resolution.
 
 * **Esc → Auto 30** targets 30 frames per second by varying the resolution of the world between 40% and the selected preset's starting scale. It samples active gameplay, ignores isolated stalls and requires sustained spare time before increasing resolution. It cannot remove a CPU bottleneck or guarantee a particular frame rate. The native switch is `--auto-scale`. The browser accepts `?scale=auto`.
 * **Scale** switches to a fixed resolution and cycles through 84%, 67%, 50% and 100%. This keeps the same buildings, pedestrians, props, physics, shadows and rail service. Choosing a quality preset resets the fixed scale. For a specific size use `--scale 0.67` or `?quality=3&scale=0.67`.
-* The default stays fixed. Automatic resolution is disabled for still captures, frame sequences and benchmark runs, where repeatability matters.
+* The default stays fixed outside browser compatibility mode. Automatic resolution is disabled for still captures, frame sequences and benchmark runs, where repeatability matters.
 
 All settings keep the interface at window resolution. Override the internal size with `--scale`. The cost of the scene also depends on the number of building edges, surfaces, fittings, moving vehicles and characters in view. F3 displays the internal resolution and the number of triangles submitted for the last frame.
 

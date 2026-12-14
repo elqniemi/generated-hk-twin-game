@@ -48,7 +48,37 @@ EM_JS(void, queueAudio, (float* pcm,int count), {
 });
 void webFrame(void*p){
  auto&game=*static_cast<Harbour*>(p);
+ static int step=0;
+ static double loading=0,linkDeadline=0;
+ static GLenum completion=0;
+ // Yield between uploads so the browser can present progress, dispatch
+ // context loss and drain GL commands before the next batch of resources.
+ if(!EM_ASM_INT({return Module['graphicsAlive']($0)?1:0;},step)){
+  webGame=nullptr;emscripten_cancel_main_loop();return;
+ }
  try{
+  if(step==0){
+   completion=EM_ASM_INT({
+    const ext=Module.ctx.getExtension('KHR_parallel_shader_compile');
+    return ext?ext.COMPLETION_STATUS_KHR:0;
+   });
+   loading=glfwGetTime();game.prepare();++step;return;
+  }
+  if(step<=Renderer::setupSteps){
+   // A synchronous LINK_STATUS query here can block the Windows browser
+   // for several seconds. Poll only the extension's non-blocking status.
+   // If the extension stalls, fall back to the normal validation path.
+   if(step==Renderer::materialStep+1&&completion&&glfwGetTime()<linkDeadline){
+    GLint ready=0;glGetProgramiv(game.r.world.id,completion,&ready);
+    if(!ready)return;
+   }
+   game.r.setup(step-1);
+   if(step==1)linkDeadline=glfwGetTime()+20;
+   ++step;return;
+  }
+  if(step==Renderer::setupSteps+1){
+   game.start(loading);webGame=&game;++step;return;
+  }
   glfwPollEvents();
   if(glfwWindowShouldClose(game.win)){
    emscripten_cancel_main_loop();
@@ -98,7 +128,10 @@ void webFrame(void*p){
    lastId=id;
    EM_ASM({document.body.dataset.station=UTF8ToString($0);},id<0?"":db.stations.at(id).code.c_str());
   }
-  if(game.frame==1)EM_ASM({Module['showGame']();});
+  if(game.frame==1){
+   EM_ASM({Module['showGame']();});
+   ++step;
+  }
   int needed=audioNeeded(game.sound.enabled&&game.ui.panel==PLAY);
   if(needed){
    static vector<float> pcm;
@@ -107,6 +140,7 @@ void webFrame(void*p){
    queueAudio(pcm.data(),needed);
   }
  }catch(const std::exception&e){
+  webGame=nullptr;
   emscripten_cancel_main_loop();
   EM_ASM({Module['failure'](UTF8ToString($0));},e.what());
  }

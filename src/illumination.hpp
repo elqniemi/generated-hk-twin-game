@@ -4,13 +4,14 @@
 struct Sunlight{
  Shader depth;
  GLuint fbo{},maps[2]{};
- int side=0;
+ int side=0,maxSide=4096;
  int lastWeather=-1;
  u32 lastSeed=0;
  vec3 anchor{1e6},beam{};
  mat4 solar{},sky{};
  bool dirty=true;
- void init(){
+ void init(int limit=4096){
+  maxSide=limit;
   depth.init("solar.vert","solar.frag");
   depth.use();depth.set("crown",9);
   glGenFramebuffers(1,&fbo);
@@ -18,6 +19,7 @@ struct Sunlight{
   allocate(4);
  }
  void allocate(int n){
+  n=min(n,maxSide);
   if(n==side)return;
   side=n;
   for(int i=0;i<2;i++){

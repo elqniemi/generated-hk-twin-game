@@ -155,12 +155,14 @@ struct Harbour: Explore {
   if(it==db.ids.end())throw std::runtime_error("Unknown station "+name);
   return it->second;
  }
- void start(){
-  double loading=glfwGetTime();
-  init();r.init();
+ void prepare(){
+  init();
+  setQuality(options.quality);
+ }
+ void start(double loading){
   if(!options.batch())profile.open();
   r.temporal.enabled=options.temporal;
-  setQuality(options.quality);r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
+  r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
   if(options.autoScale&&!options.batch())scaling.toggle(r.quality,r.ratio);
   view=options.fov;bob=options.bob;lens=options.lens;
   int w,h;glfwGetFramebufferSize(win,&w,&h);r.resize(w,h);ui.start(w,h,{},false);
@@ -805,7 +807,14 @@ struct Harbour: Explore {
  }
 };
 #include "browser.hpp"
-Harbour* app(GLFWwindow*w){return static_cast<Harbour*>(glfwGetWindowUserPointer(w));}
+Harbour* app(GLFWwindow*w){
+#ifdef __EMSCRIPTEN__
+ // The event loop also runs between setup steps and after a GPU reset.
+ return webGame;
+#else
+ return static_cast<Harbour*>(glfwGetWindowUserPointer(w));
+#endif
+}
 int run(int argc,char**argv){
  auto g=std::make_unique<Harbour>();
  auto&o=g->options;o.parse(argc,argv);
@@ -819,9 +828,17 @@ int run(int argc,char**argv){
 #else
  glfwWindowHint(GLFW_CLIENT_API,GLFW_OPENGL_ES_API);
  glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,0);
+ // Depth belongs to the offscreen scene. The canvas only receives the
+ // final colour pass and HUD, even when temporal reconstruction is off.
+ glfwWindowHint(GLFW_DEPTH_BITS,0);glfwWindowHint(GLFW_STENCIL_BITS,0);
+ glfwWindowHint(GLFW_ALPHA_BITS,0);glfwWindowHint(GLFW_SAMPLES,0);
 #endif
  GLFWwindow*win=g->win=glfwCreateWindow(o.width,o.height,"Harbour   香港",nullptr,nullptr);
+#ifdef __EMSCRIPTEN__
+ if(!win)throw std::runtime_error("Unable to create a WebGL 2 graphics context");
+#else
  if(!win)throw std::runtime_error("Unable to create an OpenGL 3.3 window");
+#endif
  glfwMakeContextCurrent(win);
 #ifndef __EMSCRIPTEN__
  glewExperimental=GL_TRUE;
@@ -830,22 +847,21 @@ int run(int argc,char**argv){
  glfwSwapInterval(o.batch()?0:1);
 #endif
  glfwSetWindowUserPointer(win,g.get());
- glfwSetKeyCallback(win,[](GLFWwindow*w,int k,int sc,int action,int mods){app(w)->press(k,action,mods);});
- glfwSetCharCallback(win,[](GLFWwindow*w,unsigned int c){app(w)->type(c);});
-#ifdef __EMSCRIPTEN__
- webGame=g.get();
-#else
+ glfwSetKeyCallback(win,[](GLFWwindow*w,int k,int sc,int action,int mods){if(auto*g=app(w))g->press(k,action,mods);});
+ glfwSetCharCallback(win,[](GLFWwindow*w,unsigned int c){if(auto*g=app(w))g->type(c);});
+#ifndef __EMSCRIPTEN__
  glfwSetCursorPosCallback(win,[](GLFWwindow*w,double x,double y){app(w)->cursor(x,y);});
  glfwSetMouseButtonCallback(win,[](GLFWwindow*w,int button,int action,int mods){if(button==GLFW_MOUSE_BUTTON_LEFT)app(w)->button(action);});
  glfwSetScrollCallback(win,[](GLFWwindow*w,double dx,double dy){app(w)->wheel(dy);});
 #endif
  glfwSetWindowFocusCallback(win,[](GLFWwindow*w,int focus){
-  auto*g=app(w);if(!focus&&g->ui.panel==PLAY&&!g->options.batch())g->panel(MENU);
+  auto*g=app(w);if(g&&!focus&&g->ui.panel==PLAY&&!g->options.batch())g->panel(MENU);
  });
- g->start();
 #ifdef __EMSCRIPTEN__
  emscripten_set_main_loop_arg(webFrame,g.release(),0,1);
 #else
+ double loading=glfwGetTime();
+ g->prepare();g->r.init();g->start(loading);
  while(!glfwWindowShouldClose(win)){glfwPollEvents();g->render();}
  g.reset();skyline.reset();skyline.landmarks.clear();glfwDestroyWindow(win);glfwTerminate();
 #endif

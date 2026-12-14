@@ -1,5 +1,6 @@
 #pragma once
 #include "mesh.hpp"
+#include "texture_budget.hpp"
 struct Shader{
  GLuint id=0;
  unordered_map<string,int> locations;
@@ -14,7 +15,7 @@ struct Shader{
  void set(string n,vec3 v){glUniform3fv(loc(n),1,value_ptr(v));}
  void set(string n,const mat4&m){glUniformMatrix4fv(loc(n),1,GL_FALSE,value_ptr(m));}
  void list(string n,const vector<vec4>&v){if(!v.empty())glUniform4fv(loc(n),v.size(),value_ptr(v[0]));}
- void init(string vs,string fs){
+ void submit(const string&vs,const string&fs){
   id=glCreateProgram();
   for(auto file:{vs,fs}){
 #ifdef __EMSCRIPTEN__
@@ -28,13 +29,17 @@ struct Shader{
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
    GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
    glShaderSource(s,1,&ptr,nullptr);glCompileShader(s);
-   GLint ok;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);char log[4096];
-   if(!ok){glGetShaderInfoLog(s,sizeof log,nullptr,log);throw std::runtime_error(file+" "+log);}
+   GLint ok=0;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);char log[4096]={};
+   if(!ok){glGetShaderInfoLog(s,sizeof log,nullptr,log);throw std::runtime_error("Shader compilation failed in "+file+" "+log);}
    glAttachShader(id,s);glDeleteShader(s);
   }
-  glLinkProgram(id);int ok;glGetProgramiv(id,GL_LINK_STATUS,&ok);
-  if(!ok){char log[4096];glGetProgramInfoLog(id,sizeof log,nullptr,log);throw std::runtime_error(log);}
+  glLinkProgram(id);
  }
+ void check(const string&fs){
+  int ok=0;glGetProgramiv(id,GL_LINK_STATUS,&ok);
+  if(!ok){char log[4096]={};glGetProgramInfoLog(id,sizeof log,nullptr,log);throw std::runtime_error("Shader link failed in "+fs+" "+log);}
+ }
+ void init(const string&vs,const string&fs){submit(vs,fs);check(fs);}
 };
 #include "district.hpp"
 #include "illumination.hpp"
@@ -79,6 +84,7 @@ struct Renderer{
  bool fast=false,hdr=false,skyPending=false;
  int flushedTriangles=0;
  bool streetField=false;
+ int maxTexture=4096;
  Sunlight sunlight;
  District district;
  Temporal temporal;
@@ -116,21 +122,28 @@ struct Renderer{
  void loadTexture(int unit,string name,int channels=3){
   int w,h,n;auto p=stbi_load(("data/"+name).c_str(),&w,&h,&n,channels);
   if(!p)throw std::runtime_error("Cannot load "+name);
+  int level=unit==2?0:TextureBudget::materialLevel(quality);
+  // Preserve bilingual text. Only shrink the glyph atlas on a device which
+  // cannot accept it at its original dimensions.
+  while((max(w,h)>>level)>maxTexture)++level;
+  TextureBudget::downsample(p,w,h,channels,level);
   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,tex[unit]);
   glTexImage2D(GL_TEXTURE_2D,0,channels==1?GL_R8:GL_RGB8,w,h,0,channels==1?GL_RED:GL_RGB,GL_UNSIGNED_BYTE,p);
   // A 48-pixel glyph owns exactly six texels at the last permitted mip.
   // Smaller global mip levels would combine glyphs from adjacent cells.
-  if(unit==2)glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,3);
+  if(unit==2)glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,max(0,3-level));
   glGenerateMipmap(GL_TEXTURE_2D);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
   stbi_image_free(p);
  }
  void loadArray(int unit,int size,string prefix){
+  int level=TextureBudget::materialLevel(quality);
   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[unit]);
-  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size,size,21,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size>>level,size>>level,21,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
   for(int i=0;i<21;i++){
    string name="data/materials/"+prefix+to_string(i)+".jpg";
    int w,h,n;auto p=stbi_load(name.c_str(),&w,&h,&n,3);
-   if(!p||w!=size||h!=size)throw std::runtime_error(name);
+   if(!p||w!=size||h!=size){stbi_image_free(p);throw std::runtime_error(name);}
+   TextureBudget::downsample(p,w,h,3,level);
    glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,i,w,h,1,GL_RGB,GL_UNSIGNED_BYTE,p);stbi_image_free(p);
   }
   glGenerateMipmap(GL_TEXTURE_2D_ARRAY);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
@@ -154,30 +167,64 @@ struct Renderer{
   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   streetField=true;
  }
- void init(){
-  auto renderer=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-  std::cerr<<"Renderer: "<<(renderer?renderer:"unknown")<<std::endl;
-#ifndef __EMSCRIPTEN__
-  PacketList::llvmpipe=renderer&&std::strstr(renderer,"llvmpipe");
-#endif
-  glGenVertexArrays(1,&blank);glBindVertexArray(blank);
-  glPixelStorei(GL_UNPACK_ALIGNMENT,1);
-  glGenTextures(16,tex);loadTexture(8,"relief.jpg");loadArray(0,768,"");loadArray(1,512,"n");loadTexture(2,"letters.png",1);
-  loadTexture(3,"shops.jpg");loadTexture(4,"windows.jpg");loadTexture(5,"posters.jpg");loadTexture(14,"land.jpg");loadTexture(9,"nature.jpg");
-  if(std::ifstream("data/places.jpg"))loadTexture(10,"places.jpg");
-  else loadTexture(10,"relief.jpg");
-  // Even unused WebGL samplers need complete textures.
+ void clearLampField(){
+  // The world shader also samples this binding before the first night scene.
   glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[7]);
   u8 black=0;glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_R8,1,1,1,0,GL_RED,GL_UNSIGNED_BYTE,&black);
   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-  district.init();sunlight.init();world.init("world.vert","world.frag");sky.init("full.vert","sky.frag");
+  streetField=false;
+ }
+ // On the web each step runs on a separate animation frame. Keep the
+ // colour, detail and aerial uploads out of the same driver submission.
+ static constexpr int materialStep=5,setupSteps=7;
+ const char* materialShader()const{return fast?"lite.frag":"world.frag";}
+ void textures(int step){
+  switch(step){
+  case 1: loadArray(0,768,"");break;
+  case 2:
+   if(!TextureBudget::browser||!fast)loadArray(1,512,"n");
+   break;
+  case 3:
+   loadTexture(3,"shops.jpg");loadTexture(4,"windows.jpg");loadTexture(5,"posters.jpg");
+   loadTexture(9,"nature.jpg");break;
+  case 4:
+   loadTexture(8,"relief.jpg");loadTexture(14,"land.jpg");
+   loadTexture(10,std::ifstream("data/places.jpg")?"places.jpg":"relief.jpg");
+   break;
+  }
+ }
+ void setup(int step){
+  if(step==0){
+   auto renderer=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+   std::cerr<<"Renderer: "<<(renderer?renderer:"unknown")<<std::endl;
+#ifndef __EMSCRIPTEN__
+   PacketList::llvmpipe=renderer&&std::strstr(renderer,"llvmpipe");
+#endif
+   glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);
+   if(maxTexture<2048)throw std::runtime_error("The graphics device cannot allocate 2048 px textures");
+   fast=quality==0;
+   // Start the expensive program early, while the CPU decodes images.
+   // Fast never compiles or links the High/Ultra material program.
+   world.submit("world.vert",materialShader());
+   glGenVertexArrays(1,&blank);glBindVertexArray(blank);
+   glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+   glGenTextures(16,tex);loadTexture(2,"letters.png",1);
+   return;
+  }
+  if(step<=4){textures(step);return;}
+  if(step==materialStep){
+   world.check(materialShader());configureMaterial();
+   return;
+  }
+  clearLampField();
+  district.init(maxTexture);sunlight.init(maxTexture);sky.init("full.vert","sky.frag");
   post.init("full.vert","post.frag");ui.init("ui.vert","ui.frag");
-  configureMaterial();
   sky.use();sky.set("dome",12);
   post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);
   ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("atlasMap",8);ui.set("destinations",10);ui.set("depthTex",7);
   glGenFramebuffers(1,&fbo);glGenTextures(1,&depth);glGenTextures(1,&scene);
  }
+ void init(){for(int step=0;step<setupSteps;step++)setup(step);}
  void resize(int ww,int hh){
   sw=ww;sh=hh;int nx=max(16,int(sw*ratio)),ny=max(16,int(sh*ratio));
   // Preserve highlights until the final camera pass. Use the universally
@@ -211,7 +258,21 @@ struct Renderer{
  void begin(){
   if(fast!=(quality==0)){
    std::swap(world,spare);fast=quality==0;
-   if(!world.id)world.init("world.vert","lite.frag");
+   if(!world.id)world.init("world.vert",materialShader());
+   if(TextureBudget::browser){
+    if(fast){
+     temporal.release();sunlight.allocate(4);district.allocate(-1);
+     glDeleteTextures(1,&tex[1]);glGenTextures(1,&tex[1]);
+     glDeleteTextures(1,&tex[7]);glGenTextures(1,&tex[7]);
+     clearLampField();
+    }
+    for(int step=1;step<=4;step++)textures(step);
+    skyIndex=-1;
+    if(atlasTex){
+     glDeleteTextures(1,&atlasTex);atlasTex=0;releaseAtlasLayer();
+     ui.use();ui.set("atlasMap",8);
+    }
+   }
    configureMaterial();
   }
   mark("start");

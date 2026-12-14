@@ -15,13 +15,21 @@ struct Temporal {
  mat4 stable{1},previousVP{1};
  float lastFov=0,lastInterior=0;
  void reset(){valid=false;phase=0;write=1;}
+ void release(){
+  if(!colour[0])return;
+  glDeleteFramebuffers(3,fbo);glDeleteTextures(3,colour);
+  std::fill_n(fbo,3,0);std::fill_n(colour,3,0);
+  w=h=0;reset();
+ }
  void allocate(int width,int height){
   if(w==width&&h==height)return;
-  if(!colour[0]){
+  if(!resolve.id){
    resolve.init("full.vert","temporal.frag");resolve.use();
    resolve.set("nowColour",6);resolve.set("previous",1);resolve.set("depthTex",7);
    present.init("full.vert","present.frag");present.use();present.set("imageColour",6);
    present.set("depthTex",7);
+  }
+  if(!colour[0]){
    glGenTextures(3,colour);glGenFramebuffers(3,fbo);
   }
   w=width;h=height;

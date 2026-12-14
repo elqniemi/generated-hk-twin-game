@@ -37,6 +37,15 @@ button:disabled{cursor:default;filter:saturate(.6)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #choose{margin-top:10px}
 #activity{margin-top:12px;color:#c5d2d7;font-size:13px;min-height:1.5em}
+#diagnostics{margin-top:12px;font-size:13px}
+#diagnostics summary{cursor:pointer;color:var(--amber)}
+#report{display:block;width:100%;margin:9px 0;padding:10px;border:1px solid #d5e0e747;color:#dae6eb;background:#071420e6;resize:vertical;font:12px/1.5 monospace}
+#copy{min-height:38px;padding:8px 14px;font-size:13px}
+#launch.stopped .row,#launch.stopped #choose{display:none}
+body[data-state=failed] main{justify-content:flex-start}
+body[data-state=failed] canvas,body[data-state=recovering] canvas{visibility:hidden}
+body[data-state=failed] header,body[data-state=failed] footer{position:static}
+body[data-state=failed] section{margin:28px 0}
 #progress{height:2px;margin-top:8px;overflow:hidden}
 #progress div{height:100%;width:4%;background:var(--amber);transition:width .23s}
 #progress[hidden]{visibility:hidden;display:block}
@@ -68,6 +77,11 @@ a:hover{text-decoration:underline}
    <button type="button" id="choose" disabled>Choose a starting place</button>
    <div id="progress"><div></div></div>
    <div role="status" id="activity">Preparing the offline world…</div>
+   <details id="diagnostics" hidden>
+    <summary>Graphics details</summary>
+    <textarea id="report" rows="6" readonly aria-label="Graphics report"></textarea>
+    <button id="copy" type="button">Copy details</button>
+   </details>
   </form>
  </section>
  <footer><div>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Lands Department, HKSAR · MTR · Wheels Transit</div><div>Mong Kok &nbsp; 旺角</div></footer>
@@ -77,6 +91,17 @@ a:hover{text-decoration:underline}
 var $=function(id){return document.getElementById(id)};
 var statusText=$('activity'),query=new URLSearchParams(location.search);
 var started=false,playing=false,failed=false,locations=false;
+const safe=query.get('safe')==='1';
+const resume=safe&&['play','places'].includes(query.get('resume'))?query.get('resume'):'';
+const windows=/^Win/i.test(navigator.userAgentData?.platform||navigator.platform);
+let stage='Launcher',gpu='',retryAddress='';
+const stages=['Reading the city and rail network','Preparing signs and shaders','Preparing materials',
+ 'Preparing surface detail','Furnishing buildings','Loading terrain','Compiling the world shader',
+ 'Preparing lighting','Generating the neighbourhood','Drawing the first frame'];
+if(resume){
+ const url=new URL(location.href);url.searchParams.delete('resume');
+ try{history.replaceState(null,'',url)}catch(_){}
+}
 var activePlace=query.get('place')||'mong-kok';
 var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui'};
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
@@ -84,7 +109,9 @@ const requestedDrive=activePlace==='macchina'&&query.has('enter')&&/^(cross|east
 const driveNames={cross:'Cross-Harbour Tunnel',east:'Eastern Harbour Crossing',west:'Western Harbour Crossing'};
 const firstPlace=requestedDrive?driveNames[requestedDrive.split('-')[0]]:places[activePlace];
 if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query.get('seed');
-if(query.has('quality')&&/^[0123]$/.test(query.get('quality')))$('quality').value=query.get('quality');
+if(safe)$('quality').value='0';
+else if(/^[0123]$/.test(query.get('quality')))$('quality').value=query.get('quality');
+else if(windows)$('quality').value='0';
 var stations=new Map(),initialSearch=query.has('directory')||!!query.get('find');
 function stationChoices(){
  const read=name=>Module.FS.readFile('data/'+name+'.txt',{encoding:'utf8'}).trim().split(/\r?\n/);
@@ -123,22 +150,98 @@ function stationChoices(){
  select.disabled=false;
 }
 function dimensions(){
- const limit=[1280,1600,2200,2880][Number($('quality').value)];
+ const limit=Math.min(Module.maxSize||4096,[safe?1024:1280,1600,2200,2880][Number($('quality').value)]);
  const scale=Math.min(devicePixelRatio||1,limit/innerWidth,limit*.73/innerHeight);
  Module.width=Math.max(320,Math.round(innerWidth*scale));
  Module.height=Math.max(240,Math.round(innerHeight*scale));
 }
 function progress(f){$('progress').firstElementChild.style.width=Math.max(4,100*f)+'%'}
-function failure(message){
- if(failed)return;failed=true;
- console.error(message);$('intro').classList.remove('hidden');
- $('label').textContent='Reload Harbour';$('start').disabled=false;
- $('choose').disabled=true;$('progress').hidden=true;
- statusText.textContent=String(message).slice(0,320);
+function retryURL(automatic){
+ const url=new URL(location.href),p=url.searchParams;
+ p.set('safe','1');p.set('quality','0');p.delete('scale');
+ p.set('seed',$('seed').value);
+ for(const name of ['station','exit','street','resume'])p.delete(name);
+ if(stations.has($('station').value)){
+  p.set('station',$('station').value);
+  const arrival=$('arrival').value;
+  if(arrival==='street')p.set('street','1');
+  else if(arrival!=='platform')p.set('exit',arrival);
+ }
+ if(automatic)p.set('resume',locations?'places':'play');
+ return url.href;
+}
+function failure(message,kind=''){
+ if(failed)return;
+ if(!kind&&started&&Module.ctx?.isContextLost())kind='lost';
+ if(!kind&&/^Shader (compilation|link) failed|^Framebuffer|^Temporal history/.test(message))kind='shader';
+ if(!kind&&/^Unable to create a WebGL/.test(message))kind='unavailable';
+ failed=true;playing=false;syncCapture(false);
+ if(Module.mixer){Module.mixer.close().catch(()=>{});Module.mixer=null}
+ const graphics=kind==='lost'||kind==='memory'||kind==='shader';
+ const retry=graphics&&!safe&&started;
+ document.body.dataset.state=retry?'recovering':'failed';
+ const intro=$('intro');
+ intro.inert=false;intro.classList.remove('hidden');$('launch').classList.add('stopped');
+ $('progress').hidden=true;$('start').disabled=false;
+ if(kind){
+  $('diagnostics').hidden=false;
+  $('report').value=[
+   'Harbour WebGL 2 · '+kind+' · '+stage,
+   'Graphics '+$('quality').selectedOptions[0].text+' · '+(safe?'Compatibility':'Standard'),
+   'Canvas '+Module.canvas.width+' × '+Module.canvas.height,
+   gpu||'Renderer unavailable',navigator.userAgent,String(message).slice(0,320)
+  ].join('\n');
+ }
+ if(graphics){
+  retryAddress=retryURL(retry);
+  $('label').textContent=retry?'Restart in compatibility mode':'Reload compatibility mode';
+  statusText.textContent=retry?'Graphics stopped. Retrying once with lower memory use…':
+   'Graphics stopped during “'+stage+'”. You can copy the graphics details below or use the native game.';
+  console.warn(message);
+  // A new document recreates every WebGL object and the WebAssembly heap.
+  // The safe flag prevents another automatic restart, even without storage.
+  if(retry)setTimeout(()=>location.replace(retryAddress),1200);
+ }else{
+  $('label').textContent='Reload Harbour';
+  statusText.textContent=String(message).slice(0,320);console.error(message);
+ }
+ $('start').focus();
+}
+$('copy').onclick=async function(){
+ try{await navigator.clipboard.writeText($('report').value);this.textContent='Copied'}
+ catch(_){$('report').focus();$('report').select();this.textContent='Selected · press Ctrl+C or ⌘C'}
+};
+function graphicsAlive(step){
+ if(failed)return false;
+ const gl=Module.ctx;
+ if(!gl||gl.isContextLost()){failure('WebGL context lost','lost');return false}
+ if(playing||stage===stages[step])return true;
+ if(!gpu){
+  const renderer=gl.getParameter(gl.RENDERER);
+  const ext=renderer==='WebKit WebGL'&&gl.getExtension('WEBGL_debug_renderer_info');
+  const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  gpu=(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):renderer)+' · max texture '+max;
+  Module.maxSize=Math.min(max,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  dimensions();
+ }
+ // Avoid a synchronous readback when the driver is linking the material
+ // shader. Context loss is checked on every animation frame above.
+ const error=step>=2&&step<=6?gl.NO_ERROR:gl.getError();
+ if(error===gl.OUT_OF_MEMORY||error===gl.CONTEXT_LOST_WEBGL){
+  failure('WebGL error '+error,error===gl.OUT_OF_MEMORY?'memory':'lost');return false;
+ }
+ if(error!==gl.NO_ERROR){
+  failure('WebGL error '+error+' during '+stage,'shader');return false;
+ }
+ stage=stages[step]||'Gameplay';
+ if(step<stages.length){
+  statusText.textContent=stage+'…';progress((step+1)/stages.length);
+ }
+ return true;
 }
 var Module={
  canvas:$('canvas'),noInitialRun:true,
- failure:failure,
+ failure:failure,graphicsAlive:graphicsAlive,
  print:function(text){console.log(text)},
  printErr:function(text){console.warn(text)},
  onAbort:function(reason){failure('Loading stopped. '+reason)},
@@ -149,18 +252,20 @@ var Module={
  },
  onRuntimeInitialized:function(){
   if(failed)return;
-  if(!document.createElement('canvas').getContext('webgl2')){failure('Harbour requires WebGL 2. Enable hardware acceleration or use the native build.');return}
+  if(typeof WebGL2RenderingContext==='undefined'){failure('WebGL 2 is unavailable. Use a WebGL 2 browser or the native game.','unavailable');return}
   progress(1);$('progress').hidden=true;
   stationChoices();
   $('start').disabled=$('choose').disabled=false;
-  statusText.textContent='WASD to move · M map · K rail · L buildings · Esc controls';
+  statusText.textContent=safe?'Compatibility mode · Fast graphics with adaptive resolution':
+    'WASD to move · M map · K rail · L buildings · Esc controls';
   document.body.dataset.state='ready';
+  if(resume)start(resume==='places');
  },
  showGame:function(){
-  if(failed)return;
+  if(!graphicsAlive(stages.length))return;
   playing=true;$('intro').classList.add('hidden');$('intro').inert=true;$('canvas').focus();
   document.body.dataset.state='playing';
-  syncCapture(true);
+  syncCapture(!resume&&navigator.userActivation?.isActive!==false);
  },
  setPanel:function(id){
   Module.panel=id;Module.lockReleased=0;
@@ -171,19 +276,31 @@ var Module={
   $('quality').value=String(level);dimensions();
  }
 };
-$('canvas').addEventListener('webglcontextlost',function(e){e.preventDefault();failure('The graphics context was lost. Reload and select Fast graphics.')});
-function start(choose){
- if(failed){location.reload();return}
- if(started||$('start').disabled)return;
- started=true;locations=choose;
- $('start').disabled=$('choose').disabled=$('station').disabled=$('arrival').disabled=true;
- $('label').textContent='Generating the scene…';
- statusText.textContent='Preparing streets, station geometry and lighting…';
- dimensions();
+$('canvas').addEventListener('webglcontextlost',function(e){e.preventDefault();failure(e.statusMessage||'WebGL context lost','lost')});
+$('canvas').addEventListener('webglcontextcreationerror',function(){
+ failure('This browser could not start WebGL 2. Try the native game if it keeps happening.','unavailable');
+});
+function openAudio(){
+ if(failed||Module.mixer)return;
  try{
   const a=new AudioContext({latencyHint:'interactive'});
   Module.mixer=a;a.resume().catch(function(){});
  }catch(e){console.warn('Audio unavailable')}
+}
+function start(choose){
+ if(failed){if(retryAddress&&retryAddress!==location.href)location.replace(retryAddress);else location.reload();return}
+ if(started||$('start').disabled)return;
+ started=true;locations=choose;
+ document.body.dataset.state='starting';document.body.dataset.compatibility=safe?'on':'off';
+ $('start').disabled=$('choose').disabled=$('station').disabled=$('arrival').disabled=true;
+ $('quality').disabled=$('seed').disabled=true;
+ $('label').textContent='Generating the scene…';$('progress').hidden=false;progress(0);
+ stage='Starting WebGL 2';statusText.textContent=stage+'…';
+ dimensions();
+ if(resume){
+  document.addEventListener('pointerdown',openAudio,{once:true});
+  document.addEventListener('keydown',openAudio,{once:true});
+ }else openAudio();
  const seed=String(Math.min(4294967295,Number($('seed').value)||0));
  let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value,'--seed',seed];
  if(choose)args.push('--places');
@@ -203,7 +320,8 @@ function start(choose){
  }
  if(query.has('weather')&&/^[0-4]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
  const scale=query.get('scale');
- if(scale==='auto')args.push('--auto-scale');
+ if(safe&&$('quality').value==='0')args.push('--scale','0.5','--auto-scale');
+ else if(scale==='auto')args.push('--auto-scale');
  else if(scale&&Number(scale)>=.25&&Number(scale)<=1)args.push('--scale',String(Number(scale)));
  if(!choose && (query.has('map')||query.get('locate')||query.get('directions'))){
   if(query.get('directions'))args.push('--directions',query.get('directions').slice(0,96));

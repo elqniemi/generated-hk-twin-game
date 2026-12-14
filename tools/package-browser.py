@@ -12,8 +12,14 @@ HELP="""Harbour 香港   ·   Offline browser edition
 Extract the ZIP. Open Harbour.html in a desktop browser with WebGL 2 and
 graphics acceleration, for example Google Chrome on macOS. This file carries
 the compiled game and its whole world. No server, extensions or sign-in are
-needed. The game has been tested in Chromium on Linux. Browser and graphics
-drivers on individual Macs and PCs can vary.
+needed. The game has been tested in Chromium and Firefox on Linux. Browser
+and graphics drivers on individual Macs and PCs can vary.
+
+Windows starts on Fast. Ultra is the highest preset. If graphics stop,
+Harbour retries once with a smaller canvas and adaptive resolution. Click
+the scene to resume mouse control and sound. To start in compatibility
+mode directly, add ?safe=1 after Harbour.html in the address bar. If
+graphics stop again, open Graphics details and choose Copy details.
 
 Select Fast on a slower device. Click Explore Mong Kok or choose a starting
 place. Move with WASD, look with the mouse, sprint with Shift, super sprint

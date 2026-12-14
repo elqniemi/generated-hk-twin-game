@@ -199,6 +199,9 @@ void main(){
   float rough=.82;
   citizenFinish(M,uv,E,P,v,dist,n,a,rough);
   emit=0.;
+ }else if(M>=137&&M<=139){
+  float rough=.82;
+  starFinish(M,uv,E,vec3(0.),mat3(1.),v,n,a,rough,emit);
  }else if(M==136){
   float rough=.82;
   quayFinish(surfaces,P,dist,n,a,rough,shine);

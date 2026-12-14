@@ -153,8 +153,16 @@ struct Model {
    box(0,sill-.022f,b+dir*.047f,width-.211f,.06f,.078f,star?warm:cool);
   }
   if(nearby){
-   box(0,y+.394f,b+dir*.029f,width*.61f,.476f,.058f,star?pine:pearl);
-   m.text({0,y+.41f,b+dir*.068f},-dir*X,Y,.315f,star?"STAR FERRY":hkk?"HKKF":"SUN FERRY",
+   // The double-ended bridge plate sits on the outside of the rail,
+   // clear of its stanchions on both approaches.
+   float face=star?dir*14.464f:b+dir*.029f;
+   box(0,y+.394f,face,width*.61f,.476f,.058f,star?pine:pearl);
+   if(full&&star)for(float t:sides){
+    box(0,y+.394f+t*.204f,face+dir*.032f,width*.589f,.014f,.01f,pearl);
+    for(float side:sides)
+     m.circle({side*width*.282f,y+.394f+t*.142f,face+dir*.031f},X*.018f,Y*.018f,steel,6);
+   }
+   m.text({0,y+.41f,face+dir*.039f},-dir*X,Y,.315f,star?"STAR FERRY":hkk?"HKKF":"SUN FERRY",
           {star?0xfef5dfu:0x18365fu,LABEL,.215f},width*.58f);
   }
  }
@@ -221,6 +229,10 @@ struct Model {
    auto roof=[&](int j){float t=2.f*j/n-1;return vec3(t*w,base+.443f*(1-t*t),0);};
    auto a=roof(i),b=roof(i+1);
    m.quad(a-Z*z,b-Z*z,b+Z*z,a+Z*z,pearl);
+   if(full)for(int j=-7;j<=7;j++){
+    auto q=Z*(j*1.414f)+Y*.005f;
+    m.quad(a+q-Z*.014f,b+q-Z*.014f,b+q+Z*.014f,a+q+Z*.014f,{0xb5bcb4,PLAIN,.076f});
+   }
    for(float s:sides)
     m.quad(at(a,base-.077f)+Z*(s*z),at(b,base-.077f)+Z*(s*z),b+Z*(s*z),a+Z*(s*z),white);
   }
@@ -237,7 +249,7 @@ struct Model {
   if(lod){
    m.tube({0,base+.448f,0},{0,base+3.044f,0},1.102f,.996f,charcoal,nearby?24:12);
    m.tube({0,base+2.913f,0},{0,base+3.119f,0},1.068f,1.068f,rubber,nearby?24:12);
-   for(float s:sides){
+   if(!full)for(float s:sides){
     vec3 c={s*1.082f,base+1.661f,0};
     auto tip=[&](int i){return c+(Z*sin(i*PI*.2f)+Y*cos(i*PI*.2f))*(i%2?.283f:.673f);};
     for(int i=0;i<10;i++)m.tri(c,tip(i),tip(i+1),white);

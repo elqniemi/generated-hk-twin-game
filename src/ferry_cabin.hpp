@@ -1,5 +1,5 @@
 #pragma once
-#include "ferry_shell.hpp"
+#include "ferry_star.hpp"
 
 namespace ferry::vessel {
 struct Cabin:Model {
@@ -11,11 +11,12 @@ struct Cabin:Model {
   // dark and closes the ceiling seen from the lower deck.
   box(.5f*(left+right),y-.107f,z,w,.179f,b-a,lower?iron:pearl);
   if(!nearby)return;
+  if(star){StarFittings(*this).floor(y,left,right,a,b,lower);return;}
   m.rect({.5f*(left+right),y-.012f,z},X*w,Z*(b-a),rubber);
-  int n=full?int(ceil(w/(star?.162f:.209f))):1;
+  int n=full?int(ceil(w/.209f)):1;
   for(int j=0;j<n;j++){
    float dx=w/n,x=left+(j+.5f)*dx;
-   vec3 tint=rgb(star?(lower?0x816353:0x9a5634):hkk?0x9b866e:0xb19575);
+   vec3 tint=rgb(hkk?0x9b866e:0xb19575);
    float t=(hash32(153u+unsigned(j))&255)*.00069f;
    // Longitudinal planks stop at the coaming. Break the ends in
    // staggered courses instead of drawing a repeating square grid.
@@ -71,8 +72,7 @@ struct Cabin:Model {
   float cap=upper?top+roofHeight:top-.194f;
   float sill=floor+(star?.84f:.736f),head=cap-(star?.19f:.271f);
   float size=b-a,mid=(a+b)*.5f;
-  // Twin rails and white turned stanchions leave the galleries open to
-  // the harbour. The island boats use dark continuous ribbons of glazing.
+  if(star&&nearby){StarFittings(*this).gallery(s,a,b,upper);return;}
   Paint skirt=star&&!upper?pine:pearl;
   box(x,(floor+sill)*.5f,mid,.135f,sill-floor,size,skirt);
   box(x,(cap+head)*.5f,mid,.156f,cap-head,size,pearl);
@@ -88,19 +88,11 @@ struct Cabin:Model {
    if(j==bays)break;
    float dz=size/bays,centre=z+.5f*dz;
    if(nearby){
-    if(!star||(upper&&abs(centre)<6.65f))
-     m.pane({x,(sill+head)*.5f,centre},-s*Z*(dz-.089f),Y*(head-sill),window,{dz,head-sill});
-    if(star){
-     float d=.29f;
-     for(float t:sides){
-      auto p=vec3(x,head-.301f,z+(.5f+t*.5f)*dz);
-      m.bar(p,p+Y*.321f-Z*(d*t),.091f,.074f,pearl);
-     }
-    }
+    m.pane({x,(sill+head)*.5f,centre},-s*Z*(dz-.089f),Y*(head-sill),window,{dz,head-sill});
     if(full){
-     box(x-s*.092f,sill-.344f,centre,.042f,.047f,dz-.137f,star?pearl:steel);
-     box(x-s*.083f,floor+.109f,centre,.066f,.138f,dz-.035f,star?mahogany:charcoal);
-     if(!star)box(x-s*.101f,head-.036f,centre,.052f,.076f,dz-.034f,steel);
+     box(x-s*.092f,sill-.344f,centre,.042f,.047f,dz-.137f,steel);
+     box(x-s*.083f,floor+.109f,centre,.066f,.138f,dz-.035f,charcoal);
+     box(x-s*.101f,head-.036f,centre,.052f,.076f,dz-.034f,steel);
     }
    }
    if(star||j%2==0)
@@ -108,9 +100,8 @@ struct Cabin:Model {
   }
   box(x,sill,mid,.211f,.104f,size,star?mahogany:charcoal);
   if(nearby){
-   box(x,head,mid,.203f,.072f,size,star?pearl:charcoal);
-   if(star)beam({x-s*.119f,sill+.317f,a},{x-s*.119f,sill+.317f,b},.045f,steel);
-   if(!star)box(x+s*.082f,floor+.115f,mid,.059f,.173f,size,hull);
+   box(x,head,mid,.203f,.072f,size,charcoal);
+   box(x+s*.082f,floor+.115f,mid,.059f,.173f,size,hull);
   }
  }
  void ends(bool upper,float a,float b){
@@ -194,8 +185,8 @@ struct Cabin:Model {
    float x=s*t;
    m.tri({x,deckY,low},{x,top,high},{x,deckY,high},star?pine:pearl);
    auto a=vec3(x,deckY,low),b=vec3(x,top,high);
-   m.bar(a,b,.113f,.154f,star?mahogany:iron);
-   beam(a+Y*1.061f,b+Y*1.061f,.063f,star?mahogany:steel);
+   m.bar(a,b,.113f,.154f,star?lacquer:iron);
+   beam(a+Y*1.061f,b+Y*1.061f,.063f,star?lacquer:steel);
    beam(a+Y*.564f,b+Y*.564f,.038f,steel);
    for(int j=0;j<=4;j++){
     auto p=mix(a,b,j*.25f);
@@ -208,9 +199,10 @@ struct Cabin:Model {
   box(0,deckY+height*.5f,high-.041f,t*2,height,.082f,star?pine:pearl);
   box(0,deckY+1.626f,high+.011f,1.328f,.414f,.033f,star?pine:navy);
   m.text({0,deckY+1.631f,high+.039f},-X,Y,.139f,"上層  UPPER DECK",{0xfbfcf4,LABEL,.652f},1.184f);
+  if(star&&full)StarFittings(*this).companionway();
   for(int i=1;i<=rises;i++){
    float y=rise(v,i),z=low+(i-.5f)*going;
-   box(0,y-.089f,z,t*2,.18f,going+.001f,star?mahogany:charcoal);
+   box(0,y-.089f,z,t*2,.18f,going+.001f,star?lacquer:charcoal);
    box(0,y+.004f,z-going*.5f+.026f,t*2,.016f,.051f,{0xe2be63,PLAIN,.245f});
    if(full)for(int j=0;j<3;j++)
     m.rect({0,y+.006f,z-.043f+j*.059f},X*(t*2-.092f),Z*.023f,rubber);
@@ -219,24 +211,6 @@ struct Cabin:Model {
    box(0,top-.298f,low,t*2,.206f,.088f,charcoal);
    m.text({0,top-.298f,low-.056f},X,Y,.149f,"上層  UPPER DECK",{0xfff9ec,LABEL,.861f},1.387f);
    for(float s:sides)box(s*(t+.042f),top-.113f,mid,.076f,.045f,high-low,lamp);
-  }
- }
- void bench(vec3 p,int facing,float width){
-  auto f=Z*float(facing);
-  m.block(p+Y*.446f,width,.071f,.461f,mahogany);
-  m.block(p+Y*.856f-f*.215f,width,.174f,.066f,{0x913f1e,timber,.122f});
-  if(!full)return;
-  m.block(p+Y*.949f-f*.213f,width+.018f,.034f,.09f,{0xc37a47,PLAIN,.143f});
-  m.block(p+Y*.761f-f*.211f,width,.037f,.062f,mahogany);
-  for(int i=-1;i<=1;i++)m.block(p+Y*.492f+X*(deck::seatPitch(v)*i),.447f,.038f,.406f,{0xdccbaa,PLAIN,.087f});
-  for(float s:sides){
-   auto base=p+X*(s*(width*.5f-.105f));
-   m.block(base+Y*.061f,.064f,.059f,.496f,iron);
-   m.bar(base+f*.174f,base+f*.144f+Y*.449f,.04f,.042f,pearl);
-   m.bar(base-f*.152f,base-f*.249f+Y*.896f,.044f,.041f,pearl);
-   auto pivot=base+Y*.643f-f*.209f;
-   m.bar(base+Y*.403f+f*.038f,pivot,.032f,.037f,pearl);
-   m.block(pivot,.066f,.083f,.073f,steel);
   }
  }
  // A small loft with shared normals rounds each upholstered shoulder and
@@ -311,7 +285,7 @@ struct Cabin:Model {
    for(float s:sides){
     if(bank>=0&&bank!=((row.upper?2:0)+(s>0?1:0)))continue;
     auto p=vec3(s*(a+b)*.5f,row.upper?top:deckY,row.z);
-    if(star)bench(p,row.facing,b-a-.021f);
+    if(star)StarFittings(*this).bench(p,row.facing,b-a-.021f,index,row.upper);
     else buckets(p,index,b-a-.013f);
     if(full){
      // Contact penumbra under the feet and the dark centre of each row.
@@ -325,34 +299,30 @@ struct Cabin:Model {
   float ceiling=upper?top+roofHeight-.126f:top-.201f;
   float a=upper?deck::afterCabin(v):deck::start(v,false),b=deck::end(v,upper);
   float w=deck::sideWall(v,upper);
-  int n= int(round((b-a)/3.03f));
-  for(float s:sides){
-   float x=s*(star?1.813f:2.33f);
-   if(full)guardLine(x,ceiling-.032f,a,b,.059f,iron);
-   for(int j=0;j<n;j++){
-    float z=mix(a,b,(j+.5f)/n);
-    box(x,ceiling-.063f,z,.232f,.113f,1.777f,star?iron:pearl);
-    box(x,ceiling-.118f,z,.163f,.048f,1.623f,lamp);
-    if(full&&star)
-     box(x,ceiling-.148f,z,.029f,.017f,1.659f,iron);
-    m.light({x,ceiling-.206f,z},(star?vec3(1,.802f,.563f):vec3(.817f,.929f,1.f))*1.467f,4.518f);
-    if(!full)continue;
-    auto q=vec3(s*(w-.811f),ceiling-.056f,z);
-    if(star){
-     m.block(q,.747f,.104f,1.316f,pearl);
-     for(float d:sides)m.block(q+Z*(.479f*d)-Y*.051f,.777f,.029f,.054f,iron);
-    }else{
+  if(star){StarFittings(*this).lights(upper);if(!full)return;}
+  else{
+   int n= int(round((b-a)/3.03f));
+   for(float s:sides){
+    float x=s*2.33f;
+    if(full)guardLine(x,ceiling-.032f,a,b,.059f,iron);
+    for(int j=0;j<n;j++){
+     float z=mix(a,b,(j+.5f)/n);
+     box(x,ceiling-.063f,z,.232f,.113f,1.777f,pearl);
+     box(x,ceiling-.118f,z,.163f,.048f,1.623f,lamp);
+     m.light({x,ceiling-.206f,z},vec3(.817f,.929f,1.f)*1.467f,4.518f);
+     if(!full)continue;
+     auto q=vec3(s*(w-.811f),ceiling-.056f,z);
      m.block(q,.446f,.053f,1.312f,charcoal);
      for(int k=-3;k<=3;k++)m.block(q+X*(.06f*k)-Y*.031f,.031f,.019f,1.312f,steel);
     }
    }
-  }
-  if(!full)return;
-  for(int j=1;j<n;j++){
-   float z=mix(a,b,float(j)/n);
-   for(float s:sides){
-    float clear=!upper&&z>=deck::stairFoot&&z<=deck::stairHead?deck::stairHalf:0;
-    box(s*(w+clear)*.5f,ceiling-.022f,z,w-clear,.082f,.094f,star?mahogany:steel);
+   if(!full)return;
+   for(int j=1;j<n;j++){
+    float z=mix(a,b,float(j)/n);
+    for(float s:sides){
+     float clear=!upper&&z>=deck::stairFoot&&z<=deck::stairHead?deck::stairHalf:0;
+     box(s*(w+clear)*.5f,ceiling-.022f,z,w-clear,.082f,.094f,steel);
+    }
    }
   }
   // Passenger information screens face the main aisle. Let the outdoor
@@ -383,7 +353,7 @@ struct Cabin:Model {
   box(0,.125f,0,.078f,.061f,w,rubber);
  }
  void build(bool includeSeats=true){
-  if(star){starHull();starRoof();}
+  if(star){starHull();starRoof();if(full)StarFittings(*this).exterior();}
   else{catHull();catRoof();}
   for(bool upper:{false,true}){
    platform(upper);

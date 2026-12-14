@@ -148,6 +148,65 @@ void ship(const Spec&v){
  require(!gate.boxes.empty(),"missing gate leaf");
  std::cout<<"triangles, "<<seats(v).size()<<" seats\n";
 }
+// The passenger's palms and the print in the native scene share two
+// physical game landmarks. Check the actual triangles, including Fast.
+void starLandmarks(){
+ const auto&v=spec(Vessel::Star);
+ auto seat=seats(v).at(89).p;
+ require(!occupied(v,89)&&length(seat-vec3(3.0275f,1.65f,5.516f))<.0001f,"window-seat landmark moved");
+ float level;
+ vec3 actor{3.602f,v.deck,6.081f};
+ require(support(v,actor,actor,level)&&level==v.deck,"window-rail position blocked");
+ auto onSeat=[](const Mesh&m,vec3 p){
+  for(size_t j=2;j<m.idx.size();j+=3){
+   auto&a=m.v[m.idx[j-2]],&b=m.v[m.idx[j-1]],&c=m.v[m.idx[j]];
+   if((a.color>>24)!=vessel::varnish||abs(a.pos.y-p.y)>.0001f||
+      abs(b.pos.y-p.y)>.0001f||abs(c.pos.y-p.y)>.0001f)continue;
+   float x=cross(b.pos-a.pos,p-a.pos).y;
+   float y=cross(c.pos-b.pos,p-b.pos).y;
+   float z=cross(a.pos-c.pos,p-c.pos).y;
+   if(min(x,min(y,z))>=-.000001f||max(x,max(y,z))<=.000001f)return true;
+  }
+  return false;
+ };
+ for(int lod:{2,3}){
+  Mesh lower;
+  vessel::Cabin(lower,v,lod).seating(1);
+  // Three supports across the 143 mm print, with air between the slats.
+  for(float z:{-.064f,0.f,.064f})for(float x:{-.031f,.031f}){
+   auto p=seat+vec3(x,lod==3?.511f:.4815f,z);
+   require(onSeat(lower,p),"photograph no longer rests on the slats");
+  }
+  Mesh upper;
+  vessel::Cabin(upper,v,lod).seating(3);
+  auto enamelVertices=std::count_if(upper.v.begin(),upper.v.end(),[](auto&v){return (v.color>>24)==vessel::starSeat;});
+  require(size_t(enamelVertices)/4==seats(v).size()/4,"upper saloon lost its enamel seat inserts");
+ }
+ Mesh cabin;
+ vessel::Cabin fittings(cabin,v,3);
+ fittings.overhead(false);fittings.overhead(true);
+ require(cabin.lights.size()==32,"missing fluorescent bank");
+ for(auto&light:cabin.lights){
+  float x=light.p.y>v.upper?1.813f:2.431f;
+  require(abs(abs(light.p.x)-x)<.001f&&
+          abs(fract((light.p.z+11.31f)/2.8275f)-.5f)<.001f,"reflection out of register with lamp");
+ }
+ for(auto&vertex:cabin.v){
+  vec3 p=vertex.pos;
+  if(p.y<v.deck+.07f||p.y>v.deck+1.94f)continue;
+  p.y=v.deck;
+  require(!support(v,p,p,level),"new roof post obstructs a walkable aisle");
+ }
+ cabin.clear();
+ fittings.windowRun(1,deck::start(v,false),v.access-deck::gateHalf,false);
+ for(float z:{deck::start(v,false),v.access-deck::gateHalf}){
+  auto centre=vec3(deck::sideWall(v,false)-.119f,v.deck+1.157f,z);
+  int rail=0;
+  for(auto&vertex:cabin.v)if((vertex.color>>24)==vessel::shipPaint&&
+    abs(length(vertex.pos-centre)-.0225f)<.0001f)++rail;
+  require(rail>=12,"portrait handrail or socket moved");
+ }
+}
 void silhouettes(){
  Crowd crowd;crowd.load();
  for(auto&v:vessels){
@@ -234,6 +293,6 @@ void wakes(){
 }
 int main(){
  try{
-  db.init();for(auto&v:ferry::vessels)ship(v);silhouettes();waterGrid();wakes();
+  db.init();for(auto&v:ferry::vessels)ship(v);starLandmarks();silhouettes();waterGrid();wakes();
  }catch(std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

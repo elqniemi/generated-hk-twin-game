@@ -588,6 +588,9 @@ void main(){
  }else if(M>=140&&M<=147){
   citizenFinish(M,uv,E,P,v,dist,n,albedo,rough);
   emit=0.;
+ }else if(M>=137&&M<=139){
+  vec3 local=transpose(mat3(object))*(P-object[3].xyz);
+  windowsAtNight+=starFinish(M,uv,E,local,mat3(object),v,n,albedo,rough,emit);
  }else if(M==136){
   quayFinish(surfaces,P,dist,n,albedo,rough,shine);
  }else if(M>=132&&M<=134){

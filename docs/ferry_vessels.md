@@ -12,6 +12,12 @@ The [course and pier notes](ferry_geography.md) cover the shore side of each cro
 
 These are original game models. The hull lines, access points and cabin layouts are approximations. The playable layouts have 204 seat positions on the Star and 328 on each catamaran. Wider aisles and a shared central staircase leave room for the first-person camera. Real passenger capacities and fleet assignments vary.
 
+## Inside the Star Ferry
+
+On the lower gallery, look along the dark wooden slats towards the brass fasteners and the hinges of the reversible backs. The upper saloon uses pale painted frames, white enamel inserts with star perforations, paired sash windows and a curved ceiling. The [fittings](../src/ferry_star.hpp) use ship-local measurements for the grain, caulk lines and wear. Reflections follow the actual positions of the twin fluorescent tubes even when the camera turns away from them. Fast keeps the slat spacing, inserts and roof ribs with simpler surfaces.
+
+The [vessel test](../tests/ferry_vessel.cpp) checks the picture support at window seat 89, the 45 mm handrail at the portrait mark, the lamp spacing and the clearances around the gallery posts. The picture's contact plane is 511 mm above the deck at full detail and 481.5 mm on Fast. These measurements also apply to the native film camera.
+
 ## Navigation and rendering
 
 The [deck layout](../src/ferry_deck.hpp) provides the seat positions, reserved seats, landing heights, 16 individual steps, rail clearances and gate dimensions to both rendering and collision. The local origin rides at the waterline. Positive Z follows the bow and X follows `out(bow)`. The berth-side doors part as the gangway extends over the fixed landing. The opposite doors remain closed.

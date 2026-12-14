@@ -528,6 +528,12 @@ struct Renderer{
  void capture(const string&name){
   vector<u8> pixels(sw*sh*4);glReadPixels(0,0,sw,sh,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
   stbi_flip_vertically_on_write(1);
-  if(!stbi_write_png(name.c_str(),sw,sh,4,pixels.data(),sw*4))throw std::runtime_error("Could not save "+name);
+  auto dot=name.rfind('.');
+  string ext=dot==string::npos?"":name.substr(dot);
+  for(auto&c:ext)if(c>='A'&&c<='Z')c+='a'-'A';
+  bool saved=ext==".jpg"||ext==".jpeg"?
+    stbi_write_jpg(name.c_str(),sw,sh,4,pixels.data(),93):
+    stbi_write_png(name.c_str(),sw,sh,4,pixels.data(),sw*4);
+  if(!saved)throw std::runtime_error("Could not save "+name);
  }
 };

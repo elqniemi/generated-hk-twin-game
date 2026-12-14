@@ -151,7 +151,7 @@ const char* usage=R"(Harbour   香港
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
   --walk --manual-doors --drone --camcorder --bodycam --film80
   --map --menu --guide --no-hud --stats --mute
-  --capture FILE.png [--samples 1..16] --no-taa
+  --capture FILE.png|FILE.jpg [--samples 1..16] --no-taa
   --benchmark FRAMES --benchmark-walk FRAMES
 )";
 

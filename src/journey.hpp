@@ -31,8 +31,9 @@ struct Journey {
   if(r.riding>=0)return r.services[r.riding].stops[r.onboard.next].station;
   return mode>=0?mode:db.nearest(p);
  }
- static Journey plan(const Railway&r,int origin,int dest,vec3 p,bool atEntrance=false){
-  Journey trip;trip.origin=origin;trip.destination=dest;trip.startTime=r.clock;
+ static Journey plan(const Railway&r,int origin,int dest,vec3 p,bool atEntrance=false,double approachSeconds=0){
+  Journey trip;trip.origin=origin;trip.destination=dest;
+  trip.startTime=r.clock+(r.riding<0?max(0.,approachSeconds):0.);
   if(origin<0||dest<0||origin>=int(r.departures.size())||dest>=int(r.departures.size())||
      (origin==dest&&r.riding<0))return trip;
   vector<int> offsets;
@@ -74,7 +75,7 @@ struct Journey {
    if(t.stop>=0&&t.remaining<1.6f&&t.stop+1<int(svc.stops.size()))earliest++;
    for(int k=earliest;k<int(svc.stops.size());++k)
     visit({{t.line,first},k,t.run,r.clock,max(r.clock,start+svc.stops[k].arrive)},-1,1);
-  }else leave(origin,p,r.clock,-1,0);
+  }else leave(origin,p,trip.startTime,-1,0);
   while(!queue.empty()){
    auto [time,hops,id]=queue.top();queue.pop();
    auto&state=visited[id];

@@ -145,22 +145,68 @@ void stair(Mesh&m,vec3 a,vec3 b,float w,bool escalator,bool tunnel=false){
 #include "fitout_walls.hpp"
 #include "fitout_clearance.hpp"
 #include "rail_screens.hpp"
+#include "bonham.hpp"
+#include "neighbourhood.hpp"
+#include "sai_ying_pun.hpp"
 struct Metro{
  fitout::Survey survey;
  fitout::Finish finish;
+ fitout::Neighbourhood neighbourhood;
  int id=-1;Station s;
- vector<Feature> data;
+ vector<Feature> data,seams;
  vector<const Feature*> floors,walls,ramps,entries,links,lifts;
  vector<RectHole> holes;
  vector<Threshold> doorways;
+ size_t preferredCount=0;
  Groups rooms,street;
  vector<vec3> columns;
  vector<pair<vec3,vec3>> obstacles;
  u32 tileColor;vec3 platformAxis=X;
+ // Some address points name a subdivision of the surveyed edge (P3
+ // beside the P opening at East Tsim Sha Tsui). Keep both names for the
+ // same physical door instead of stacking two pavilions on top of it.
+ bool matchesExit(const Threshold&t,const string&label)const{
+  if(t.label==label)return true;
+  for(auto f:entries)if(distance(f->p.front(),t.p)<1.02f&&exitCode(f->name)==label)return true;
+  return false;
+ }
  void load(int station,bool graphics=true){
   id=station;s=db.stations.at(id);tileColor=mosaic(s);
   survey.load(id);finish.choose(s,tileColor);
   data=db.metro.load({id,0});
+  if(s.code=="TWW"){
+   // In plan, the walkway turns through the bottom of the ascending
+   // flight. Offset the landing to the aisle on its right.
+   vec3 base{-5646.711f,-9.050f,-5459.371f},under{-5646.996f,-9.050f,-5459.650f};
+   auto turn=base+vec3(.86f,0,-1.25f)*.60f;
+   for(auto&f:data)if(f.k==12&&f.p.size()==2&&distance(f.p[0],under)<.02f)f.p[0]=turn;
+   for(auto&f:survey.inlays)for(auto&p:f.p)if(distance(p,under)<.02f)p=turn;
+   vec3 west{-5629.982f,-9.050f,-5476.848f};
+   for(auto&f:data)if(f.k==12)for(auto&p:f.p)if(distance(p,west)<.02f)
+    p=west+vec3(-.84f,0,1.14f);
+  }
+  if(s.code=="AUS"){
+   // The top landing and the continuing lower flight are both in the
+   // source, but the connecting run is missing. Join their measured ends.
+   auto add=[&](int k,vec3 a,vec3 b){
+    Feature f=data.front();f.p={a,b};f.id=id;f.name="Exit F staircase";
+    f.sub=12;f.k=k;f.flags=k==12?2:1;f.a=1.94f;f.b=0;
+    f.ends.clear();data.emplace_back(std::move(f));
+   };
+   vec3 a{304.832f,5.6f,1757.382f},b{304.99f,5.6f,1759.90f},c{310.563f,.536f,1759.702f};
+   add(12,a,b);add(12,b,c);add(9,c,b);
+  }
+  if(s.code=="SYP"){
+   // Use the surveyed headwall for the end of the indoor path. The
+   // centre of the adjacent landing lies out over the first eight risers.
+   for(auto&f:data)if(f.k==12)for(auto&p:f.p)
+    if(distance(p,vec3(-2188.08f,62.75f,3824.97f))<.055f)
+     p={-2188.044f,62.75f,3823.741f};
+   // One wide staircase, surveyed as separate traversal lines. The
+   // hall and side landing share geometry with the public thresholds.
+   for(auto&f:data)if(f.k==9&&abs(max(f.p[0].y,f.p[1].y)-62.75f)<.1f&&
+      f.p[0].x>-2210&&f.p[0].x< -2175&&f.p[0].z>3822)f.k=0;
+  }
   alignRailScreens(s,data);
   float longest=0;
   for(auto&f:data){
@@ -174,17 +220,11 @@ struct Metro{
    if(f.k==11)lifts.push_back(&f);
    if(f.k==12)links.push_back(&f);
   }
-  doorways=publicThresholds(entries,floors,links,ramps);
-  for(auto&f:db.access.load({station,0})){
-   auto t=Threshold::link(f,links);t.label=exitCode(f.name);
-   doorways.erase(std::remove_if(doorways.begin(),doorways.end(),[&](const auto&u){
-    return distance(u.p,t.p)<.8f;
-   }),doorways.end());
-   doorways.push_back(t);
-  }
+  doorways=arrival::openings(station,data,entries,floors,links,ramps,&preferredCount);
   ramps.erase(std::remove_if(ramps.begin(),ramps.end(),[&](auto f){
    return apronLink(*f,doorways);
   }),ramps.end());
+  arrival::join(s,seams,links,doorways,floors);
   if(graphics)build();
  }
  vec3 axis(const Feature&floor)const{
@@ -277,7 +317,10 @@ struct Metro{
   }
   for(const auto&g:data)if(g.k==10&&g.sub>=2&&g.sub<=7&&distance(g.p.front(),p)<1.725f)return;
   if(!clearHead(p,.16f))return;
-  if(s.code=="CHH"&&w<3.12f){
+  if(!neighbourhood.mounted&&s.code!="SYP"&&!f.flags&&w>=3.13f&&h>=2.55f&&
+     support(p+n*1.28f)&&clearPath(p+n*.154f,1.42f)&&clearHead(p+n*.47f,.754f)){
+   neighbourhood.install(m,detail,p,r,s,doorways,entries);
+  }else if(s.code=="CHH"&&w<3.12f){
    fitout::rainbow(m,p+n*.012f,r,w);
    m.sign(p+n*.02f+Y*2.35f,r,w*.71f,.469f,s.zh+"|"+s.en,fitout::paper,.35f);
   }else if(w>3.1f&&rng.yes(f.flags?.37f:.56f)){
@@ -427,6 +470,7 @@ struct Metro{
   }
  }
  void compose(){
+  neighbourhood={};
   int serial=0;
   for(auto&f:data){
    vec3 p=f.p.front();
@@ -443,7 +487,10 @@ struct Metro{
    }
    if(f.k==9){
     auto q=f.p[1];
-    if(f.flags&&p.y<db.ground(p)-.42f&&!apronLink(f,doorways)){
+    // A public staircase can start on the pavement even if the source
+    // flags don't identify an exterior flight (e.g. Sai Ying Pun A2).
+    bool entry=std::any_of(doorways.begin(),doorways.end(),[&](const auto&t){return t.flight==&f;});
+    if((f.flags||entry)&&p.y<db.ground(p)-.42f&&!apronLink(f,doorways)){
      auto r=out(unit(horiz(q-p)));float l=dist(p,q);
      holes.push_back({(p+q)*.5f,r,f.a*.65f,l*.5f+.19f,p.y+.13f,q.y+3.1f});
     }
@@ -459,10 +506,19 @@ struct Metro{
                      min(t.p.y,t.ground)-.08f,max(t.p.y,t.ground)+3.42f});
     continue;
    }
+   if(s.code=="SYP"&&t.label=="C"&&t.width>12){
+    bonham::pavilion(street.get(t.p),t);
+    continue;
+   }
+   if(s.code=="SYP"&&t.label=="A1"&&t.width>6.f){
+    auto board=t.p-t.r*3.48f-t.n*3.19f;
+    neighbourhood.install(rooms.get(board),rooms.detail(board),board,-t.n,s,doorways,entries);
+    sai_ying_pun::entrance(rooms.get(t.p),t);
+   }
    thresholdMesh(street.get(t.p),t,s);
    // Restrict cutting to the clear opening. The apron itself and the
    // stainless lintel are drawn after the clipped street geometry.
-   float run=t.run-.04f,depth=max(3.1f,t.depth);
+    float run=t.run+.091f,depth=max(3.1f,t.depth);
    float half=max(t.width,t.shaftWidth)*.5f;
    holes.push_back({t.p+t.n*((run-depth)*.5f),t.r,half+(t.depth>0?.258f:.107f),
                     (run+depth)*.5f,t.p.y+.016f,max(t.p.y+3.405f,t.ground+2.42f)});

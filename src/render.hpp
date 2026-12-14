@@ -82,6 +82,12 @@ struct Renderer{
  Sunlight sunlight;
  District district;
  Temporal temporal;
+ GLuint atlasTex=0;
+ // Cache the static street, building and rail layers at display resolution.
+ // Pan, tilt and zoom invalidate it. The player, route, pins and controls
+ // remain live without uploading the city mesh every frame.
+ GLuint atlasFrame=0,atlasLayer=0;
+ int atlasWidth=0,atlasHeight=0;
  GLuint blank=0,fbo=0,depth=0,scene=0,tex[16]={};
  bool profile=false;
  double prevStamp=0;
@@ -169,7 +175,7 @@ struct Renderer{
   configureMaterial();
   sky.use();sky.set("dome",12);
   post.use();post.set("scene",6);post.set("depthTex",7);post.set("dome",12);
-  ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("destinations",10);ui.set("depthTex",7);
+  ui.use();ui.set("letters",2);ui.set("relief",8);ui.set("atlasMap",8);ui.set("destinations",10);ui.set("depthTex",7);
   glGenFramebuffers(1,&fbo);glGenTextures(1,&depth);glGenTextures(1,&scene);
  }
  void resize(int ww,int hh){
@@ -273,12 +279,12 @@ struct Renderer{
   }
   uniforms(shader);
   shader.set("viewport",vec2(w,h));shader.set("nearFade",covered?3.8f:.48f);
-  shader.set("alphaScale",(quality==1?1.26f:1.f)*(1.f-cam.interior));
+  shader.set("alphaScale",(quality==1?1.26f:quality==3?.79f:1.f)*(1.f-cam.interior));
   shader.set("zenithVP",sunlight.sky);shader.set("lightCenter",sunlight.anchor);
   glDepthMask(GL_FALSE);glEnable(GL_BLEND);
   glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
   glBindVertexArray(blank);
-  int drops=int((quality==2?5400:2900)*presets[weather].rain);
+  int drops=int((quality==3?7850:quality==2?5400:2900)*presets[weather].rain);
   glDrawArrays(GL_TRIANGLES,0,drops*6);triangles+=drops*2;draws++;
   glDisable(GL_BLEND);glDepthMask(GL_TRUE);
  }
@@ -298,10 +304,55 @@ struct Renderer{
   fullscreen();mark("composite");
   temporal.finish(*this);mark("temporal");
  }
+ // The map shares a texture unit with the material array of the world
+ // shader. Each program only samples one target at this unit.
+ void openAtlas(){
+  if(!atlasTex){
+   auto array=tex[1];glGenTextures(1,&atlasTex);tex[1]=atlasTex;
+   loadTexture(1,"atlas.jpg");tex[1]=array;
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+   ui.use();ui.set("atlasMap",1);
+  }
+  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,atlasTex);
+ }
  void hud(Mesh&m,vec2 size){
   if(m.idx.empty())return;
   ui.use();ui.set("extent",size);ui.set("nearPlane",cam.nearPlane);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
   overlay.upload(m,GL_STREAM_DRAW);overlay.draw(-1);glDisable(GL_BLEND);
+ }
+ bool atlasReady()const{return atlasLayer&&sw==atlasWidth&&sh==atlasHeight;}
+ void releaseAtlasLayer(){
+  if(atlasFrame)glDeleteFramebuffers(1,&atlasFrame);
+  if(atlasLayer)glDeleteTextures(1,&atlasLayer);
+  atlasFrame=atlasLayer=0;atlasWidth=atlasHeight=0;
+ }
+ bool storeAtlas(Mesh&base,vec2 extent){
+  if(!atlasReady()){
+   releaseAtlasLayer();
+   glGenTextures(1,&atlasLayer);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,atlasLayer);
+   glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,sw,sh,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+   glBindTexture(GL_TEXTURE_2D,atlasTex);
+   glGenFramebuffers(1,&atlasFrame);
+   glBindFramebuffer(GL_FRAMEBUFFER,atlasFrame);
+   glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,atlasLayer,0);
+   if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
+    glBindFramebuffer(GL_FRAMEBUFFER,0);releaseAtlasLayer();return false;
+   }
+   atlasWidth=sw;atlasHeight=sh;
+  }else glBindFramebuffer(GL_FRAMEBUFFER,atlasFrame);
+  hud(base,extent);
+  glBindFramebuffer(GL_FRAMEBUFFER,0);
+  base.clear();return true;
+ }
+ void showAtlas(Mesh&m,vec2 extent,vec2 offset=vec2(0),vec2 scale=vec2(1)){
+  glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,atlasLayer);
+  vec2 span=extent*scale;
+  m.rect(vec3(offset+span*.5f,0),X*span.x,-Y*span.y,{0xffffff,70,1},{0,1},{1,0});
  }
  void capture(const string&name){
   vector<u8> pixels(sw*sh*4);glReadPixels(0,0,sw,sh,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());

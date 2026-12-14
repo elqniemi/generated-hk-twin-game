@@ -93,12 +93,17 @@ def verify(path):
     # files are absent on both sides of the archive comparison.
     required.update("data/" + name for name in """
         terrain.hk blocks.hk streets.hk paths.hk metro.hk structures.hk traffic.hk
-        access.hk stops.hk contours.hk letters.hk letters.png lines.txt stations.txt
+        access.hk exits.txt atlas.hk atlas.jpg routes.hk stops.hk contours.hk letters.hk letters.png lines.txt stations.txt
         rail.hk citizens.hk sound.hk nature.hk indoor.hk landmarks.hk skyline.hk
+        addresses.hk baristas.hk estates.hk facade_edges.hk facade_types.hk fitout.hk
+        gardens.hk mobility.hk parks.hk quays.hk roofs.hk streetscape.hk traffic_controls.hk
+        vehicles.hk basin.jpg lamps.jpg storeys.txt landmarks.txt
         nature.jpg land.jpg shops.jpg windows.jpg posters.jpg relief.jpg places.jpg
         nature.glsl fitout.glsl station_mask.glsl facade.glsl shaders/common.glsl
         shaders/world.vert shaders/world.frag shaders/full.vert shaders/lite.frag
         shaders/sky.frag shaders/post.frag shaders/ui.vert shaders/ui.frag
+        shaders/cafe.frag shaders/cafe_depth.frag shaders/distant.frag shaders/present.frag
+        shaders/rain.frag shaders/rain.vert shaders/solar.frag shaders/solar.vert shaders/temporal.frag
     """.split())
     required.update(f"data/sky{i}.jpg" for i in range(5))
     required.update(f"data/materials/{prefix}{i}.jpg" for prefix in ("", "n") for i in range(21))

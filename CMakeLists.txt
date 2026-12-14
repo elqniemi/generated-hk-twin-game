@@ -21,7 +21,7 @@ if(EMSCRIPTEN)
   target_compile_options(harbour PRIVATE -fexceptions)
   target_link_options(harbour PRIVATE -fexceptions -sUSE_GLFW=3 -sUSE_WEBGL2=1
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1
-    -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -sEXPORTED_RUNTIME_METHODS=callMain
+    -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -sEXPORTED_RUNTIME_METHODS=callMain,FS
     -sEXIT_RUNTIME=0 -sENVIRONMENT=web -sMINIFY_HTML=0
     --preload-file "${CMAKE_SOURCE_DIR}/data@data"
     --shell-file "${CMAKE_SOURCE_DIR}/web/shell.html")
@@ -50,9 +50,19 @@ if(NOT EMSCRIPTEN)
     endfunction()
     harbour_test(audit src/audit.cpp)
     harbour_test(clearance tools/road_clearance.cpp)
-    foreach(check IN ITEMS transit journey rail rail_mesh vehicles traffic interiors directory nature parks gardens estates quays waterfront night roofs skyline facade street arrivals citizens mobility fitout streetscape sound sound_world door_step macchina macchina_bar macchina_car macchina_seating)
+    harbour_test(render_scale tests/render_scale.cpp)
+    foreach(check IN ITEMS transit journey rail rail_mesh vehicles traffic traffic_player interiors directory nature parks gardens estates quays waterfront night roofs skyline facade street arrivals citizens mobility fitout streetscape sound sound_world door_step macchina macchina_bar macchina_car macchina_seating exits driving driving_discovery road_tunnels ultra_street walkway wayfinding atlas floor_map door_to_door walking_cue entrance_strides)
       harbour_test(${check} tests/${check}.cpp)
     endforeach()
+    add_test(NAME exits_world COMMAND harbour_exits --all)
+    add_test(NAME road_routes COMMAND harbour_road_tunnels --routes)
+    set_tests_properties(road_routes PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(exits_world PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    find_program(XVFB_RUN xvfb-run)
+    if(XVFB_RUN)
+      add_test(NAME atlas_world COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:harbour_atlas> --world)
+      set_tests_properties(atlas_world PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" ENVIRONMENT "LP_NUM_THREADS=3")
+    endif()
     add_test(NAME arrivals_fast COMMAND harbour_arrivals --fast)
     set_tests_properties(arrivals_fast PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
   endif()

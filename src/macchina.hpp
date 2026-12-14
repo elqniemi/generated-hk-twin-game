@@ -23,7 +23,7 @@ struct Gallery {
  // disk of directions above the ceiling. At run time the separation between
  // an object and its receiver controls contact darkening. No frame history.
  void occlusion(Renderer&r){
-  const int width=r.quality==2?1056:576,height=width*3/4;
+  const int width=r.quality==3?1472:r.quality==2?1056:576,height=width*3/4;
   if(!ambient){glGenTextures(1,&ambient);glGenFramebuffers(1,&shadowTarget);}
   glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D_ARRAY,ambient);
   glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_DEPTH_COMPONENT16,width,height,directions,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_SHORT,nullptr);
@@ -50,7 +50,7 @@ struct Gallery {
  // A colour cube taken from inside the room. Rebuild only at a change in
  // geometry or daylight. Exclude the animated figures from its six faces.
  void reflect(Renderer&r){
-  const int width=r.quality==2?384:192;
+  const int width=r.quality==3?560:r.quality==2?384:192;
   if(!reflection){
    glGenTextures(1,&reflection);
    glGenFramebuffers(1,&framebuffer);glGenRenderbuffers(1,&buffer);
@@ -92,7 +92,7 @@ struct Gallery {
    if(d<.42f||d>27.f)return;
    dir=unit(dir);
    crowd.people[female].draw(mesh,at,{out(dir),Y,dir},(uniform?(female?.217f:.159f):.273f)*r.time+id*.019f,id,female,
-      Crowd::level(d*(r.quality==2?1.f:1.75f)),pose,rise,uniform);
+      Crowd::level(d*(r.quality>=2?1.f:1.75f)),pose,rise,uniform);
   };
   person({14.27f,.009f,9.004f},{-.22f,0,-1},true,8802,Cycle::Idle,0,true);
   person({12.92f,.009f,9.020f},{.16f,0,-1},false,8828,Cycle::Idle,0,true);

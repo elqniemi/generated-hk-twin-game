@@ -23,8 +23,8 @@ EDL=[
     ('gateCEN',0,.5), ('gateADM',0,.5), ('gateWAC',0,.5), ('gateCAB',0,.5),
     ('network',.25,2.5), ('aboard',2.25,3.5), ('viaduct',2.5,2),
     ('food',1.5,2), ('offices',2.75,1), ('apartments',.75,1),
-    ('machine',2.25,3), ('coffee',.75,2), ('trail',3.75,2),
-    ('summit',1.75,1.5), ('skyline',1,3), ('coda',9,4.5)]
+    ('machine',2.25,2.25), ('coffee',.75,1.25), ('drive',3.5,1.5),
+    ('drive',6.25,1.5), ('trail',3.75,2), ('skyline',1,3), ('coda',9,4.5)]
 N=44*RATE
 
 def timeline():
@@ -77,7 +77,7 @@ def cards(path):
     slug(10.03,13.89,'OPENSTREETMAP   +   HONG KONG SURVEYS','Procedural 3D streets',width=960)
     slug(22,23.98,'RIDE THE MTR','98 stations on 10 lines',width=910)
     slug(24.02,27.98,'WALKABLE INTERIORS','280,434 building parts',width=920)
-    slug(28.06,32.96,'WAN CHAI    /    灣仔','Macchina',width=580)
+    slug(28.06,31.38,'WAN CHAI    /    灣仔','Macchina',width=580)
     line(39.49,44,'Shape',r'\pos(0,0)\p1\fad(300,0)\c&H1D1008&\alpha&H55&',
          'm 0 0 l 1920 0 1920 1080 0 1080',0)
     line(39.55,44,'Title',r'\pos(967,414)\fs110\fsp18\fad(290,0)','HARBOUR')

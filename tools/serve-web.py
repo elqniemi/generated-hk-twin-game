@@ -25,7 +25,7 @@ SCRIPT="""<script>
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),60000);
     try{
-     const r=await fetch('world-'+i+'.bin',{cache:attempt?'reload':'force-cache',signal:controller.signal});
+     const r=await fetch('world-'+i+'.bin?data='+checksums[i].slice(0,16),{cache:attempt?'reload':'force-cache',signal:controller.signal});
      if(!r.ok)throw Error('HTTP '+r.status);
      const data=new Uint8Array(await r.arrayBuffer());
      if(data.length!==Math.min(total-start,block))throw Error('Incomplete file');

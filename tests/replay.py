@@ -36,10 +36,10 @@ def verify(root,exe,quality):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('binary',type=Path,nargs='?',default=ROOT/'build/harbour')
-    p.add_argument('--quality',type=int,choices=[0,1,2],action='append')
+    p.add_argument('--quality',type=int,choices=[0,1,2,3],action='append')
     p.add_argument('--keep',type=Path,help='retain frames in this folder')
     args=p.parse_args()
     with TemporaryDirectory() as tmp:
         folder=(args.keep or Path(tmp)).resolve()
         folder.mkdir(parents=True,exist_ok=True)
-        for q in args.quality or [0,1,2]:verify(folder,args.binary.resolve(),q)
+        for q in args.quality or [0,1,2,3]:verify(folder,args.binary.resolve(),q)

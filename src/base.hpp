@@ -89,7 +89,7 @@ struct Reader{
  const char*cur,*end;
  Reader(const string&s):cur(s.data()),end(cur+s.size()){}
  bool more(){return cur<end;}
- void bytes(void*p,size_t n){if(size_t(end-cur)<n)throw std::runtime_error("Truncated map");memcpy(p,cur,n);cur+=n;}
+ void bytes(void*p,size_t n){if(size_t(end-cur)<n)throw std::runtime_error("Truncated map");if(n)memcpy(p,cur,n);cur+=n;}
  template<class A>A get(){A a;bytes(&a,sizeof(A));return a;}
  string str(){auto n=get<u16>();string s(n,' ');bytes(s.data(),n);return s;}
 };

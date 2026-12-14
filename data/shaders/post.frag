@@ -59,8 +59,8 @@ float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
  float angle=6.283*rnd+float(max(0,temporalPhase))*2.399963;
  vec2 dir=vec2(cos(angle),sin(angle));
  float sum=0.;
- int steps=quality>=2?15:8;
- for(int i=0;i<15;i++){
+ int steps=quality>=3?26:quality>=2?15:8;
+ for(int i=0;i<26;i++){
   if(i>=steps)break;
   float t=(float(i)+1.)/float(steps);
   vec2 q=p+dir*pixel*(1.5+screen*t*t);
@@ -74,7 +74,7 @@ float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
   sum+=occlusion;
   // Share the occlusion rays with a short-range one-bounce estimate.
   // Bright shopfronts and sunlit walls tint the nearby pavement.
-  if(quality==2&&occlusion>.02&&z<48.){
+  if(quality>=2&&occlusion>.02&&z<48.){
    vec3 incoming=textureLod(scene,q,2.).rgb;
    bounce+=min(incoming*incoming,vec3(2.2))*occlusion;
   }

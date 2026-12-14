@@ -14,6 +14,8 @@ Harbour combines external measurements with procedural scenery. The application 
 * [MTR Corporation Limited](https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv) supplies line codes, stations and stop order. [Wheels Transit](https://github.com/wheelstransit/mtr-platform-exits-crawler) compiled platform and exit observations from CSDI. The NetWeevil Hong Kong tutorial and its preparation tools supplied the starting workflow for the platform joins. Service times are simulated.
 * Approximate station hues use Liang and Xiang, Journal of the AIC, 2025, [figure 6](https://www.aic-publishing.org/ojs/index.php/JAIC/article/download/299/283). The rolling stock is original reusable geometry informed by [photographs of the M-Train interior](https://commons.wikimedia.org/wiki/File%3AHK_MTR_M-Trains_Interior.jpg). The reference photograph is not packaged with the game.
 
+The [city map and route graphs](atlas.md) use the same terrain, OpenStreetMap roads and Lands Department pedestrian network. Street and facility names are joined by PedestrianRouteID from the outdoor survey. The [road crossings](road_tunnels.md) follow surveyed plan locations with reconstructed slopes.
+
 ## Visual assets
 
 * [Poly Haven](https://polyhaven.com/license), CC0. The ordered material names and original file checksums are resolved by `tools/materials.py`, `tools/nature_atlas.py` and `tools/skies.py`. Surfaces use downsized albedo, normal and roughness maps. Sky domes use cropped photographic panoramas.

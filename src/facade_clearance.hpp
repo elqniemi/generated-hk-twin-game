@@ -35,6 +35,7 @@ struct Reservation {
  }
 };
 struct Reservations {
+ map<Key,vector<fitout::Passage>> portals;
  map<Key,vector<Reservation>> tiles;
  void add(Reservation s){
   auto extent=abs(s.r)*s.halfWidth+abs(out(s.r))*s.halfDepth;
@@ -54,15 +55,20 @@ struct Reservations {
     if(f.k==10&&f.sub==1)entries.push_back(&f);
     if(f.k==12)links.push_back(&f);
    }
-   auto doors=publicThresholds(entries,floors,links,ramps);
-   for(const auto& f:db.access.load({i,0})){
-    auto link=Threshold::link(f,links);
-    doors.erase(std::remove_if(doors.begin(),doors.end(),[&](const Threshold& door){
-     return distance(door.p,link.p)<.8f;
-    }),doors.end());
-    doors.push_back(std::move(link));
-   }
+   auto doors=arrival::openings(i,plan,entries,floors,links,ramps);
    for(const auto& t:doors){
+    // Facade solids also exist at short station buildings without retail
+    // faces. Cut the actual triangles, including setback walls, on both
+    // sides of the measured opening. The reveals remain station geometry.
+    auto reveal=t;
+    reveal.depth=max(3.21f,reveal.depth);
+    reveal.width+=.46f;
+    reveal.run+=.55f;
+    fitout::Passage passage(reveal);passage.limit[5]=.22f;
+    passage.limit[4]=3.62f;passage.hi.y+=.16f;
+    auto lo=key(passage.lo),hi=key(passage.hi);
+    for(int x=lo.first-1;x<=hi.first+1;x++)for(int z=lo.second-1;z<=hi.second+1;z++)
+     portals[{x,z}].push_back(passage);
     float back=t.walkway?1.64f:max(t.depth,3.1f),front=t.run+.33f;
     float low=min(t.ground,t.p.y)-.24f,high=max(t.ground,t.p.y)+3.62f;
     float w=max(t.width,t.shaftWidth)*.5f+.43f;

@@ -11,6 +11,7 @@
 :root{color-scheme:dark;--amber:#ffca51;--paper:#fbf9ed;--fog:#b8c5cb}
 html,body{height:100%;margin:0;overflow:hidden;background:#08121b;color:var(--paper);font:500 16px/1.45 system-ui,-apple-system,sans-serif}
 canvas,main{position:absolute;inset:0;width:100%;height:100%;outline:none;border:0}
+canvas{touch-action:none;user-select:none;cursor:default}
 main{background:linear-gradient(90deg,rgba(5,14,24,.94),rgba(4,13,23,.68) 34%,rgba(4,13,23,.02) 79%),linear-gradient(0deg,#030d17bd,transparent 42%),url(cover.jpg) center/cover no-repeat;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:clamp(24px,6.6vw,148px);transition:opacity .32s ease;overflow:auto}
 main.hidden{opacity:0;pointer-events:none}
 header{display:flex;align-items:center;gap:12px;position:absolute;top:6.4vh;font-size:12px;text-transform:uppercase;letter-spacing:.21em;font-weight:650}
@@ -19,9 +20,12 @@ header span{color:var(--fog);font-size:13px;border-left:1px solid #fff4;padding-
 section{width:min(420px,100%);margin-top:5vh}
 h1{font-size:clamp(56px,8vw,134px);letter-spacing:-.068em;font-weight:720;line-height:.98;margin:0 0 16px -5px}
 p{margin:0;color:#e3e7e7;font-size:clamp(15px,1.3vw,20px)}
-form{margin-top:clamp(22px,6vh,60px)}
+form{margin-top:clamp(17px,3.8vh,38px)}
 .row{display:flex;gap:12px}
-label{flex:1;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--fog)}
+label{min-width:0;flex:1;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--fog)}
+#from{flex:1.55}
+#from:only-child,#from:has(+ [hidden]){flex:1}
+#station,#arrival{font-size:15px;text-overflow:ellipsis}
 input,select,button{display:block;width:100%;font:inherit;appearance:none;color:inherit;outline:none;border:1px solid #d5e0e747;background:#0b1c2ac9;border-radius:7px}
 input,select{font-size:16px;line-height:1.2;font-weight:560;padding:12px 14px;color:var(--paper);margin:7px 0 18px;font-variant-numeric:tabular-nums}
 select{appearance:auto;cursor:pointer}
@@ -40,8 +44,8 @@ footer{display:flex;justify-content:space-between;align-items:center;position:ab
 footer div:last-child{font-size:14px;font-weight:600;letter-spacing:.02em}
 a{color:inherit;text-decoration:none}
 a:hover{text-decoration:underline}
-#pointer{position:absolute;bottom:9vh;left:50%;transform:translateX(-50%);padding:10px 19px;border-radius:9px;background:#102231e8;font-size:14px;pointer-events:none}
-@media (max-width:620px),(max-height:620px){main{justify-content:flex-start;background-position:55% 60%;padding:25px}header,footer{position:static}section{margin:30px 0}footer{flex-wrap:wrap;font-size:11px}footer div:last-child{display:none}header{font-size:10px}}
+#pointer{position:absolute;bottom:max(7px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:10px 19px;border-radius:9px;background:#102231e8;font-size:14px;pointer-events:none}
+@media (max-width:620px),(max-height:697px){main{justify-content:flex-start;background-position:55% 60%;padding:25px}header,footer{position:static}section{margin:30px 0}footer{flex-wrap:wrap;font-size:11px}footer div:last-child{display:none}header{font-size:10px}h1{font-size:55px}input,select{padding:10px 6px}}
 </style>
 </head>
 <body>
@@ -50,11 +54,15 @@ a:hover{text-decoration:underline}
  <header><img src="icon.svg" alt="">Hong Kong<span lang="zh-Hant">香港</span></header>
  <section>
   <h1>Harbour</h1>
-  <p>Explore Hong Kong on foot, by rail or from above.</p>
+  <p>Explore Hong Kong on foot, by rail, by car or from above.</p>
   <form id="launch">
    <div class="row">
+    <label id="from">Start at<select id="station" disabled><option value="">Mong Kok · 旺角</option></select></label>
+    <label id="where" hidden>Arrival<select id="arrival"></select></label>
+   </div>
+   <div class="row">
     <label>World seed<input id="seed" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="852" required></label>
-    <label>Graphics<select id="quality"><option value="0">Fast</option><option value="1" selected>Balanced</option><option value="2">High</option></select></label>
+    <label>Graphics<select id="quality"><option value="0">Fast</option><option value="1" selected>Balanced</option><option value="2">High</option><option value="3">Ultra</option></select></label>
    </div>
    <button class="primary" type="submit" id="start" disabled><span id="label">Loading Hong Kong…</span><span aria-hidden="true">→</span></button>
    <button type="button" id="choose" disabled>Choose a starting place</button>
@@ -72,10 +80,50 @@ var started=false,playing=false,failed=false,locations=false;
 var activePlace=query.get('place')||'mong-kok';
 var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui'};
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
+const requestedDrive=activePlace==='macchina'&&query.has('enter')&&/^(cross|east|west)-[ns]$/.test(query.get('drive'))?query.get('drive'):'';
+const driveNames={cross:'Cross-Harbour Tunnel',east:'Eastern Harbour Crossing',west:'Western Harbour Crossing'};
+const firstPlace=requestedDrive?driveNames[requestedDrive.split('-')[0]]:places[activePlace];
 if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query.get('seed');
-if(query.has('quality')&&/^[012]$/.test(query.get('quality')))$('quality').value=query.get('quality');
+if(query.has('quality')&&/^[0123]$/.test(query.get('quality')))$('quality').value=query.get('quality');
+var stations=new Map(),initialSearch=query.has('directory')||!!query.get('find');
+function stationChoices(){
+ const read=name=>Module.FS.readFile('data/'+name+'.txt',{encoding:'utf8'}).trim().split(/\r?\n/);
+ const select=$('station');
+ select.options[0].text=initialSearch?'Building directory':firstPlace+' · '+(requestedDrive?'McLaren':activePlace==='mong-kok'?'旺角':'On location');
+ const group=document.createElement('optgroup');
+ group.label='MTR · All 98 stations';
+ for(const line of read('stations')){
+  const [code,zh,en]=line.split('\t');
+  stations.set(code,{code,zh,en,exits:new Set()});
+  group.appendChild(new Option(en+' · '+zh+'   ('+code+')',code));
+ }
+ for(const line of read('exits')){
+  const [code,name,index,kind,grade]=line.split(' ');
+  if(Number(grade)>=4)stations.get(code)?.exits.add(name);
+ }
+ select.appendChild(group);
+ const requested=(query.get('station')||'').trim().toUpperCase();
+ const entry=Array.from(stations.values()).find(s=>[s.code,s.en.toUpperCase(),s.zh].includes(requested));
+ if(entry)select.value=entry.code;
+ function update(){
+  const station=stations.get(select.value);
+  $('where').hidden=!station;
+  $('arrival').replaceChildren(new Option('Platform','platform'),new Option('Street','street'));
+  if(station){
+   for(const name of Array.from(station.exits).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})))$('arrival').add(new Option('Exit '+name,name));
+   $('label').textContent='Explore '+station.en;
+  }else $('label').textContent=initialSearch?'Find a building':requestedDrive?'Drive '+firstPlace:'Explore '+firstPlace;
+  document.querySelector('footer div:last-child').textContent=station?station.en+'   '+station.zh:initialSearch?'Hong Kong   香港':firstPlace;
+ }
+ update();
+ const door=(query.get('exit')||'').toUpperCase();
+ if(entry?.exits.has(door))$('arrival').value=door;
+ else if(query.has('street'))$('arrival').value='street';
+ select.onchange=update;
+ select.disabled=false;
+}
 function dimensions(){
- const limit=[1280,1600,2200][Number($('quality').value)];
+ const limit=[1280,1600,2200,2880][Number($('quality').value)];
  const scale=Math.min(devicePixelRatio||1,limit/innerWidth,limit*.73/innerHeight);
  Module.width=Math.max(320,Math.round(innerWidth*scale));
  Module.height=Math.max(240,Math.round(innerHeight*scale));
@@ -103,16 +151,24 @@ var Module={
   if(failed)return;
   if(!document.createElement('canvas').getContext('webgl2')){failure('Harbour requires WebGL 2. Enable hardware acceleration or use the native build.');return}
   progress(1);$('progress').hidden=true;
-  $('label').textContent=query.has('directory')||query.get('find')?'Find a building':'Explore '+places[activePlace];
+  stationChoices();
   $('start').disabled=$('choose').disabled=false;
-  statusText.textContent='WASD to move · M for rail · L for buildings · Esc for controls';
+  statusText.textContent='WASD to move · M map · K rail · L buildings · Esc controls';
   document.body.dataset.state='ready';
  },
  showGame:function(){
   if(failed)return;
-  playing=true;$('intro').classList.add('hidden');$('canvas').focus();
+  playing=true;$('intro').classList.add('hidden');$('intro').inert=true;$('canvas').focus();
   document.body.dataset.state='playing';
-  if(!locations&&!document.pointerLockElement)$('pointer').hidden=false;
+  syncCapture(true);
+ },
+ setPanel:function(id){
+  Module.panel=id;Module.lockReleased=0;
+  document.body.dataset.panel=['play','rail','menu','places','finder','map','floor'][id]||String(id);
+  syncCapture(playing);
+ },
+ setQuality:function(level){
+  $('quality').value=String(level);dimensions();
  }
 };
 $('canvas').addEventListener('webglcontextlost',function(e){e.preventDefault();failure('The graphics context was lost. Reload and select Fast graphics.')});
@@ -120,7 +176,7 @@ function start(choose){
  if(failed){location.reload();return}
  if(started||$('start').disabled)return;
  started=true;locations=choose;
- $('start').disabled=$('choose').disabled=true;
+ $('start').disabled=$('choose').disabled=$('station').disabled=$('arrival').disabled=true;
  $('label').textContent='Generating the scene…';
  statusText.textContent='Preparing streets, station geometry and lighting…';
  dimensions();
@@ -131,15 +187,32 @@ function start(choose){
  const seed=String(Math.min(4294967295,Number($('seed').value)||0));
  let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value,'--seed',seed];
  if(choose)args.push('--places');
- else if(query.has('directory') || query.get('find')){
+ else if(stations.has($('station').value)){
+  args.push('--station',$('station').value);
+  const arrival=$('arrival').value;
+  if(arrival==='street')args.push('--street');
+  else if(arrival!=='platform')args.push('--exit',arrival);
+ }else if(initialSearch){
   args.push('--directory');
   if(query.get('find'))args.push('--find',query.get('find').slice(0,96));
  }else{
   args.push('--place',activePlace);
   if(activePlace==='macchina' && query.has('enter'))args.push('--enter');
+  if(requestedDrive)args.push('--drive-route',requestedDrive);
   if(activePlace==='wheel' && query.has('ride'))args.push('--wheel','135');
  }
  if(query.has('weather')&&/^[0-4]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
+ const scale=query.get('scale');
+ if(scale==='auto')args.push('--auto-scale');
+ else if(scale&&Number(scale)>=.25&&Number(scale)<=1)args.push('--scale',String(Number(scale)));
+ if(!choose && (query.has('map')||query.get('locate')||query.get('directions'))){
+  if(query.get('directions'))args.push('--directions',query.get('directions').slice(0,96));
+  else if(query.get('locate'))args.push('--locate',query.get('locate').slice(0,96));
+  else args.push('--city-map');
+ }
+ if(!choose&&query.has('plan')&&(stations.has($('station').value)||['mikiki','home','office','dragon'].includes(activePlace)))args.push('--floor-plan');
+ if(!choose&&query.get('waypoint'))args.push('--waypoint',query.get('waypoint').slice(0,96));
+ if(!choose&&query.get('via')==='mtr')args.push('--via-mtr');
  if(query.has('mute'))args.push('--mute');
  requestAnimationFrame(function(){
   setTimeout(function(){try{Module.callMain(args)}catch(e){if(e!=='unwind')failure(e.message||e)}},35);
@@ -148,12 +221,83 @@ function start(choose){
 $('launch').onsubmit=function(event){event.preventDefault();start(false)};
 $('choose').onclick=function(){if($('launch').reportValidity())start(true)};
 window.addEventListener('resize',dimensions);
+const canvas=$('canvas');
+let locked=false,firstLook=false;
+function syncCapture(request){
+ const play=playing&&Module.panel===0;
+ $('pointer').hidden=!play||document.pointerLockElement===canvas;
+ if(!play){
+  if(document.pointerLockElement===canvas)document.exitPointerLock();
+  return;
+ }
+ if(request&&document.pointerLockElement!==canvas&&canvas.requestPointerLock){
+  try{const p=canvas.requestPointerLock();if(p?.catch)p.catch(()=>syncCapture(false))}catch(e){syncCapture(false)}
+ }
+}
 document.addEventListener('pointerlockchange',function(){
- $('pointer').hidden=true;
- if(playing&&!document.pointerLockElement)Module.lockReleased=1;
+ const was=locked;
+ locked=document.pointerLockElement===canvas;
+ if(locked!==was)firstLook=locked;
+ if(playing&&Module.panel===0&&was&&!locked)Module.lockReleased=1;
+ syncCapture(false);
 });
+document.addEventListener('pointerlockerror',()=>syncCapture(false));
+// Normalized pointer positions keep every UI hit box aligned at any DPR and
+// render resolution. Locked camera motion uses unscaled relative CSS pixels.
+function dispatchPointer(kind,event,amount=0){
+ if(!playing||!Module._harbourInput)return;
+ const r=canvas.getBoundingClientRect();
+ if(!(r.width>0&&r.height>0))return;
+ Module._harbourInput(kind,(event.clientX-r.left)/r.width,(event.clientY-r.top)/r.height,
+  event.movementX||0,kind===3?amount:event.movementY||0);
+}
+canvas.addEventListener('pointermove',e=>{
+ if(!e.isPrimary||Module.panel===0&&!locked&&!(e.buttons&1))return;
+ if(Module.panel===0&&locked){
+  if(!(e.movementX||e.movementY))return;
+  if(firstLook){
+   firstLook=false;
+   // Some browsers send a synthetic warp to the origin or centre on
+   // lock. It is the negative of the launch button position in Chromium.
+   // Preserve the first real mouse delta even when it arrives immediately.
+   const x=e.clientX+e.movementX,y=e.clientY+e.movementY;
+   if(Math.hypot(e.movementX,e.movementY)>16&&
+      (Math.hypot(x,y)<2||Math.hypot(x-innerWidth/2,y-innerHeight/2)<2))return;
+  }
+ }
+ dispatchPointer(0,e);
+});
+canvas.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ canvas.focus({preventScroll:true});
+ if(Module.panel===0){syncCapture(true);return}
+ if(canvas.setPointerCapture)try{canvas.setPointerCapture(e.pointerId)}catch(_){}
+ dispatchPointer(1,e);
+});
+canvas.addEventListener('pointerup',e=>{if(e.isPrimary&&e.button===0)dispatchPointer(2,e)});
+canvas.addEventListener('pointercancel',e=>dispatchPointer(4,e));
+canvas.addEventListener('wheel',e=>{
+ e.preventDefault();
+ const delta=-e.deltaY/(e.deltaMode===0?90:e.deltaMode===1?3:1);
+ if(delta)dispatchPointer(3,e,Math.max(-4,Math.min(4,delta)));
+},{passive:false});
 $('canvas').addEventListener('contextmenu',function(e){e.preventDefault()});
-window.addEventListener('keydown',function(e){if(playing&&['Tab','F3','Space','ArrowDown','ArrowUp'].includes(e.code))e.preventDefault()});
+function searching(){return playing&&[1,4,5].includes(Module.panel)}
+function inputText(s){
+ if(!searching()||!s||!Module._harbourText)return;
+ for(const ch of s.slice(0,192))Module._harbourText(ch.codePointAt(0));
+ Module._harbourText(-1);
+}
+window.addEventListener('paste',function(e){
+ if(!searching()||!e.clipboardData)return;
+ e.preventDefault();inputText(e.clipboardData.getData('text/plain'));
+});
+window.addEventListener('compositionend',function(e){inputText(e.data)});
+window.addEventListener('keydown',function(e){
+ if(!playing)return;
+ if(searching()&&(e.ctrlKey||e.metaKey)&&['KeyA','KeyF','Enter'].includes(e.code))e.preventDefault();
+ if(['Tab','F3','ArrowDown','ArrowUp'].includes(e.code)||(e.code==='Space'&&Module.panel===0))e.preventDefault();
+});
 </script>
 {{{ SCRIPT }}}
 </body>

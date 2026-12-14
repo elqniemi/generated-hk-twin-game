@@ -5,11 +5,15 @@
 #include <optional>
 
 struct Options {
- int samples=0;bool temporal=true;
+ bool cityMap=false,viaMTR=false,floorPlan=false,itinerary=false,autoScale=false;
+ string locate,waypoint,driveRoute,driveLead;
+ std::optional<vec2> pin;
+ float mapZoom=0;
+ int samples=0,carView=0;bool temporal=true,driving=false;
  int width=1440,height=900,frames=0,quality=2,weather=0;
  bool benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string film,audio;int filmRate=30,filmStride=1;bool trace=false;
- string capture,station,line,platform,branch,layer,place,destination,room,find;
+ string capture,station,line,platform,branch,layer,place,destination,room,find,exitName;
  int floor=0;bool floorSpecified=false;
  std::optional<float> ride,dwell,time,yaw,pitch,scale,wheelTime;
  float fov=66,bob=1,shutter=0;int lens=0;
@@ -27,6 +31,7 @@ struct Options {
    else if(opt=="--help"||opt=="-h")help=true;
    else if(opt=="--capture")capture=value();
 #ifndef __EMSCRIPTEN__
+   else if(opt=="--drive-lead")driveLead=value();
    else if(opt=="--film"){film=value();audio=value();}
    else if(opt=="--film-fps"){
     filmRate=stoi(value());if(filmRate!=24&&filmRate!=30&&filmRate!=60)throw std::runtime_error("Supported recording rates are 24, 30, 60");
@@ -38,21 +43,25 @@ struct Options {
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
    }
    else if(opt=="--shutter")shutter=clamp(number(),0.f,360.f)/360.f;
-   else if(opt=="--quality")quality=clamp(stoi(value()),0,2);
+   else if(opt=="--quality")quality=clamp(stoi(value()),0,3);
    else if(opt=="--samples")samples=clamp(stoi(value()),1,16);
    else if(opt=="--no-taa")temporal=false;
    else if(opt=="--scale")scale=clamp(number(),.25f,2.f);
+   else if(opt=="--auto-scale")autoScale=true;
    else if(opt=="--weather"){weather=clamp(stoi(value()),0,4);atmosphere=true;}
    else if(opt=="--place")place=value();
    else if(opt=="--room")room=upper(value());
    else if(opt=="--find")find=value();
    else if(opt=="--directory")chooseDirectory=true;
+   else if(opt=="--drive")driving=true;
+   else if(opt=="--car-view")carView=clamp(stoi(value()),0,2);
    else if(opt=="--wheel")wheelTime=number();
    else if(opt=="--places")choosePlaces=true;
    else if(opt=="--enter")enter=true;
    else if(opt=="--floor"){enter=floorSpecified=true;floor=clamp(stoi(value()),-20,160);}
    else if(opt=="--seed")seed=u32(stoul(value()));
    else if(opt=="--station")station=upper(value());
+   else if(opt=="--exit"){exitName=upper(value());street=true;}
    else if(opt=="--line")line=upper(value());
    else if(opt=="--to")destination=upper(value());
    else if(opt=="--branch")branch=upper(value());
@@ -69,7 +78,16 @@ struct Options {
    else if(opt=="--at"){position=vec3{number(),number(),number()};yaw=number();pitch=number();}
    else if(opt=="--ground"){float x=number(),z=number();position=vec3{x,-1e5f,z};yaw=number();pitch=number();}
    else if(opt=="--seated")seated=true;
+   else if(opt=="--drive-route")driveRoute=value();
+   else if(opt=="--floor-plan")floorPlan=true;
    else if(opt=="--map")map=true;
+   else if(opt=="--city-map")cityMap=true;
+   else if(opt=="--map-zoom")mapZoom=clamp(number(),.012f,9.5f);
+   else if(opt=="--locate"){locate=value();cityMap=true;}
+   else if(opt=="--directions"){locate=value();cityMap=itinerary=true;}
+   else if(opt=="--pin")pin=vec2{number(),number()};
+   else if(opt=="--waypoint")waypoint=value();
+   else if(opt=="--via-mtr")viaMTR=true;
    else if(opt=="--menu")menu=true;
    else if(opt=="--drone")drone=true;
    else if(opt=="--camcorder")lens=1;
@@ -86,12 +104,21 @@ const char* usage=R"(Harbour   香港
   --shutter DEGREES  Camera motion blur, 0 to 360, default off
   --directory        Browse buildings, shops and street addresses
   --find NAME        Go to a matching interior, or use --street for outside
+  --floor-plan    Inspect the current building or selected station
+  --drive-route ID    After discovery use cross-n, west-n, east-n, or -s
+  --drive-lead KEYS   100 ms WASD samples before a driving capture
+  --city-map [--locate NAME] [--map-zoom N]   Open the interactive city map
+  --waypoint NAME [--via-mtr]    Follow a place, station, exit or street
+  --directions NAME [--via-mtr]  Preview the itinerary on the map
+  --pin X Z          Place a waypoint on the HK1980 game grid
+  --drive [--car-view 0..2]    Start driving from --place macchina --enter
   --places           Open the illustrated destination browser
   --place CODE       macchina, mong-kok, braemar, lugard, harbour, mikiki, dragon,
                      office, home, peak, cecil, summit, train, court, wheel, clock
   --enter [--floor N]   Enter the building in front of the current position
   --room TYPE        Start inside a room on this floor, e.g. bedroom, kitchen
   --station MOK [--line TWL --platform 2 --branch TWL] [--street]
+  --station SYP --exit A2  Outside the named station entrance
   --to CODE          Guide a trip or preview it with --map
   --ride SECONDS     Travel on the selected service, from the arrival time
   --wheel SECONDS    Ride the Observation Wheel, seconds from the bottom
@@ -101,7 +128,7 @@ const char* usage=R"(Harbour   香港
   --at X Y Z YAW PITCH     Coordinates in metres relative to HK1980 835000 E,
                           820000 N, positive Z south, height in HKPD
   --layer MOK        Use the specified station floor with --at
-  --seed N --time SEC --weather 0..4 --quality 0..2 --scale 0.25..2
+  --seed N --time SEC --weather 0..4 --quality 0..3 --scale 0.25..2 --auto-scale
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
   --drone --camcorder --map --menu --guide --no-hud --stats --mute
   --capture FILE.png [--samples 1..16] --no-taa
@@ -116,8 +143,10 @@ struct Harbour: Explore {
  Options options;
  double last=0,startup=0,lastFPS=0,acc=0;
  int fpsFrames=0,frame=0;
+ GLuint pausedScene=0;
+ int suppressText=0;
  bool jump=false,click=false,drag=false,dragged=false,ignoreM=false,ignoreL=false,firstLook=true,paused=false;
- vec2 pointer{},dragStart{};
+ vec2 pointer{},dragStart{},clickAt{};
  vector<double> frameTimes;
  int savedX=0,savedY=0,savedW=0,savedH=0;
  bool key(int k)const{return glfwGetKey(win,k)==GLFW_PRESS;}
@@ -129,8 +158,10 @@ struct Harbour: Explore {
  void start(){
   double loading=glfwGetTime();
   init();r.init();
+  if(!options.batch())profile.open();
   r.temporal.enabled=options.temporal;
   setQuality(options.quality);r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
+  if(options.autoScale&&!options.batch())scaling.toggle(r.quality,r.ratio);
   view=options.fov;bob=options.bob;lens=options.lens;
   int w,h;glfwGetFramebufferSize(win,&w,&h);r.resize(w,h);ui.start(w,h,{},false);
   ui.hidden=options.hide;ui.debug=options.stats;
@@ -143,7 +174,10 @@ struct Harbour: Explore {
   }
   if(!options.station.empty()||options.ride){
    int id=stationId(options.station.empty()?"MOK":options.station);
-   if(options.street)visitStreet(id);
+   if(options.street){
+    auto*door=options.exitName.empty()?nullptr:entrances.byName(id,options.exitName);
+    if(!visitStreet(id,options.exitName,door?door->door:-1))throw std::runtime_error("No clear approach to "+options.station+" exit "+options.exitName);
+   }
    else{
     bool found=false;
     for(auto ref:rail.departures.at(id)){
@@ -203,12 +237,60 @@ struct Harbour: Explore {
    player.place(pick->local(0,.43f),options.yaw.value_or(yawOf(-pick->n)));
    player.pitch=options.pitch.value_or(-.11f);
   }
+  discover();
+  if(options.driving||!options.driveRoute.empty()){
+   bool started=false;
+   if(options.driveRoute.empty())started=takeCar();
+   else for(int i=0;i<int(motortrip::choices.size());i++)
+    if(options.driveRoute==motortrip::choices[i].code)started=warp(Destination::drive(i),false);
+   if(!started)throw std::runtime_error("Discover the McLaren first with --place macchina --enter, then choose a valid drive");
+   drive.view=options.carView;
+  }
+#ifndef __EMSCRIPTEN__
+  if(!options.driveLead.empty()){
+   // A roll-in uses the same 120 Hz physics and keyboard combinations as
+   // the recorded portion, without spending render time on discarded frames.
+   if(!options.batch()||!drive.active||options.driveLead.size()>600||
+      options.driveLead.find_first_not_of("123456789")!=string::npos)
+    throw std::runtime_error("--drive-lead needs a capture and up to 600 driving key states");
+   for(char key:options.driveLead){
+    Controls c=Recording::drivingInput(key);
+    for(int sub=0;sub<12;sub++)tick(c,1.f/120.f);
+    updateWaypoint(.1f);
+   }
+   ui.until=0;sound.motor.update(drive);
+  }
+#endif
   if(options.drone&&!player.flying){drone();ui.until=0;}
   if(!options.destination.empty()&&!options.map)routeTo(stationId(options.destination));
   camera();
   if(options.map){
    ui.showMap(Journey::source(rail,player.mode,player.p));
    if(!options.destination.empty())ui.choose(stationId(options.destination),true);
+  }
+  if(options.cityMap||options.pin||!options.waypoint.empty()){
+   openAtlas();
+   auto&map=ui.atlas;
+   if(options.pin){
+    auto p=*options.pin;
+    if(p.x< -34900||p.x>28600||p.y< -27900||p.y>19900)throw std::runtime_error("Waypoint outside Hong Kong");
+    map.selected=Destination::pin(db.floorPoint(xyz(p)));setWaypoint(map.selected,options.viaMTR);
+   }else if(!options.locate.empty()||!options.waypoint.empty()){
+    map.query=options.waypoint.empty()?options.locate:options.waypoint;
+    map.search(ui.directory);
+    if(options.itinerary&&!map.selected){ui.directory.load(rooms.data);map.search(ui.directory);}
+    if(!options.waypoint.empty()){
+     if(!map.selected){ui.directory.load(rooms.data);map.search(ui.directory);}
+     if(map.selected)setWaypoint(map.selected,options.viaMTR);
+     else ui.notify("No matching destination");
+    }
+   }
+   if(options.cityMap){
+    ui.panel=ATLAS;
+    if(options.itinerary&&map.selected)map.directions(rail,options.viaMTR,drive.active,ui.w,ui.h);
+    if(map.nav.active())map.frameRoute(ui.w,ui.h);
+    if(options.mapZoom>0)map.zoom=options.mapZoom;
+   }
   }
   if(options.menu)ui.panel=MENU;
   if(options.choosePlaces)ui.panel=PLACES;
@@ -217,6 +299,10 @@ struct Harbour: Explore {
    ui.panel=FINDER;
   }
   if(options.guide)directions();
+  if(options.floorPlan){
+   if(!openFloorPlan())throw std::runtime_error("No floor plan available at this location");
+   ui.panel=FLOORPLAN;
+  }
 #ifndef __EMSCRIPTEN__
   record.rate=options.filmRate;record.skip=options.filmStride;record.logging=options.trace;
   if(!options.film.empty())record.open(options.film,options.audio,sound,options.mute);
@@ -234,19 +320,32 @@ struct Harbour: Explore {
  }
  void pointerMode(){
   firstLook=true;drag=dragged=click=false;
+  scaling.reset();
   if(options.batch())return;
   bool look=ui.panel==PLAY;
+#ifdef __EMSCRIPTEN__
+  EM_ASM({Module['setPanel']($0);},int(ui.panel));
+#else
   glfwSetInputMode(win,GLFW_CURSOR,look?GLFW_CURSOR_DISABLED:GLFW_CURSOR_NORMAL);
-#ifndef __EMSCRIPTEN__
   if(look&&glfwRawMouseMotionSupported())glfwSetInputMode(win,GLFW_RAW_MOUSE_MOTION,GLFW_TRUE);
   if(!look)glfwSetCursorPos(win,savedW>0?savedW/2:r.sw*.5f,savedH>0?savedH/2:r.sh*.5f);
 #endif
  }
  void panel(Panel p){
-  if(p==MAP){
+  if(ui.panel==ATLAS&&p!=ATLAS)r.releaseAtlasLayer();
+  if(ui.panel==FLOORPLAN&&p!=FLOORPLAN)ui.indoorMap={};
+  if(p==ATLAS){
+   openAtlas();if(ui.panel==MAP){
+    auto&map=ui.atlas;
+    auto*exit=entrances.byName(ui.selected,ui.exitChoice);
+    map.selected=Destination::station(ui.selected,exit);map.focus=flat(map.selected.at);map.zoom=exit?2.45f:.84f;
+   }
+  }else if(p==MAP){
    int id=Journey::source(rail,player.mode,player.p);
    ui.showMap(id);
-   if(ui.journey.active())ui.choose(ui.journey.destination,true);
+   if(ui.panel==ATLAS&&ui.atlas.selected.rail()){
+    ui.choose(ui.atlas.selected.index,true);ui.exitChoice=ui.atlas.selected.code;
+   }else if(ui.journey.active())ui.choose(ui.journey.destination,true);
    else for(size_t i=0;i<rail.departures[id].size();i++)if(rail.departures[id][i].line==chosen.line)ui.departure=i;
   }else if(p==FINDER){ui.directory.open(rooms.data,player.p);
   }else if(p==MENU){ui.editSeed=false;ui.seedInput=to_string(seed);}
@@ -261,18 +360,63 @@ struct Harbour: Explore {
    case NONE:break;
    case RESUME:panel(PLAY);break;
    case OPENMAP:panel(MAP);break;
+   case OPENATLAS:panel(ATLAS);break;
+   case OPENPLAN:if(openFloorPlan())panel(FLOORPLAN);break;
+   case CLOSEPLAN:{
+    auto previous=ui.indoorMap.previous;
+    if(previous==ATLAS||previous==MAP){
+     ui.indoorMap={};ui.panel=previous;pointerMode();acc=0;
+    }else panel(PLAY);
+    break;
+   }
+   case GUIDEPLAN:case JUMPPLAN:
+    if(useFloorPlan(a==JUMPPLAN))panel(PLAY);
+    break;
+   case MAPFIND:
+    ui.directory.open(rooms.data,player.p,ui.atlas.query);
+    r.releaseAtlasLayer();
+    ui.panel=FINDER;pointerMode();acc=0;break;
+   case MAPENTRY:case MAPWARP:{
+    auto point=ui.atlas.selected;
+    if(!point)break;
+    if(warp(point,a==MAPENTRY))panel(PLAY);
+    else ui.notify("No clear arrival");break;
+   }
+   case DIRPIN:
+    if(ui.directory.current()){
+     auto point=CityMap::address(ui.directory,ui.directory.results[ui.directory.selection]);
+     setWaypoint(point);panel(PLAY);
+    }break;
+   case SETNAV:case SETTRANSIT:
+    if(ui.atlas.selected){setWaypoint(ui.atlas.selected,a==SETTRANSIT);panel(PLAY);}break;
+   case CLEARNAV:ui.atlas.nav.clear();guide={};endJourney(false);ui.notify("Waypoint removed");break;
+   case CALLCAR:
+    if(drive.active)park();else takeCar();
+    panel(PLAY);break;
    case OPENPLACES:panel(PLACES);break;
    case OPENFINDER:panel(FINDER);break;
    case FINDSTREET:case FINDENTRY:
     if(visitBuilding(a==FINDSTREET))panel(PLAY);
     break;
-   case VISIT:visitPlace(ui.spot);ui.notify(places.at(ui.spot).name);panel(PLAY);break;
-   case PLANTRIP:if(routeTo(ui.selected))panel(PLAY);break;
+   case VISIT:ui.atlas.nav.clear();visitPlace(ui.spot);ui.notify(places.at(ui.spot).name);panel(PLAY);break;
+   case PLANTRIP:ui.atlas.nav.clear();if(routeTo(ui.selected))panel(PLAY);break;
    case TRAVEL:platform(rail.departures.at(ui.selected).at(ui.departure));panel(PLAY);break;
-   case STREET:visitStreet(ui.selected);panel(PLAY);break;
-   case RESET:home();panel(PLAY);break;
+   case STREET:{
+    auto*door=ui.exitChoice.empty()?nullptr:entrances.byName(ui.selected,ui.exitChoice);
+    if(visitStreet(ui.selected,ui.exitChoice,door?door->door:-1))panel(PLAY);
+    else ui.notify("No clear arrival at this exit");
+    break;
+   }
+   case RESET:ui.atlas.nav.clear();home();panel(PLAY);break;
    case WEATHER:r.weather=ui.option;break;
-   case QUALITY:setQuality(ui.option);city.reset();break;
+   case AUTOSCALE:scaling.toggle(r.quality,r.ratio);r.temporal.reset();break;
+   case CYCLESCALE:scaling.cycle(r.ratio);r.temporal.reset();break;
+   case QUALITY:
+    setQuality(ui.option);city.reset();
+#ifdef __EMSCRIPTEN__
+    EM_ASM({Module['setQuality']($0);},ui.option);
+#endif
+    break;
    case APPLY:
     if(ui.seedInput.empty())ui.seedInput=to_string(seed);
     seed=u32(std::min(std::strtoull(ui.seedInput.c_str(),nullptr,10),4294967295ULL));
@@ -295,17 +439,26 @@ struct Harbour: Explore {
   for(auto j:v)if(db.stations[j].code==upper(ui.query)||upper(db.stations[j].en)==upper(ui.query))id=j;
   ui.choose(id,true);
  }
- void type(u32 c){
-  if((ui.panel==MAP||ui.panel==FINDER)&&c>=32&&c<0x110000){
+ bool searching()const{return ui.panel==ATLAS||ui.panel==MAP||ui.panel==FINDER;}
+ void searchChanged(){
+  if(ui.panel==ATLAS){ui.atlas.editing=true;ui.atlas.search(ui.directory);}
+  else if(ui.panel==FINDER)ui.directory.search();
+  else if(ui.panel==MAP)search();
+ }
+ void type(u32 c,bool refresh=true){
+  if((ui.panel==ATLAS||ui.panel==MAP||ui.panel==FINDER)&&c>=32&&c<0x110000){
+   if(suppressText&&int(c>='a'&&c<='z'?c-32:c)==suppressText){suppressText=0;return;}
+   suppressText=0;
    if(ignoreL&&(c=='L'||c=='l')){ignoreL=false;return;}
    ignoreL=false;
    if(ignoreM&&(c=='M'||c=='m')){ignoreM=false;return;}
-   auto&dest=ui.panel==FINDER?ui.directory.query:ui.query;
-   if(dest.size()>=96)return;
+   auto&dest=ui.panel==ATLAS?ui.atlas.query:ui.panel==FINDER?ui.directory.query:ui.query;
+   if(dest.size()>=96||c==127||(c>=0xd800&&c<=0xdfff))return;
    if(c<128)dest+=char(c);
    else if(c<2048){dest+=char(192|(c>>6));dest+=char(128|(c&63));}
    else if(c<65536){dest+=char(224|(c>>12));dest+=char(128|((c>>6)&63));dest+=char(128|(c&63));}
-   if(ui.panel==FINDER)ui.directory.search();else search();
+   else{dest+=char(240|(c>>18));dest+=char(128|((c>>12)&63));dest+=char(128|((c>>6)&63));dest+=char(128|(c&63));}
+   if(refresh)searchChanged();
   }
   if(ui.panel==MENU&&ui.editSeed&&c>='0'&&c<='9'&&ui.seedInput.size()<10)ui.seedInput+=char(c);
  }
@@ -320,12 +473,82 @@ struct Harbour: Explore {
 #endif
  }
  void press(int code,int action,int mods){
-  if(action==GLFW_RELEASE){if(code==GLFW_KEY_L)ignoreL=false;if(code==GLFW_KEY_M)ignoreM=false;return;}
+  if(action==GLFW_RELEASE){if(suppressText==code)suppressText=0;if(code==GLFW_KEY_L)ignoreL=false;if(code==GLFW_KEY_M)ignoreM=false;return;}
   bool repeat=action==GLFW_REPEAT;
+  const bool shortcut=mods&(GLFW_MOD_CONTROL|GLFW_MOD_SUPER);
+  if(shortcut&&searching()&&!repeat){
+   if(code==GLFW_KEY_A||code==GLFW_KEY_F){
+    if(ui.panel==ATLAS){ui.atlas.query.clear();ui.atlas.selected={};ui.atlas.filter=CityMap::Discover;}
+    if(ui.panel==MAP){ui.query.clear();ui.filter.clear();}
+    if(ui.panel==FINDER)ui.directory.query.clear();
+    searchChanged();return;
+   }
+#ifndef __EMSCRIPTEN__
+   if(code==GLFW_KEY_V){
+    if(auto text=glfwGetClipboardString(win)){
+     for(u32 c:utf8(string(text).substr(0,384)))type(c,false);
+     searchChanged();
+    }
+    return;
+   }
+#endif
+  }
 #ifndef __EMSCRIPTEN__
   if(code==GLFW_KEY_F12&&!repeat){record.shooting=true;return;}
 #endif
   if(code==GLFW_KEY_F11&&!repeat){fullscreen();return;}
+  if(ui.panel==FLOORPLAN){
+   auto&map=ui.indoorMap;
+   if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_I)act(CLOSEPLAN);
+   else if(code==GLFW_KEY_TAB||code==GLFW_KEY_M){suppressText=code;act(OPENATLAS);}
+   else if(code==GLFW_KEY_ENTER&&!repeat)act((mods&GLFW_MOD_SHIFT)&&!map.building()?JUMPPLAN:GUIDEPLAN);
+   else if(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN)map.move(code==GLFW_KEY_UP?-1:1,rail);
+   else if(code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)map.nextLevel(code==GLFW_KEY_PAGE_UP?-1:1);
+   else if(code==GLFW_KEY_HOME)map.fit(ui.w,ui.h);
+   else if(code==GLFW_KEY_EQUAL||code==GLFW_KEY_MINUS)map.scale(code==GLFW_KEY_EQUAL?1.5f:-1.5f,map.center(ui.w,ui.h),ui.w,ui.h);
+   return;
+  }
+  if(ui.panel==ATLAS){
+   auto&map=ui.atlas;
+   if(map.itinerary.open()){
+    auto&plan=map.itinerary;
+    if(code==GLFW_KEY_ESCAPE){plan.clear();return;}
+    if(code==GLFW_KEY_ENTER&&!repeat){act(plan.train?SETTRANSIT:SETNAV);return;}
+    if(code==GLFW_KEY_HOME){plan.selected=-1;map.frameRoute(ui.w,ui.h);return;}
+    if(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN||code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN){
+     int step=(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN)?1:plan.visible;
+     plan.choose(plan.selected+(code==GLFW_KEY_UP||code==GLFW_KEY_PAGE_UP?-step:step),map.focus,map.zoom);
+     return;
+    }
+    if((code==GLFW_KEY_LEFT||code==GLFW_KEY_RIGHT)&&plan.choice){
+     map.directions(rail,code==GLFW_KEY_RIGHT,drive.active,ui.w,ui.h);return;
+    }
+   }
+   if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_TAB){panel(PLAY);return;}
+   if(code==GLFW_KEY_ENTER&&!repeat){
+    if(!map.selected&&!map.query.empty())act(MAPFIND);
+    else if(shortcut)act(SETNAV);
+    else act((mods&GLFW_MOD_SHIFT)||!map.selected.rail()||map.selected.type==Destination::Exit?MAPWARP:MAPENTRY);
+    return;
+   }
+   if(code==GLFW_KEY_BACKSPACE||code==GLFW_KEY_DELETE){
+    auto&q=map.query;
+    if(code==GLFW_KEY_DELETE)q.clear();
+    else if(!q.empty()){size_t i=q.size()-1;while(i>0&&(q[i]&192)==128)i--;q.erase(i);}
+    map.editing=true;map.search(ui.directory);if(q.empty())map.selected={};return;
+   }
+   if((mods&GLFW_MOD_CONTROL)&&(code==GLFW_KEY_K||code==GLFW_KEY_F||code==GLFW_KEY_A)){
+    map.query.clear();map.filter=CityMap::Discover;map.search(ui.directory);map.editing=true;return;
+   }
+   if(code==GLFW_KEY_HOME){map.focus=flat(player.p);map.zoom=.92f;return;}
+   if(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN||code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN){
+    int step=(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN)?1:map.visible;
+    map.pick(map.index+(code==GLFW_KEY_UP||code==GLFW_KEY_PAGE_UP?-step:step));return;
+   }
+   if(code==GLFW_KEY_KP_ADD||code==GLFW_KEY_KP_SUBTRACT)
+    map.magnify(code==GLFW_KEY_KP_ADD?1.5f:-1.5f,map.centre(ui.w,ui.h),ui.w,ui.h);
+   return;
+  }
   if(ui.panel==FINDER){
    auto&d=ui.directory;
    if(code==GLFW_KEY_ESCAPE)panel(PLAY);
@@ -347,8 +570,15 @@ struct Harbour: Explore {
    ui.spot=(ui.spot+int(places.size())+delta)%int(places.size());return;
   }
   if(ui.panel==MAP){
-   if(code==GLFW_KEY_ESCAPE){panel(PLAY);return;}
-   if(code==GLFW_KEY_ENTER&&!repeat&&!ui.matches().empty()){act((mods&GLFW_MOD_CONTROL)?PLANTRIP:(mods&GLFW_MOD_SHIFT)?STREET:TRAVEL);return;}
+   if(code==GLFW_KEY_ESCAPE){if(ui.exitMenu)ui.exitMenu=false;else panel(PLAY);return;}
+   if(code==GLFW_KEY_ENTER&&!repeat&&!ui.matches().empty()){act((mods&GLFW_MOD_CONTROL)?PLANTRIP:((mods&GLFW_MOD_SHIFT)||!ui.exitChoice.empty())?STREET:TRAVEL);return;}
+   if(code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN||code==GLFW_KEY_HOME||code==GLFW_KEY_END){
+    auto v=ui.matches();if(v.empty())return;
+    int step=max(1,int((ui.h-270)/44));
+    int i=std::find(v.begin(),v.end(),ui.selected)-v.begin();
+    int n=code==GLFW_KEY_HOME?0:code==GLFW_KEY_END?int(v.size())-1:i+(code==GLFW_KEY_PAGE_UP?-step:step);
+    n=clamp(n,0,int(v.size())-1);ui.choose(v[n],true);ui.scroll=max(0,n-2);return;
+   }
    if(code==GLFW_KEY_BACKSPACE&&!ui.query.empty()){
     size_t i=ui.query.size()-1;while(i>0&&(ui.query[i]&192)==128)i--;
     ui.query.erase(i);search();return;
@@ -374,10 +604,21 @@ struct Harbour: Explore {
   if(code==GLFW_KEY_LEFT_BRACKET)field(-2);
   if(code==GLFW_KEY_RIGHT_BRACKET)field(2);
   if(repeat)return;
+  if(drive.active){
+   if(code==GLFW_KEY_C){drive.cycleView();r.temporal.reset();return;}
+   if(code==GLFW_KEY_R){takeCar(true);return;}
+   if(code==GLFW_KEY_T||code==GLFW_KEY_X||code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)return;
+  }
   switch(code){
+   case GLFW_KEY_I:act(OPENPLAN);break;
+   case GLFW_KEY_U:if(drive.active)park();else takeCar();break;
    case GLFW_KEY_SPACE:jump=true;break;
    case GLFW_KEY_ESCAPE:panel(MENU);break;
-   case GLFW_KEY_M:ignoreM=true;panel(MAP);break;
+   case GLFW_KEY_M:suppressText=code;panel(ATLAS);break;
+   case GLFW_KEY_TAB:panel(ATLAS);break;
+   case GLFW_KEY_K:suppressText=code;panel(MAP);break;
+   case GLFW_KEY_O:ui.atlas.northUp=!ui.atlas.northUp;ui.notify(ui.atlas.northUp?"Minimap   /   North up":"Minimap   /   Heading up");break;
+   case GLFW_KEY_Z:ui.compass.range=(ui.compass.range+1)%3;ui.notify(ui.compass.range==1?"Minimap   /   Street":ui.compass.range?"Minimap   /   Close":"Minimap   /   District");break;
    case GLFW_KEY_P:panel(PLACES);break;
    case GLFW_KEY_L:ignoreL=true;panel(FINDER);break;
    case GLFW_KEY_F3:ui.debug=!ui.debug;break;
@@ -389,7 +630,11 @@ struct Harbour: Explore {
    case GLFW_KEY_X:sit();break;
    case GLFW_KEY_T:wait();break;
    case GLFW_KEY_G:directions();break;
-   case GLFW_KEY_J:endJourney();break;
+   case GLFW_KEY_J:
+    if(ui.atlas.nav.active())act(CLEARNAV);
+    else if(ui.journey.active())endJourney();
+    else if(!guide.points.empty()){guide={};chosen={};ui.notify("Walking guide ended");}
+    break;
    case GLFW_KEY_B:lens=1-lens;ui.notify(lens?"Camcorder":player.flying?"Drone":"Eyes");break;
    case GLFW_KEY_R:if(rooms.active())leaveBuilding();else visitStreet(player.mode>=0?player.mode:db.nearest(player.p));break;
    case GLFW_KEY_V:r.weather=(r.weather+1)%5;ui.notify(skies[r.weather]);break;
@@ -399,12 +644,21 @@ struct Harbour: Explore {
  }
  void look(vec2 delta){
   float gain=.00225f*view/66.f;
+  if(drive.active){drive.look(delta.x*gain,-delta.y*gain);return;}
   player.yaw+=delta.x*gain;player.pitch=clamp(player.pitch-delta.y*gain,-1.546f,1.546f);
  }
  void cursor(double x,double y){
   vec2 pos(x,y),delta=pos-pointer;pointer=pos;
   if(firstLook){firstLook=false;return;}
   if(ui.panel==PLAY)look(delta);
+  if(drag&&ui.panel==FLOORPLAN){
+   if(distance(dragStart,pointer)>4)dragged=true;
+   if(dragged){int w,h;glfwGetWindowSize(win,&w,&h);ui.indoorMap.pan(delta*(ui.w/max(w,1)));}
+  }
+  if(drag&&ui.panel==ATLAS){
+   if(distance(dragStart,pointer)>4)dragged=true;
+   if(dragged){int w,h;glfwGetWindowSize(win,&w,&h);ui.atlas.move(delta*(ui.w/max(w,1)),ui.w,ui.h);ui.atlas.settling=ui.now+.112f;}
+  }
   if(drag&&ui.panel==MAP){
    if(distance(dragStart,pointer)>4)dragged=true;
    if(dragged){int w,h;glfwGetWindowSize(win,&w,&h);ui.pan-=delta*ui.w/(max(w,1)*ui.zoom);}
@@ -415,12 +669,29 @@ struct Harbour: Explore {
   if(action==GLFW_PRESS){
    int w,h;glfwGetWindowSize(win,&w,&h);
    dragStart=pointer;dragged=false;
+   if(ui.panel==FLOORPLAN){
+    float px=pointer.x*ui.w/max(1,w),py=pointer.y*ui.h/max(1,h);
+    drag=px>FloorMap::left+16&&px<ui.w-70&&py>84&&py<ui.h-111;return;
+   }
+   if(ui.panel==ATLAS){
+    float px=pointer.x*ui.w/max(1,w),py=pointer.y*ui.h/max(1,h);
+    drag=px>CityMap::left+12&&px<ui.w-70&&py>70&&py<ui.h-(ui.atlas.selected.rail()?168.f:ui.atlas.selected?125.f:35.f);return;
+   }
    drag=ui.panel==MAP&&pointer.x*ui.w/max(1,w)>322&&pointer.y*ui.h/max(1,h)<ui.h-96;
-  }else{if(!dragged)click=true;drag=dragged=false;}
+  }else{if(!dragged){click=true;clickAt=pointer;}drag=dragged=false;}
  }
  void wheel(float amount){
   if(ui.panel==PLAY)field(-amount*2);
   if(ui.panel==MAP)ui.wheel(amount);
+  if(ui.panel==FLOORPLAN&&amount){
+   int w,h;glfwGetWindowSize(win,&w,&h);
+   ui.indoorMap.wheel(amount,pointer*vec2(ui.w/max(1,w),ui.h/max(1,h)),ui.w,ui.h);
+  }
+  if(ui.panel==ATLAS&&amount){
+   int w,h;glfwGetWindowSize(win,&w,&h);
+   ui.atlas.wheel(amount,pointer*vec2(ui.w/max(1,w),ui.h/max(1,h)),ui.w,ui.h);
+   ui.atlas.settling=ui.now+.112f;
+  }
   if(ui.panel==FINDER&&amount)ui.directory.move(amount>0?-1:1);
  }
  Controls input(){
@@ -437,13 +708,21 @@ struct Harbour: Explore {
   if(now-lastFPS>.55){ui.fps=fpsFrames/(now-lastFPS);fpsFrames=0;lastFPS=now;}
   int w,h,ww,hh;glfwGetFramebufferSize(win,&w,&h);glfwGetWindowSize(win,&ww,&hh);
   if(w<=0||h<=0||ww<=0||hh<=0)return;
-  ui.now=options.batch()?frame/double(options.filmRate):now-startup;ui.start(w,h,pointer*vec2(float(w)/ww,float(h)/hh),click);click=false;
-  r.resize(w,h);
+  ui.now=options.batch()?frame/double(options.filmRate):now-startup;ui.start(w,h,(click?clickAt:pointer)*vec2(float(w)/ww,float(h)/hh),click);click=false;
 #ifndef __EMSCRIPTEN__
-  // Map toggles still run while the overlay has paused the simulation.
+  // A scripted map toggle can change which layer needs drawing this frame.
   Controls scripted;
   if(record.active())scripted=record.apply(*this);
 #endif
+  // Keep the last world texture behind the pause controls. Applying
+  // Ultra or resizing a Retina window must not redraw an entire city
+  // for every pointer movement. The next live frame resizes the scene.
+  bool frozen=ui.panel==MENU&&pausedScene&&!options.batch();
+  bool world=ui.panel==PLAY||(ui.panel==MENU&&!frozen);
+  if(world){
+   if(!options.batch()&&ui.panel==PLAY&&scaling.update(delta,r.ratio,r.quality))r.temporal.reset();
+   r.resize(w,h);
+  }else{r.sw=w;r.sh=h;}
   if(ui.panel==PLAY){
    auto in=input();
 #ifndef __EMSCRIPTEN__
@@ -453,6 +732,9 @@ struct Harbour: Explore {
    constexpr double dt=1./120;
    if(options.batch()){
     if(frame>0)for(int step=0;step<120/options.filmRate;step++){
+#ifndef __EMSCRIPTEN__
+     record.substep(in,frame,step);
+#endif
      tick(in,float(dt));in.jump=jump=false;
     }
    }else{
@@ -462,7 +744,8 @@ struct Harbour: Explore {
 #ifndef __EMSCRIPTEN__
    if(record.active())record.afterStep(*this);
 #endif
-   trim();
+   trim();updateWaypoint(options.batch()?1.f/options.filmRate:delta);
+   sound.motor.update(drive);
   }
 #ifndef __EMSCRIPTEN__
   // Sparse proof streams still run every physics step. The game loop owns
@@ -471,18 +754,26 @@ struct Harbour: Explore {
    camera();++frame;return;
   }
 #endif
-  if(ui.panel!=MAP&&ui.panel!=PLACES&&ui.panel!=FINDER){
+  if(world){
    camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
    bool still=!options.capture.empty()&&options.frames==0;
    int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens==0?
-     (options.samples?options.samples:r.quality==2?4:2):1;
+     (options.samples?options.samples:r.quality==3?8:r.quality==2?4:2):1;
    r.temporal.total=samples;
    r.temporal.shutter=riding()||gondola.aboard()?0.f:options.shutter;
    for(int pass=0;pass<samples;pass++){
     r.temporal.still=still?pass+1:0;
-    r.begin();if(rooms.active())rooms.draw(r);else city.draw(r);r.finish();
+    r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);}r.finish();
    }
-  }else{glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,w,h);glDisable(GL_DEPTH_TEST);}
+   pausedScene=r.temporal.active?r.temporal.colour[0]:r.scene;
+  }else{
+   glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,w,h);glDisable(GL_DEPTH_TEST);
+   if(frozen){
+    glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,pausedScene);
+    r.ui.use();r.ui.set("atlasMap",1);
+    ui.m.rect({ui.w*.5f,ui.h*.5f,0},X*ui.w,-Y*ui.h,{0xffffff,70,1},{0,1},{1,0});
+   }
+  }
   if(sound.active){
    if(ui.panel==PLAY)sound.update(*this,presets[r.weather],nature::habitat(),mobility::detail::fleet);
    sound.paused=ui.panel!=PLAY;
@@ -541,9 +832,13 @@ int run(int argc,char**argv){
  glfwSetWindowUserPointer(win,g.get());
  glfwSetKeyCallback(win,[](GLFWwindow*w,int k,int sc,int action,int mods){app(w)->press(k,action,mods);});
  glfwSetCharCallback(win,[](GLFWwindow*w,unsigned int c){app(w)->type(c);});
+#ifdef __EMSCRIPTEN__
+ webGame=g.get();
+#else
  glfwSetCursorPosCallback(win,[](GLFWwindow*w,double x,double y){app(w)->cursor(x,y);});
  glfwSetMouseButtonCallback(win,[](GLFWwindow*w,int button,int action,int mods){if(button==GLFW_MOUSE_BUTTON_LEFT)app(w)->button(action);});
  glfwSetScrollCallback(win,[](GLFWwindow*w,double dx,double dy){app(w)->wheel(dy);});
+#endif
  glfwSetWindowFocusCallback(win,[](GLFWwindow*w,int focus){
   auto*g=app(w);if(!focus&&g->ui.panel==PLAY&&!g->options.batch())g->panel(MENU);
  });

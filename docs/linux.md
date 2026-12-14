@@ -10,7 +10,9 @@ sudo apt-get install libgl1 libx11-6 libxcursor1 libxi6 libxinerama1 libxrandr2 
 ./Play --place train --quality 0 --size 1280 720
 ```
 
-Look with the mouse and move with WASD. Use Shift to sprint, Q for extra speed, Space to jump and C to slide. Press P to choose a place, L to find a building or shop and M for the MTR map. E uses a nearby entrance, lift or vehicle. Switch to a drone with F or a camcorder with B. Esc opens settings. F3 displays frame time. Try Fast quality for slower systems.
+Look with the mouse and move with WASD. Use Shift to sprint, Q for extra speed, Space to jump and C to slide. Press P to choose a place, L to find a building or shop, M for the [city map](atlas.md), K for rail and I for floor plans. Z changes minimap range, O changes orientation and J ends guidance. E uses a nearby entrance, lift or vehicle. Switch to a drone with F or a camcorder with B. Esc opens settings. F3 displays frame time. Try **Auto 30** to adapt the scene resolution or **Fast** for slower systems.
+
+Enter Macchina in Wan Chai and approach the McLaren. Use E to drive, U to call or park, C to change driving cameras and M then Drives for the six harbour trips. See [driving controls](driving.md).
 
 Check the extracted files with `sha256sum --check SHA256SUMS`. See [source credits](sources.md) for the geography, artwork and audio used in this build. Map data includes © OpenStreetMap contributors.
 

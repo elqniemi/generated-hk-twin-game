@@ -2,6 +2,8 @@
 GLFW_ICON ICON "Harbour.ico"
 
 1 VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -10,9 +12,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Harbour - Hong Kong city explorer"
+            VALUE "FileVersion", "0.2.0.0"
             VALUE "InternalName", "Harbour"
             VALUE "OriginalFilename", "Harbour.exe"
             VALUE "ProductName", "Harbour"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"

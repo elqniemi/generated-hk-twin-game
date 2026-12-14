@@ -1,11 +1,13 @@
 #pragma once
 #include "sound_mixer.hpp"
+#include "driving_audio.hpp"
 #include <type_traits>
 #ifndef __EMSCRIPTEN__
 #include <SDL2/SDL.h>
 #endif
 
 struct Sound {
+ DriveAudio motor;
  static_assert(std::atomic<float>::is_always_lock_free&&std::atomic<bool>::is_always_lock_free);
  std::atomic<bool> enabled{true},paused{false};
  std::atomic<bool> resume{false};
@@ -59,6 +61,7 @@ struct Sound {
   mixer.strike(step.exchange(0));
   if(tone.exchange(0)>0)mixer.bell.strike(698.46f,.075f,.15f,true);
   mixer.generate(dst,count,speech);
+  motor.mix(dst,count);
  }
 
  void open(){

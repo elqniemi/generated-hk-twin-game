@@ -24,7 +24,7 @@ inline void linkwayMesh(Mesh&m,const Threshold&t,const Station&s){
   m.rect(q,r*(w-.58f),n*.298f,{0xdbb348,TACTILE,.17f},{0,0},{w*1.41f,.59f});
  }
  // A row of twin lamps sits between acoustic tiles and return-air slots.
- int bays=clamp(int(round(length/2.27f)),2,12);
+ int bays=t.bays();
  m.box3(c+Y*top,r*(w+.34f),Y*.202f,d,beam);
  m.rect(c+Y*(top-.116f),r*w,d,panel,{0,0},{w*.36f,length*.066f});
  for(float side:{-1.f,1.f}){
@@ -36,18 +36,11 @@ inline void linkwayMesh(Mesh&m,const Threshold&t,const Station&s){
   m.box3(wall+Y*(top-.078f),r*.226f,Y*.082f,d,steel);
   m.rod(a+off-u*.111f+Y*2.824f,b+off-u*.111f+Y*2.824f,.049f,steel,8);
   m.rect(c+u*(half-.418f)+Y*(top-.123f),r*.206f,d,rubber);
-  auto open=[&](int j){
-   if(j<0||j>=bays)return false;
-   for(auto [s,z]:t.sideOpenings)if(s==side){
-    float pos=(z+.116f)*bays/(length+.409f);
-    float allowance=.63f*bays/(length+.409f);
-    if(pos>j-allowance&&pos<j+1+allowance)return true;
-   }
-   return false;
-  };
+  auto open=[&](int j){return t.openBay(side,j);};
   for(int j=0;j<=bays;j++){
    auto pt=mix(a,b,float(j)/bays)+off,next=mix(a,b,float(j+1)/bays)+off;
-   if(!open(j-1)||!open(j)){
+   bool post=j==0?!t.openMouth(side):j==bays?!t.openEnd(side):!open(j-1)||!open(j);
+   if(post){
     m.box(pt+Y*1.531f,r,.152f,3.042f,.116f,steel);
     m.bar(pt-u*.13f+Y*.931f,pt+Y*.817f,.034f,.046f,edge);
    }

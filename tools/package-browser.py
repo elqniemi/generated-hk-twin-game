@@ -18,12 +18,18 @@ drivers on individual Macs and PCs can vary.
 Select Fast on a slower device. Click Explore Mong Kok or choose a starting
 place. Move with WASD, look with the mouse, sprint with Shift, super sprint
 with Q, jump with Space and slide with C. Press E at buildings and open
-train doors. P opens Places, M the railway map, L the building finder,
-F the drone and B the camcorder. Use Esc for settings. If the browser
+train doors. P opens Places, M the city map, K the rail map, I floor plans
+and L the building finder. Try Central J3 or SYP A2 in the city map. Choose
+Directions or Set waypoint, and J to cancel. Z changes minimap range. O
+changes orientation. Use F for the drone and B for the camcorder. In Esc
+settings use Auto 30 for adaptive resolution or Scale to choose a fixed
+percentage. If the browser
 releases your mouse, click inside the game to capture it again.
 
 Start with seed 852. Try Macchina in Wan Chai or take the Tsuen Wan Line
-from Mong Kok. The included docs describe surveyed and generated features.
+from Mong Kok. Approach the McLaren inside Macchina. E starts driving,
+U calls or parks the car, C cycles cameras and M then Drives offers six
+harbour routes. The included docs describe surveyed and generated features.
 Map data © OpenStreetMap contributors and the Government of the Hong Kong
 Special Administrative Region. See docs/sources.md for credits.
 """

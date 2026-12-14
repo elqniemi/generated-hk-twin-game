@@ -1,4 +1,5 @@
 #pragma once
+#include "walkway.hpp"
 // A doorway uses the surveyed opening, which may be several metres away from
 // the catalogue label point. Its direction is the outward normal of the edge.
 // Decide which side faces outside from the floor footprint and the walking
@@ -18,18 +19,45 @@ struct Threshold{
   return walkway&&along(q)>=-.56f&&along(q)<run+.28f&&
          abs(lateral(q))<width*.5f+.09f-margin&&abs(height(q)-q.y)<.64f;
  }
- static Threshold link(const Feature&f,const vector<const Feature*>&paths){
+ static Threshold linkBase(const Feature&f,const vector<const Feature*>&paths){
   Threshold t;
   t.p=f.p[0];t.n=unit(horiz(f.p[2]-t.p));t.r=rightOf(t.n);
   t.walkway=f.sub;t.width=f.a;t.surveyed=true;t.anchored=(f.flags&255)>0;
   t.run=t.along(f.p[1]);t.ground=f.p[1].y+.031f;
+  // An unmatched link has no surveyed outer anchor. Keep the entrance
+  // and run fixed and turn this inferred vestibule away from a rising
+  // stair if its floor would close the headroom over the measured route.
+  if(!t.anchored){
+   auto conflict=[&](vec3 n){
+    ::walkway::Strip deck{t.p+n*.17f,at(t.p+n*t.run,t.ground),t.width*.5f+.12f,0,0,0};
+    for(auto way:paths)for(size_t j=1;j<way->p.size();j++){
+     auto a=way->p[j-1],b=way->p[j];
+     if(abs(a.y-b.y)<.25f||min(a.y,b.y)>t.p.y||max(a.y,b.y)<t.p.y-2.6f)continue;
+     float x,y;
+     if(deck.interval(a,b,.32f,.11f,-2.41f,-.21f,x,y))return true;
+    }
+    return false;
+   };
+   if(conflict(t.n)){
+    for(float a:{.21f,-.21f,.42f,-.42f,.63f,-.63f,.94f,-.94f,1.57f,-1.57f}){
+     auto n=t.n*cos(a)+t.r*sin(a);
+     if(!conflict(n)){t.n=n;t.r=rightOf(n);break;}
+    }
+   }
+  }
+  return t;
+ }
+ static Threshold link(const Feature&f,const vector<const Feature*>&paths){
+  Threshold t=linkBase(f,paths);
   // A concourse connector can sit across a branch into the terminal.
   // Keep the side bay open at each measured level crossing.
   for(auto way:paths)for(size_t j=1;j<way->p.size();j++){
    auto a=way->p[j-1],b=way->p[j];
    float u=t.lateral(a),v=t.lateral(b);
-   if(abs(u-v)<.14f)continue;
    for(float side:{-1.f,1.f}){
+    auto jamb=t.p+t.r*(side*(t.width*.5f+.113f))-t.n*.13f;
+    if(distance(foot(jamb,a,b),jamb)<.68f)t.sideOpenings.emplace_back(side,-.13f);
+    if(abs(u-v)<.14f)continue;
     float z=(side*(t.width*.5f+.068f)-u)/(v-u);
     if(z<0||z>1)continue;
     auto q=mix(a,b,z);float d=t.along(q);
@@ -37,7 +65,98 @@ struct Threshold{
      t.sideOpenings.emplace_back(side,d);
    }
   }
+  // The exterior branch may end at a station link, outside the indoor
+  // survey. Open only the bays that its width and measured grade reach.
+  auto&net=walkway::network();
+  for(float side:{-1.f,1.f}){
+   auto off=t.r*(side*(t.width*.5f+.068f));
+   auto a=t.p+off,b=t.outer()+off;
+   for(u32 j:net.near(key((a+b)*.5f))){
+    auto&s=net.strips[j];
+    if(s.portal()||abs(dot(s.axis(),t.n))>.89f)continue;
+    float x,y;
+    if(!s.interval(a,b,.12f,.15f,-.5f,.5f,x,y))continue;
+    t.sideOpenings.emplace_back(side,x*t.run);
+    t.sideOpenings.emplace_back(side,y*t.run);
+   }
+  }
   return t;
+ }
+ bool openMouth(float side)const{
+  for(auto [s,z]:sideOpenings)if(s==side&&z<.48f)return true;
+  return false;
+ }
+ // At the outdoor end a branch can continue through the terminal
+ // corner itself. A jamb there would stand on the tactile approach.
+ bool openEnd(float side)const{
+  for(auto [s,z]:sideOpenings)if(s==side&&z>run-.48f)return true;
+  return false;
+ }
+ int bays()const{return clamp(int(round(run/2.27f)),2,12);}
+ bool openBay(float side,int j)const{
+  if(j<0||j>=bays())return false;
+  float span=(run+.409f)/bays();
+  for(auto [s,z]:sideOpenings)
+   if(s==side&&z+.116f>j*span-.63f&&z+.116f<(j+1)*span+.63f)return true;
+  return false;
+ }
+ int steps()const{return !walkway&&abs(ground-p.y)>.205f?int(ceil(abs(ground-p.y)/.16f)):0;}
+ // On long, broad station stairs two intermediate grips divide
+ // three lanes. Keep the centre line free for the through route.
+ float divider()const{
+  return width>=9.2f&&run>2.3f&&steps()>=6?(width-.64f)/6.f:0.f;
+ }
+ bool divided(vec3 from,vec3 to)const{
+  float rail=divider();if(rail<=0||abs(height(to)-to.y)>.57f)return false;
+  float side=lateral(to)>0?1.f:-1.f;
+  auto separation=[&](vec3 q){
+   float d=along(q);
+   return sq(lateral(q)-rail*side)+sq(d-clamp(d,.073f,run+.14f));
+  };
+  auto gap=separation(to);
+  return gap<sq(.248f)&&separation(from)>gap+.0001f;
+ }
+ template<class F> void railRuns(float side,F emit)const{
+  ::walkway::Gaps gaps;
+  for(auto [s,z]:sideOpenings)if(s==side)
+   gaps.add((z-.58f)/run,(z+.58f)/run);
+  gaps.solid([&](float a,float b){if((b-a)*run>.27f)emit(a,b);});
+ }
+ bool guarded(vec3 from,vec3 to)const{
+  if(!walkway&&!steps())return false;
+  if(divided(from,to))return true;
+  float d=along(to),u=lateral(to);
+  if(d<-.17f||d>run+.31f)return false;
+  if(!walkway){
+   if(to.y>height(to)+1.03f||to.y+1.67f<min(ground,p.y)-.14f)return false;
+   float rail=width*.5f+.12f;
+   if(abs(abs(u)-rail)>.235f)return false;
+   float side=u>0?1.f:-1.f;
+   bool blocked=false;
+   railRuns(side,[&](float a,float b){
+    auto gap=[&](vec3 q){
+     float z=along(q);
+     return sq(lateral(q)-rail*side)+sq(z-clamp(z,a*run,b*run));
+    };
+    float dist=gap(to);
+    if(dist<sq(.235f)&&gap(from)>dist+.00012f)blocked=true;
+   });
+   return blocked;
+  }
+  if(abs(height(to)-to.y)>.57f)return false;
+  if(abs(u)<width*.5f-.255f||abs(u)>width*.5f+.33f)return false;
+  if(walkway){
+   float side=u>0?1.f:-1.f;
+   if((d<.51f&&openMouth(side))||(d>run-.51f&&openEnd(side)))return false;
+   float t=(d+.116f)*bays()/(run+.409f);int j=int(floor(t));
+   if(openBay(side,j)){
+    float end=.21f*bays()/(run+.409f);
+    if((t-j>end||openBay(side,j-1))&&(t-j<1.f-end||openBay(side,j+1)))return false;
+   }
+  }
+  // Permit walking away from the rail if already within arm's reach.
+  float rail=width*.5f+.01f;
+  return abs(abs(lateral(from))-rail)>abs(abs(u)-rail)+.0001f;
  }
  string label;
  vec3 outer()const{return at(p+n*run,ground);}
@@ -45,6 +164,20 @@ struct Threshold{
  // metres of a pedestrian path are open forecourt, not a closed room.
  float front()const{return walkway?run+.14f:max(run+1.9f,8.35f);}
  float foreWidth()const{return width*.5f+(walkway?.39f:1.75f);}
+ // The wall visibility buffer cannot represent a hole in a wall. A
+ // segment crossing the station vestibule has to go through the normal
+ // depth test, or it can hide the entire street when seen from inside.
+ bool cutsFacade(vec3 a,vec3 b)const{
+  float lo=0,hi=1;
+  auto clip=[&](float x,float y,float l,float h){
+   if(abs(y-x)<.0001f)return x>=l&&x<=h;
+   float u=(l-x)/(y-x),v=(h-x)/(y-x);
+   lo=max(lo,min(u,v));hi=min(hi,max(u,v));return lo<=hi;
+  };
+  float half=max(width,shaftWidth)*.5f+.45f;
+  return clip(along(a),along(b),-max(3.42f,depth+.3f),run+.47f)&&
+         clip(lateral(a),lateral(b),-half,half);
+ }
  float lateral(vec3 q)const{return dot(q-p,r);}
  float along(vec3 q)const{return dot(q-p,n);}
  bool includes(vec3 q,float extra=0)const{
@@ -52,7 +185,9 @@ struct Threshold{
   return s>=-.54f-extra&&s<=run+.28f+extra&&abs(lateral(q))<width*.5f+.09f+extra;
  }
  float height(vec3 q)const{
-  return mix(p.y,ground,clamp(along(q)/max(.1f,run),0.f,1.f));
+  float t=clamp(along(q)/max(.1f,run),0.f,1.f);
+  int n=steps();if(n)t=round(t*n)/n;
+  return mix(p.y,ground,t);
  }
 };
 inline string exitCode(const string&name){
@@ -129,6 +264,33 @@ inline Threshold measureEntry(const Feature&f,const vector<const Feature*>&floor
  float rise=abs(db.ground(t.p)-t.p.y);
  t.run=clamp(.85f+rise*2.35f,.86f,6.45f);
  t.ground=db.ground(t.p+t.n*t.run)+.065f;
+ // The measured indoor branch may run across one side of the
+ // apron, or pass immediately behind a jamb. Reserve only that side.
+ auto reserve=[&](vec3 a,vec3 b){
+  if(min(a.y,b.y)>t.p.y+1.f||max(a.y,b.y)<t.p.y-1.f||dist(a,b)<.06f)return;
+  if(dist(t.p,foot(t.p,a,b))>t.run+t.width*.5f+1.f)return;
+  ::walkway::Strip path{a,b,.42f,0,0,0};
+  for(float side:{-1.f,1.f}){
+   auto off=t.r*(side*(t.width*.5f+.12f));
+   auto jamb=t.p+off-t.n*.13f;
+   if(distance(foot(jamb,a,b),jamb)<.56f)t.sideOpenings.emplace_back(side,-.13f);
+   float u,v;
+   if(!t.steps()||!path.interval(t.p+off,t.outer()+off,.06f,.23f,-1.03f,.63f,u,v))continue;
+   int count=max(1,int(ceil((v-u)*t.run/.79f)));
+   for(int k=0;k<=count;k++)t.sideOpenings.emplace_back(side,mix(u,v,float(k)/count)*t.run);
+  }
+ };
+ // The last indoor node may be offset from the measured edge. Include
+ // the short walk between them when fitting the jamb and rail ends.
+ float cost=sq(3.4f);
+ vec3 nearestPoint=t.p;
+ for(auto way:links)for(size_t j=0;j<way->p.size();j++){
+  auto p=way->p[j],d=p-t.p;
+  float c=dot(d,d)+8*d.y*d.y;
+  if(c<cost){cost=c;nearestPoint=p;}
+  if(j)reserve(way->p[j-1],p);
+ }
+ if(abs(nearestPoint.y-t.p.y)<.22f)reserve(t.p,nearestPoint);
  return t;
 }
 // Some venues have two database records for one opening (an address node
@@ -144,9 +306,41 @@ inline vector<Threshold> publicThresholds(const vector<const Feature*>&entries,
   bool duplicate=false;
   for(auto&other:result)if(distance(other.p,t.p)<(useEdge?.6f:2.7f)&&
     (other.label==t.label||distance(other.p,t.p)<1.02f))duplicate=true;
+  // Some point labels are several metres down the same concourse as
+  // a surveyed door. Do not put an extra stair across a through route
+  // when the measured edge for this exit is already available.
+  if(!useEdge&&t.steps())for(auto&door:result){
+   if(!door.surveyed||door.label!=t.label||abs(door.p.y-t.p.y)>.16f||
+      dist(door.p,t.p)>18.f||dot(door.n,t.n)<.78f)continue;
+   for(auto way:links)for(size_t i=1;i<way->p.size();i++){
+    auto a=way->p[i-1],b=way->p[i];
+    if(abs(a.y-t.p.y)>.16f||abs(b.y-t.p.y)>.16f)continue;
+    auto q=foot(t.p+t.n*(t.run*.65f),a,b);
+    if(t.along(q)>.28f&&t.along(q)<t.run+.25f&&abs(t.lateral(q))<t.width*.5f&&
+       abs(dot(t.n,unit(horiz(b-a))))<.78f)duplicate=true;
+   }
+  }
   if(!duplicate)result.push_back(t);
  }
  return result;
+}
+
+#include "entry_links.hpp"
+inline void walkway::Network::addPortals(){
+ for(int i=0;i<int(db.stations.size());i++){
+  auto plan=db.metro.load({i,0});
+  vector<const Feature*> entries,floors,ramps,paths;
+  for(auto&f:plan){
+   if(f.k==7&&!f.sub)floors.push_back(&f);
+   if(f.k==9)ramps.push_back(&f);
+   if(f.k==10&&f.sub==1)entries.push_back(&f);
+   if(f.k==12)paths.push_back(&f);
+  }
+  auto doors=arrival::openings(i,plan,entries,floors,paths,ramps);
+  for(auto&t:doors){
+   add({t.p-t.n*.53f,t.outer()+t.n*.293f,t.width*.5f+.12f,0,u8(t.walkway),u16(stationLink|8|t.walkway)});
+  }
+ }
 }
 
 // A short link from street to concourse can encode the same height
@@ -179,23 +373,46 @@ inline void thresholdMesh(Mesh&m,const Threshold&t,const Station&s){
  vec3 a=p-n*.14f,b=t.outer()+n*.12f;
  float rise=b.y-a.y;
  if(t.walkway)linkwayMesh(m,t,s);
- else if(abs(rise)>.205f){
-  if(rise<0)std::swap(a,b);
-  int steps=int(ceil(abs(rise)/.16f));float height=(b.y-a.y)/steps,run=dist(a,b)/steps;
-  vec3 d=unit(horiz(b-a));
-  for(int j=0;j<steps;j++){
-   vec3 c=mix(a,b,(j+.5f)/steps)+Y*(height*.5f+.027f);
-   float full=c.y-a.y+.169f;
-   m.box(c-Y*(full*.5f),r,w-.04f,full,run+.009f,stone);
-   m.box(c-d*(run*.5f-.046f),r,w-.2f,.007f,.085f,{0x455158,PLATE});
-   if(j==0||j==steps-1)m.box(c-d*(run*.5f-.022f)+Y*.007f,r,w-.11f,.007f,.036f,0xecc64b);
+ else if(t.steps()){
+  // Place the boundary between two treads half a pitch from either
+  // centre. The entrance and street each retain their own level landing.
+  int steps=t.steps();
+  for(int j=0;j<=steps;j++){
+   float from=j?(j-.5f)*t.run/steps:-.14f;
+   float to=j<steps?(j+.5f)*t.run/steps:t.run+.12f;
+   vec3 c=p+n*((from+to)*.5f)+Y*(rise*j/steps+.026f);
+   float full=c.y-min(a.y,b.y)+.169f;
+   m.box(c-Y*(full*.5f),r,w-.04f,full,to-from,stone);
+   if((j&&rise>0)||(j<steps&&rise<0)){
+    float nose=min(.057f,(to-from)*.42f);
+    auto edge=c+n*((rise>0?-1.f:1.f)*(to-from-nose)*.5f)+Y*.005f;
+    bool end=rise>0?(j==1||j==steps):(j==0||j==steps-1);
+    m.rect(edge,r*(w-.24f),n*nose,end?Paint(0xecc64b):Paint(0x455158,PLATE));
+   }
   }
   for(float side:{-1.f,1.f}){
+   if(float split=t.divider()){
+    auto off=r*side*split;
+    auto first=t.p+off+n*.073f,last=t.outer()+off+n*.14f;
+    handrail(m,first,last,.974f);
+    m.bar(first+Y*.578f,last+Y*.578f,.043f,.043f,chrome);
+    for(auto end:{first,last}){
+     m.box(end+Y*.049f,r,.141f,.127f,.123f,anodized);
+     m.rod(end+Y*.971f,end+Y*.734f,.031f,chrome,7);
+    }
+   }
    auto off=r*side*(half-.115f);
-   handrail(m,a+off,b+off);
-   m.bar(a+off+Y*.57f,b+off+Y*.57f,.039f,.037f,chrome);
-   auto edge=r*side*(half-.071f);
-   m.box3((a+b)*.5f+edge+Y*.05f,r*.13f,Y*.255f,b-a,anodized);
+   t.railRuns(side,[&](float lo,float hi){
+    auto railA=mix(t.p,t.outer(),lo)+off,railB=mix(t.p,t.outer(),hi)+off;
+    handrail(m,railA,railB);
+    for(auto end:{railA,railB}){
+     m.box(end+Y*.068f,r,.11f,.137f,.121f,anodized);
+     m.rod(end+Y*.92f,end+Y*.92f+n*(end==railB?.104f:-.104f),.03f,chrome,7);
+    }
+    m.bar(railA+Y*.57f,railB+Y*.57f,.039f,.037f,chrome);
+    auto edge=r*side*.044f;
+    m.box3((railA+railB)*.5f+edge+Y*.05f,r*.13f,Y*.255f,railB-railA,anodized);
+   });
   }
  }else{
   m.box3((a+b)*.5f-Y*.04f,r*(w-.02f),Y*.14f,b-a,stone);
@@ -214,6 +431,12 @@ inline void thresholdMesh(Mesh&m,const Threshold&t,const Station&s){
  // Portal reveals. Keep the clear width of the survey edge between jambs.
  for(float side:{-1.f,1.f}){
   vec3 off=r*(half-.122f)*side,c=p+off;
+  if(t.openMouth(side)){
+   // Hang the lintel from the roof where the jamb crosses a walkway.
+   m.box(c+Y*2.79f-n*.13f,r,.245f,.846f,.77f,ceramic);
+   m.box(c+Y*2.366f-n*.13f,r,.271f,.052f,.793f,anodized);
+   continue;
+  }
   m.box(c+Y*1.59f-n*.13f,r,.245f,3.246f,.77f,ceramic);
   m.box(c+Y*.165f-n*.125f,r,.264f,.355f,.791f,anodized);
   for(float k:{-1.f,1.f})m.box(c+Y*1.32f+n*.252f+r*k*.115f,r,.022f,2.26f,.034f,chrome);

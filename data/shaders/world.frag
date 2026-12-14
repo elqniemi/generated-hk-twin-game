@@ -2,6 +2,7 @@ in vec3 P,N,C;
 in vec2 uv;
 in float E;
 flat in int M;
+uniform bool transformed;
 out vec4 frag;
 uniform sampler2DArray surfaces,details,lampField;
 float streetGlow(vec2 p){
@@ -49,10 +50,10 @@ vec2 visibility(vec3 n,float diff,float dist){
  float visibility=texture(zenithDepth,u)*1.5;
  float weight=1.5;
  vec2 v=vec2(.807,.591);
- float s=quality==2?1./218.:1./162.;
+ float s=quality>=2?1./218.:1./162.;
  vec2 outward=(zenithVP*vec4(n,0.)).xy/(2.*s);
- int rays=quality==2?15:9;
- for(int k=0;k<15;k++){
+ int rays=quality>=3?23:quality>=2?15:9;
+ for(int k=0;k<23;k++){
   if(k>=rays)break;
   float t=(float(k)+.4)/float(rays);
   float sweep=.34+20.*t*t;
@@ -206,6 +207,20 @@ void main(){
   }else{
    albedo=mix(vec3(.064,.063,.043),C,step(.49,fract(uv.y*18.-uv.x*.48*E)));
    emit=.218;rough=.59;
+  }
+ }else if(transformed&&M>=77&&M<=79){
+  // The movable Macchina chassis uses the gallery's enamel, tyre and
+  // carbon IDs. Its clear coat picks up the sky, lamps and sun on the road.
+  vec3 ray=reflect(-v,n);
+  float edge=pow(1.-clamp(dot(n,v),0.,1.),4.);
+  if(M==77){
+   rough=.262;shine=.027;
+   vec3 tint=mix(vec3(.10,.12,.15),sky(ray),smoothstep(-.012,.62,ray.y));
+   albedo=mix(C,tint,.019+.123*edge);
+  }else{
+   rough=M==78?.73:.39;
+   float wear=texture(surfaces,vec3(uv*7.3,11.)).r;
+   albedo*=.81+.38*wear;
   }
  }else if(M==44){
   vec3 photo=texture(landmark,uv).rgb;

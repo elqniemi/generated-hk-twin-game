@@ -309,7 +309,7 @@ struct Skyline {
  // tiles where the detailed shells cover them to avoid a second roof.
  static int covered(Key cell,vec3 eye,int quality){
   if(quality==0)return 0;
-  float radius=quality==2?797.f:529.f;
+  float radius=quality>=2?797.f:529.f;
   if(dist(center(cell)*3.f,eye)>radius+230)return 0;
   int mask=0;
   for(int j=0;j<3;j++)for(int i=0;i<3;i++)
@@ -350,7 +350,7 @@ struct Skyline {
    else if(d>488&&s.skin==1)s.releaseSkin();
    if(d>=range||!cam.intersects(s.lo,s.hi))continue;
    float proximity=distance(focus,clamp(focus,s.lo,s.hi));
-   int lod=proximity<(r.quality==0?145:420)?1:0;
+   int lod=proximity<(r.quality==0?145:r.quality==3?546:420)?1:0;
    bool onFoot=lod&&r.quality&&((s.layer==28&&proximity<78)||
                   (s.layer==10&&distance(focus,vec3(946,8,3844))<107));
    if(s.lod!=lod||s.close!=onFoot)s.load(models,lod,onFoot);
@@ -383,7 +383,7 @@ struct Skyline {
    int mask=covered(k,focus,r.quality);
    if(mask==511&&distance<162)continue;
    auto&slot=visible[k];
-   int lod=distance<(r.quality==0?805:1710)?2:distance<(r.quality==0?1350:2930)?1:0;
+   int lod=distance<(r.quality==0?805:r.quality==3?2020:1710)?2:distance<(r.quality==0?1350:2930)?1:0;
    if(slot.detail!=lod||slot.local!=mask)bake(slot,k,lod,mask);
    if(slot.geo.visible(cam,limit+456))r.draw(slot.geo.gpu);
   }

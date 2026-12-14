@@ -836,7 +836,7 @@ struct Scene{
    else if(v.task==Walking)crowd->walker(figures,v.p,v.f,lod,v.phase,v.id,false);
    else{
     bool female=RNG(v.id+719).yes(.5f);
-    int mesh=Crowd::level(lod*(r.quality==2?1.52f:2.08f));
+    int mesh=Crowd::level(lod*(r.quality==3?1.f:r.quality==2?1.52f:2.08f));
     crowd->people[female].draw(figures,v.p,{out(v.f),Y,v.f},v.phase,v.id,female,mesh,
                                v.task==Reading?Cycle::Browse:Cycle::Seat,v.rise);
    }
@@ -926,8 +926,8 @@ struct Scene{
    }
   }
   lights.insert(lights.end(),shell->lights.begin(),shell->lights.end());
-  float range=r.quality==0?13:r.quality==1?26:36;
-  float detail=r.quality==0?7.4f:r.quality==1?12:16;
+  float range=r.quality==0?13:r.quality==1?26:r.quality==3?51:36;
+  float detail=r.quality==0?7.4f:r.quality==1?12:r.quality==3?23:16;
   resident=rebuilt=0;
   for(auto&[k,c]:cells){
    vec3 mid((k.first+.5f)*span,p.y+p.h*.5f,(k.second+.5f)*span);
@@ -945,7 +945,7 @@ struct Scene{
   // boxes use backface culling, retaining two-sided text and foliage.
   r.world.set("doorCount",0);r.world.set("shaded",0);
   auto cost=[&](const Light&l){return len2(l.p-r.cam.eye-r.cam.dir*3.1f);};
-  size_t cap=r.quality==0?3:r.quality==1?7:13;
+  size_t cap=r.quality==0?3:r.quality==1?7:r.quality==3?19:13;
   if(lights.size()>cap){
    std::nth_element(lights.begin(),lights.begin()+cap,lights.end(),[&](auto&a,auto&b){return cost(a)<cost(b);});
    lights.resize(cap);

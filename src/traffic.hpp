@@ -177,18 +177,28 @@ inline const Route&route(const Feature&loop){
  if(first)it->second.build(loop);
  return it->second;
 }
+inline Motion scheduled(const Route&service,const Car&car,float clock){
+ auto m=service.motion(clock,car.wave);
+ // Add a small speed-dependent gap behind each lead vehicle. The follower
+ // closes up under braking, then pulls away behind the leading car.
+ if(car.gap>0){
+  m.travel-=car.gap+.047f*m.speed*m.speed;
+  m.speed*=1.f-.094f*m.accel;
+ }
+ m.travel-=car.length*.5f;
+ return m;
+}
+} // namespace roadflow
+
+#include "traffic_player.hpp"
+
+namespace roadflow {
 template<class Visit>
 inline void vehicles(const Feature&loop,float clock,Visit visit){
  const auto&service=route(loop);
+ if(response::sample(loop.id,clock,visit))return;
  for(auto&car:service.cars){
-  auto m=service.motion(clock,car.wave);
-  // Add a small speed-dependent gap behind each lead vehicle. The follower
-  // closes up under braking, then pulls away behind the leading car.
-  if(car.gap>0){
-   m.travel-=car.gap+.047f*m.speed*m.speed;
-   m.speed*=1.f-.094f*m.accel;
-  }
-  m.travel-=car.length*.5f;
+  auto m=scheduled(service,car,clock);
   visit(car,m,phase(m.travel,loop.a));
  }
 }

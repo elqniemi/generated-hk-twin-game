@@ -4,6 +4,7 @@ in vec3 P,N,C;
 in vec2 uv;
 in float E;
 flat in int M;
+uniform bool transformed;
 out vec4 frag;
 uniform sampler2DArray surfaces;
 uniform sampler2D letters,shop,windows,poster,landmark,landscape;
@@ -122,6 +123,9 @@ void main(){
   if(M==48){a=mix(C,vec3(.21+.55*y),.52);emit=.21;}
   else if(M==18)a*=.62+.58*y;
   else a=mix(a,vec3(.28,.39,.45)*(.56+.42*y),.56);
+ }else if(transformed&&M==77){
+  float edge=1.-clamp(dot(v,n),0.,1.);
+  a=mix(C,airColor(),(.033+.17*edge*edge)*max(0.,reflect(-v,n).y));
  }else if(M==51){
   a=mix(vec3(.064,.063,.043),C,step(.49,fract(uv.y*18.-uv.x*.48*E)));
   emit=.218;

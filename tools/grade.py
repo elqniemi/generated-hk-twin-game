@@ -195,6 +195,8 @@ def clean(grid):
         use=mask.ravel()[fringe+d]>0
         slope+=np.where(use,flat[fringe+d]-flat[fringe],0);cnt+=use
     flat[fringe]+=.31*np.clip(slope/np.maximum(cnt,1),-8,8)
+    from portal_grade import anchor_streets
+    anchor_streets(grid, streetMask(), np.load('raw/bare.npy',mmap_mode='r'), walks())
     grid[sea]=0
     print(len(interior),'samples regularised, station thresholds',len(doors),flush=True)
     return grid

@@ -15,12 +15,13 @@
 // is independent of the time the graphics driver spends on a frame.
 struct Recording {
  struct Input {
-  Controls move;float yaw,pitch;string events;
+  Controls move;float yaw,pitch;string events,pulses;
   float fov=0;
   bool dolly=false;
   vec3 position{};
  };
- int rate=30,skip=1,mapTravel=-1;
+ int rate=30,skip=1,mapTravel=-1,atlasTravel=-1;
+ vec2 atlasFocus{};float atlasZoom=0;
  bool logging=false;
  vector<Input> track;
  std::ofstream pcm;
@@ -43,6 +44,14 @@ struct Recording {
    Input f{};
    if(!(read>>f.move.fwd>>f.move.strafe>>f.move.vertical>>f.yaw>>f.pitch>>f.events))
     throw std::runtime_error("Incomplete control track frame");
+   // Optional analogue input recorded at 120 Hz. A five-digit sequence
+   // represents five independent physics samples in a 24 fps frame.
+   auto sep=f.events.find('/');
+   if(sep!=string::npos){
+    f.pulses=f.events.substr(sep+1);f.events.resize(sep);
+    if(f.pulses.size()!=size_t(120/rate)||f.pulses.find_first_not_of("123456789")!=string::npos)
+     throw std::runtime_error("Bad physics samples in the control track");
+   }
    for(auto v:{f.move.fwd,f.move.strafe,f.move.vertical,f.yaw,f.pitch})
     if(!std::isfinite(v))throw std::runtime_error("Non-finite control track");
    auto has=[&](char key){return f.events.find(key)!=string::npos;};
@@ -63,15 +72,37 @@ struct Recording {
   sound.enabled=!mute;sound.legacySeed=seed;sound.speech.load("data/sound.hk",db.stations);
   sound.active=true;
  }
+ static Controls drivingInput(char code){
+  int key=code-'1';Controls c;
+  c.fwd=float(key/3-1);c.strafe=float(key%3-1);return c;
+ }
+ void substep(Controls&input,int frame,int step)const{
+  if(track.empty()||track[frame].pulses.empty())return;
+  auto c=drivingInput(track[frame].pulses.at(step));
+  input.fwd=c.fwd;input.strafe=c.strafe;
+ }
  template<class Game> Controls apply(Game&g){
   auto&c=track.at(g.frame);
   if(c.fov!=0)g.view=c.fov;
-  g.player.yaw+=c.yaw;
-  g.player.pitch=clamp(g.player.pitch+c.pitch,-1.546f,1.546f);
+  if(g.drive.active)g.drive.look(c.yaw,c.pitch);
+  else{g.player.yaw+=c.yaw;g.player.pitch=clamp(g.player.pitch+c.pitch,-1.546f,1.546f);}
   for(unsigned char key:c.events){
-   if(key=='M')g.press(g.ui.panel==MAP?GLFW_KEY_ESCAPE:GLFW_KEY_M,GLFW_PRESS,0);
+   if(key=='M')g.press(g.ui.panel==MAP?GLFW_KEY_ESCAPE:GLFW_KEY_K,GLFW_PRESS,0);
+   else if(key=='A')g.press(g.ui.panel==ATLAS?GLFW_KEY_ESCAPE:GLFW_KEY_TAB,GLFW_PRESS,0);
    else if(key=='Z'&&g.ui.panel==MAP)mapTravel=g.frame;
-   else if(string("EXGFTBNVH").find(key)!=string::npos)g.press(int(key),GLFW_PRESS,0);
+   else if(key=='Z'&&g.ui.panel==ATLAS){
+    atlasTravel=g.frame;atlasZoom=g.ui.atlas.zoom;atlasFocus=g.ui.atlas.focus;
+   }
+   else if(string("EXGFTBNVHURC").find(key)!=string::npos)g.press(int(key),GLFW_PRESS,0);
+  }
+  if(g.ui.panel!=ATLAS)atlasTravel=-1;
+  if(atlasTravel>=0){
+   auto&ui=g.ui;auto&map=ui.atlas;
+   float t=smoothstep(.094f,2.77f,float(g.frame-atlasTravel)/rate);
+   float wide=clamp(min((ui.w-386)/53200.f,(ui.h-188)/38770.f),.012f,.026f);
+   map.zoom=exp(mix(log(wide),log(atlasZoom),t));
+   map.focus=mix(atlasFocus,vec2(-4380,-5700),(1.f-t)*wide/map.zoom);
+   if(t>=1.f)atlasTravel=-1;
   }
   if(g.ui.panel!=MAP)mapTravel=-1;
   if(mapTravel>=0){

@@ -5,7 +5,7 @@ struct Vehicle:Frame {
  u32 id;
  int lod;
  float spin;
- bool braking=false;int indicator=0;float steer=0;
+ bool braking=false,fineStops=false;int indicator=0;float steer=0;
  Vehicle(Mesh&m,vec3 p,vec3 f,u32 i,int l,float roll):Frame(m,p,f),id(i),lod(l),spin(roll){}
  void plate(float s,float y,float z){
   end(s,0,y,z,.54f,.145f,s>0?0xf6f6ed:0xffbc28);
@@ -14,6 +14,13 @@ struct Vehicle:Frame {
    string number={letters[(id/937)%23],letters[(id/17)%23],' '};
    m.text(pt(0,y,s*(z+.006f)),-s*r,Y,.123f,number+to_string(100+id%9900),{0x0b1217,LABEL},.506f);
   }
+ }
+ // Clear of the number plate and indicators, even in a close queue.
+ void highStop(float x,float y,float z,float w){
+  end(-1,x,y,z,w+.023f,.057f,trim);
+  end(-1,x,y,z+.005f,w,.042f,{0x851220,PLAIN,.12f});
+  if(braking)for(int j=-3;j<=3;j++)
+   end(-1,x+w*j/7.f,y,z+.009f,w*.12f,.033f,{0xff281b,PLAIN,3.f});
  }
  void lamps(float s,float x,float y,float z,float w,float h,bool cool){
   bool front=s>0;
@@ -430,7 +437,13 @@ inline void Vehicle::sedan(bool taxi){
   }else{
    end(s,0,lampY,l+.006f,.56f,.175f,trim);
    end(s,0,lampY+.097f,l+.011f,2*face-.695f,.028f,steel);
-   end(s,0,b+.062f,back-.032f,.368f,.042f,red);
+   if(!fineStops)end(s,0,b+.062f,back-.032f,.368f,.042f,red);
+   else if(type<2||type>4){
+    // Sit above the parcel shelf, inside the rake of the rear glass.
+    float z=back-.14f*(back-c)/(peak+.021f-b);
+    box(0,b+.113f,-z+.041f,.39f,.057f,.082f,trim);
+    highStop(0,b+.113f,z+.003f,.368f);
+   }
    if(close){
     m.tube(pt(-.551f,sill,-l+.187f),pt(-.551f,sill,-l-.06f),.058f,.049f,steel,8);
     m.circle(pt(-.551f,sill,-l-.067f),r*.038f,Y*.038f,trim,8);
@@ -449,7 +462,8 @@ inline void Vehicle::sedan(bool taxi){
  }
  if(lod&&type>=2&&type<=4){
   box(0,h-.031f,-c-.065f,rw*2+.082f,.069f,.196f,roof);
-  end(-1,0,h-.046f,c+.167f,.386f,.034f,red);
+  if(fineStops)highStop(0,h-.034f,c+.167f,.386f);
+  else end(-1,0,h-.046f,c+.167f,.386f,.034f,red);
   if(type==3||type==4)for(float s:sides){
    box(s*(rw-.103f),h+.041f,(d-c)*.5f,.063f,.051f,(d+c)*.85f,steel);
    if(clear)for(float z:{-c+.284f,d-.284f})box(s*(rw-.103f),h-.004f,z,.081f,.132f,.146f,trim);
@@ -607,6 +621,7 @@ inline void Vehicle::bus(bool mini){
  float ledY=header+dh*.5f;
  end(1,0,ledY,l+.012f,2*face,dh,trim);
  end(-1,0,ledY,l+.016f,.796f,dh*.803f,trim);
+ if(fineStops)for(float s:sides)highStop(s*(face+.4f)*.5f,ledY,l+.012f,face-.537f);
  if(lod){
   destination(pt(0,ledY,l+.026f),-r,face*1.93f,dh*.88f,clear);
   m.text(pt(0,ledY,-l-.03f),r,Y,.31f,sign.number,{0xffaa23,LABEL,1.13f},.692f);
@@ -782,7 +797,7 @@ inline void roadAtTravel(Mesh&m,vec3 base,vec3 facing,int kind,u32 stableID,floa
  int lod=d<12.f&&quality>0?3:d<23.f?2:d<53.f?1:0;
  detail::Span start(m);
  detail::Vehicle car(m,base,unit(horiz(facing)),stableID,lod,travel);
- car.braking=braking;car.indicator=indicator;car.steer=steer;
+ car.braking=braking;car.fineStops=quality>=3&&lod>=2;car.indicator=indicator;car.steer=steer;
  if(large)car.bus(kind==3);else car.sedan(kind==1);
  if(abs(facing.y)>.0001f){
   float grade=atan2(facing.y,length(horiz(facing)));

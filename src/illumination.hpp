@@ -42,7 +42,7 @@ struct Sunlight{
   world.set("sun",beam);
   world.set("shaded",int(enabled));
   if(!enabled)return;
-  allocate(quality==2?3072:1536);
+  allocate(quality==3?4096:quality==2?3072:1536);
   vec3 targetCell=round(eye/vec3(4,16,4))*vec3(4,16,4);
   if(lastSeed!=seed||lastWeather!=weather||(!streaming&&(pending||anchor!=targetCell))||dirty){
    anchor=targetCell;

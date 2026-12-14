@@ -1,5 +1,6 @@
 #pragma once
 #include "city.hpp"
+#include "portal_paths.hpp"
 // The routing graph follows the source XYZ vertices, including stepped and
 // sloped links. Sub-centimetre snapping fixes file conversion noise only.
 struct Path{
@@ -174,12 +175,65 @@ Hit floorAt(const Metro&m,vec3 p,float step=.63f,vec3 movement=vec3(0)){
  return h;
 }
 bool insidePoly(const vector<vec3>&poly,vec3 p){
- bool in=false;
- for(size_t i=0,j=poly.size()-1;i<poly.size();j=i++){
-  auto a=poly[i],b=poly[j];
-  if((a.z>p.z)!=(b.z>p.z)&&p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z)+a.x)in=!in;
+ return walkway::within(poly,p);
+}
+namespace walkway {
+// Follow the pitch used by fitout::flight on an unambiguous stair
+// surface. A shared landing, lift or shallow ramp keeps its own level.
+inline float stationTread(const Metro&m,vec3 p,float h){
+ for(auto f:m.ramps){
+  auto a=f->p[0],b=f->p[1];if(a.y>b.y)std::swap(a,b);
+  if(h<a.y+.35f||h>b.y-.35f||abs(p.x-a.x)>abs(a.x-b.x)+f->a||
+     abs(p.z-a.z)>abs(a.z-b.z)+f->a)continue;
+  float run=dist(a,b);if(run<.43f||b.y-a.y<.2f)continue;
+  int n=clamp(int(round((b.y-a.y)/(f->sub==8?.192f:.158f))),1,160);
+  if(n<7||run/n>.81f)continue;
+  float t=proj(p,a,b);
+  if(t*n<3.f||t*n>n-3.f)continue;
+  auto q=mix(a,b,t);
+  if(abs(q.y-h)>.012f||dist(q,p)>f->a*.5f-.09f)continue;
+  for(auto g:m.ramps){
+   if(g==f)continue;
+   auto r=foot(p,g->p[0],g->p[1]);
+   if(abs(r.y-h)<.73f&&dist(r,p)<g->a*.5f+.19f)return h;
+  }
+  return mix(a.y,b.y,ceil(t*n-.00001f)/n);
  }
- return in;
+ return h;
+}
+// The interior flight mesh carries its grip just inside each stringer.
+// Leave the end landings clear for turns. A measured through path has
+// priority at a cut-out, as it does when fitting the station mesh.
+inline bool stationRail(const Metro&m,vec3 p,vec3 q){
+ for(auto f:m.ramps){
+  auto a=f->p[0],b=f->p[1];
+  if(p.y<min(a.y,b.y)-.49f||p.y>max(a.y,b.y)+.41f||abs(a.y-b.y)<.22f)continue;
+  float half=f->a*.5f;
+  if(half<.52f||abs(q.x-a.x)>abs(a.x-b.x)+half+.24f||abs(q.z-a.z)>abs(a.z-b.z)+half+.24f)continue;
+  float l=dist(a,b);if(l<1.46f)continue;
+  auto d=unit(horiz(b-a)),r=out(d);
+  float z=dot(q-a,d);if(z<.38f||z>l-.38f)continue;
+  float x=dot(q-a,r);
+  float grip=(x>0?1.f:-1.f)*(half-(f->sub==8?.063f:.132f));
+  float gap=abs(x-grip);
+  if(gap>=(f->sub==8?.246f:.223f)||abs(dot(p-a,r)-grip)<=gap+.0001f)continue;
+  if(abs(p.y-mix(a.y,b.y,z/l))>.46f)continue;
+  // A stair shaft just below a street entrance is hidden by the
+  // pavement apron. Do not extend its rail across that approach.
+  if(std::any_of(m.doorways.begin(),m.doorways.end(),[&](const auto&t){
+   float along=t.along(q);
+   return !t.walkway&&along>t.run-.15f&&along<t.run+1.25f&&
+          abs(t.lateral(q))<t.width*.5f+.09f&&abs(t.ground-p.y)<.29f;
+  }))continue;
+  auto opening=[&](const Feature&path){
+   auto v=foot(q,path.p[0],path.p[1]);
+   return dist(v,q)<.52f&&abs(v.y-p.y)<.29f;
+  };
+  if(std::any_of(m.survey.inlays.begin(),m.survey.inlays.end(),opening))continue;
+  return true;
+ }
+ return false;
+}
 }
 struct Controls{
  float fwd=0,strafe=0,vertical=0;bool sprint=false,super=false,duck=false,jump=false;
@@ -219,6 +273,8 @@ struct Walker{
   // An entrance under a podium roof is an accessible void in the solid
   // building footprint. Only bypass the footprint at the link's true level.
   if(macchina::inside(q))return false;
+  for(auto&[k,t]:city.tiles)
+   if(t->lod==2&&t->bridges.groundOpening(q,margin))return false;
   for(auto&m:city.stations)for(auto&t:m->doorways)
    if(t.linkContains(q,margin))return false;
   for(auto&[k,t]:city.tiles){
@@ -235,7 +291,7 @@ struct Walker{
    }
   }return false;
  }
- bool supports(City&city,vec3 q,float&y,int&next){
+ bool supports(City&city,vec3 q,float&y,int&next,float&stance){
   float ground=city.surfaceHeight(q);float current=p.y;
   if(mode==-1&&macchina::near(q)){
    vec3 local=macchina::local(q);
@@ -246,6 +302,11 @@ struct Walker{
    if(macchina::exteriorDoor(q)){next=-1;y=macchina::height(local,ground);return true;}
   }
   next=mode;y=ground;
+  if(mode>=0)if(auto station=city.station(mode)){
+   if(portals::mappedStep(*station,p,q,y)){
+    y=walkway::stationTread(*station,q,y);next=mode;return true;
+   }
+  }
   // At a portal, respect the actual walking surface of the apron even
   // where the sampled terrain lies above or below the station floor.
   if(mode>=-3){
@@ -255,6 +316,7 @@ struct Walker{
     if(dist(q,m->s.platform)>620)continue;
     for(auto&t:m->doorways){
      if((mode<-1||abs(current-ground)>=4.4f)&&!t.walkway)continue;
+     if(t.guarded(p,q))return false;
      if(!t.includes(q)||abs(t.height(q)-current)>.52f)continue;
      float delta=t.along(q)-t.along(p);
      if(mode==-1&&t.along(q)<-.09f&&delta>=0)continue;
@@ -275,10 +337,11 @@ struct Walker{
   }
   if(mode>=0){
    auto*m=city.station(mode);if(!m)return false;
+   if(walkway::stationRail(*m,p,q))return false;
    Hit h=floorAt(*m,q,.63f,horiz(q-p));
    if(h.mode>=0){
     for(auto c:m->columns)if(abs(c.y-q.y)<1.9f&&dist(c,q)<.75f)return false;
-    y=h.height;return true;
+    y=h.slope?walkway::stationTread(*m,q,h.height):h.height;return true;
    }
    for(auto&other:city.stations)if(other->id!=mode&&dist(other->s.platform,p)<350){
     Hit h=floorAt(*other,q,.34f);if(h.mode>=0){y=h.height;next=h.mode;return true;}
@@ -301,11 +364,23 @@ struct Walker{
     }
     for(auto e:m->entries){
      if(dist(e->p[0],q)>2.55f||abs(e->p[0].y-current)>1.4f)continue;
+     // This broad fallback is for approaching an opening. On the way
+     // out it can pull the player back onto an overlapping station slab.
+     bool apron=false;
+     if(mode==-1&&dist(e->p[0],q)>dist(e->p[0],p)+.0001f){
+      for(auto&t:m->doorways)if(!t.walkway&&t.along(p)>t.run&&t.along(q)>t.along(p)&&
+         t.along(q)<t.run+.71f&&abs(t.lateral(q))<t.width*.5f-.23f&&
+         abs(p.y-t.ground)<.2f&&abs(t.p.y-ground)>.24f){apron=true;break;}
+     }
+     if(apron&&!insideBuilding(city,q))continue;
      Hit h=floorAt(*m,q,1.05f);if(h.mode>=0){next=m->id;y=h.height;return true;}
     }
    }
   }
-  Hit hit;
+  bool leaving=false,approaching=false;
+  Hit hit,pedestrian;const walkway::Strip*support=nullptr;
+  auto heading=unit(horiz(q-p));
+  auto&spans=walkway::network().strips;
   for(auto&[k,t]:city.tiles){
    if(t->lod!=2||dist(q,center(k))>245)continue;
    // An elevated OSM way is reachable only from its abutment or an
@@ -315,40 +390,173 @@ struct Walker{
     if(f.k!=2||!(f.flags&2048)||f.p.size()<2)continue;
     for(size_t j=1;j<f.p.size();j++){
      vec3 a=f.p[j-1],b=f.p[j];
-     if(min(a.y,b.y)>current+.55f||max(a.y,b.y)<current-.55f)continue;
+     bool pastEnd=false,atFoot=false;
+     if(f.sub==8&&(j==1||j+1==f.p.size())&&dist(q,foot(q,a,b))<f.a*.5f+.31f){
+      for(int e:{0,1})if(e?j+1==f.p.size():j==1){
+       auto tip=e?b:a;
+       if(dist(q,tip)>6.38f)continue;
+       walkway::FootwayEnd spur;if(!spur.fit(f,e))continue;
+       auto&s=spur.ramp;
+       float l=dot(q-s.a,s.axis());
+       // Use the finite first step and the actual stepped grade.
+       if(l<s.run()){
+        if(l<-.012f){pastEnd=true;break;}
+        atFoot=l<.42f;
+        auto side=out(s.axis())*s.half;
+        for(float sign:{-1.f,1.f}){
+         auto z=side*sign;
+         walkway::Barrier bar{s.a+z,s.b+z,.059f,.98f,-.31f};
+         if(bar.blocks(p,q,eyeH+jump+.115f))return false;
+        }
+        a=at(s.a,s.height(l/s.run()));b=at(s.b,a.y);
+        break;
+       }
+      }
+     }
+     if(pastEnd||min(a.y,b.y)>current+.55f||max(a.y,b.y)<current-.55f)continue;
      auto x=foot(q,a,b);float d=dist(q,x);
      if(d>f.a*.5f-.06f||abs(x.y-current)>.56f)continue;
      float score=abs(x.y-current)+d*.012f;
      if(mode!=-4&&mode!=-3){
       // A person walking beneath the deck may cross its plan projection.
-      if(abs(x.y-ground)>.27f)continue;
+      if(abs(x.y-ground)>(atFoot?.39f:.27f))continue;
       auto tangent=unit(horiz(b-a));
       if(abs(dot(unit(horiz(q-p)),tangent))<.43f)continue;
      }
      if(score<hit.score)hit={x.y,score,-4,false};
     }
    }
-   for(auto&f:t->bridges.edges){
-    if(f.sub==10)continue;
-    for(size_t j=1;j<f.p.size();j++){
-     vec3 a=f.p[j-1],b=f.p[j];
-     if(min(a.y,b.y)>current+.62f||max(a.y,b.y)<current-.62f)continue;
-     auto x=foot(q,a,b);float d=dist(q,x);if(d>passageWidth(f)*.49f||abs(x.y-current)>.62f)continue;
-     float score=d+.46f*abs(x.y-current);
-     if(score<hit.score)hit={x.y,score,underground(f)?-2:-3,false};
+   t->bridges.ensure(k);
+   // Use the finite tread or ramp rectangle. Clamped feet on a
+   // centreline alone create semicircular invisible decks at every end.
+   for(u32 index:t->bridges.decks){
+    auto&s=spans[index];
+    if(min(s.a.y,s.b.y)>current+.62f||max(s.a.y,s.b.y)<current-.62f)continue;
+    if(s.flags&48){
+     if(s.leaving(q,heading,ground))leaving=true;
+     if(s.leaving(q,-heading,ground))approaching=true;
+    }
+    auto d=s.axis();float l=s.run(),along=dot(q-s.a,d),side=abs(dot(q-s.a,out(d))-s.bias);
+    if(along<-.016f||along>l+.016f||side>s.half+.003f)continue;
+    float height=s.height(along/l),dy=abs(height-current);
+    if(dy>.52f)continue;
+    if(mode==-1){
+     if(abs(height-ground)>.48f){
+      // A street landing may be raised a kerb above the terrain.
+      // Continue up the first riser only from the actual tread under
+      // the previous foot, including the lip of an adjoining landing.
+      float prev=dot(p-s.a,d);
+      float surface=prev<.016f?s.a.y:prev>l-.016f?s.b.y:s.height(prev/l);
+      if(abs(current-ground)<.12f||dy>.21f||abs(surface-current)>.025f)continue;
+     }
+     // Enter a sloping flight at a landing, not through its side.
+     if(abs(s.b.y-s.a.y)>.25f&&min(along,l-along)>.52f&&abs(dot(heading,d))<.56f)continue;
+    }
+    float score=abs(dot(q-s.a,out(d)))+.25f*dy+.09f*(1.f-abs(dot(heading,d)));
+    if(score<pedestrian.score){
+     pedestrian={height,score,s.tube()?-2:-3,s.flight()};support=&s;
     }
    }
+   for(auto&c:t->bridges.corners)if(abs(c.p.y-current)<.43f&&c.contains(q)&&
+     (mode<-1||abs(c.p.y-ground)<.45f)&&pedestrian.mode==-1)
+    pedestrian={c.p.y,4.f,c.tube?-2:-3,false};
   }
-  if(hit.mode!=-1&&(mode<-1||abs(hit.height-ground)<.65f)){y=hit.height;next=hit.mode;return true;}
-  if(mode<-1&&abs(current-ground)>1.07f)return false;
-  next=-1;
-  if(abs(ground-current)>1.31f&&mode==-1)return false;
-  return !insideBuilding(city,q)&&!FairCourt::blocked(at(q,y));
+  // At a shared road abutment a flight can begin only centimetres
+  // above the road. Follow the actual ramp when stepping into its mouth.
+  bool joining=support&&(mode==-1||(mode==-4&&abs(current-ground)<.56f))&&
+    (support->flags&48)&&support->podiumPath()&&
+    min(dist(support->a,q),dist(support->b,q))<.64f&&abs(dot(heading,support->axis()))>.75f;
+  if(pedestrian.mode!=-1&&(hit.mode==-1||mode==-3||mode==-2||joining||
+    abs(current-pedestrian.height)<abs(current-hit.height)))hit=pedestrian;
+  // Keep the actual top of an at-grade landing underfoot as it
+  // merges into the street. A separate road above it isn't an exit.
+  if(leaving&&abs(current-ground)<.53f&&
+     (hit.mode==-4||hit.height<ground+.46f)){
+   if(hit.mode!=-1&&hit.height<ground+.46f)y=max(ground,hit.height);
+   next=-1;
+  }else if(hit.mode!=-1&&(mode<-1||abs(hit.height-ground)<.65f)){
+   y=hit.height;next=hit.mode;
+  }else{
+   if(mode<-1&&abs(current-ground)>.59f)return false;
+   next=-1;
+   if(abs(ground-current)>1.31f&&mode==-1)return false;
+  }
+  auto dest=at(q,y);
+  float head=eyeH+.115f+jump;
+  bool canDuck=jump==0&&(support||leaving||approaching||mode==-3);
+  for(auto&[k,t]:city.tiles){
+   if(t->lod!=2||dist(q,center(k))>245)continue;
+   for(auto&bar:t->bridges.barriers)if(bar.blocks(p,dest,head))return false;
+   // Check the underside separately from surface selection. A walking
+   // player may pass below a high flight, but not through the low end.
+   for(u32 index:t->bridges.decks){
+    auto&s=spans[index];
+    float dh=s.overhead(dest,head+s.thickness());
+    if(dh>head+s.thickness()){
+     // Ease the camera before crossing the leading edge. Look ahead
+     // only across a public walking surface and only while moving.
+     if(canDuck&&(s.flags&walkway::steelReturn)&&
+        head>1.3f&&distance(p,dest)>.001f){
+      float ahead=s.overhead(dest+heading*.38f,head+s.thickness())-s.thickness()-.135f;
+      if(ahead>=1.13f&&ahead<stance)
+       stance=mix(stance,ahead,min(1.f,dist(p,dest)*7.f));
+     }
+     continue;
+    }
+    // The deck skin above a flight was cut back to its actual width.
+    if(support&&support->flight()&&!s.flight()&&dh<2.45f)continue;
+    // A public staircase can fold over the approach with only enough
+    // room for a crouched walker. Duck under that lip while keeping the
+    // full physical clearance test everywhere else.
+    if(canDuck&&(s.flags&walkway::steelReturn)){
+     float room=dh-s.thickness()-.135f;
+     if(room>=1.13f){stance=min(stance,room);continue;}
+    }
+    // Recover only when moving out of an existing overlap. Measure
+    // both positions against the same finite, possibly folded soffit.
+    if(s.overhead(p,head+s.thickness())<=dh)continue;
+    return false;
+   }
+  }
+  if(next==-4||next==-2)return true;
+  if(FairCourt::blocked(dest))return false;
+  if(!insideBuilding(city,dest))return true;
+  // A measured station apron can end closer to the facade than our
+  // shoulder margin. Allow the last step away from that edge. Neither
+  // foot may pass through the solid building beyond the opening.
+  if(next==-1&&mode==-1&&!insideBuilding(city,dest,0)){
+   for(auto&m:city.stations)for(auto&t:m->doorways)
+    if(!t.walkway&&t.includes(p,.41f)&&t.along(p)>=t.run&&t.along(q)>t.along(p)&&
+       abs(t.ground-p.y)<.22f&&insideBuilding(city,p,.18f))return true;
+  }
+  if(next!=-3||!support||abs(dot(dest-support->a,out(support->axis()))-support->bias)>support->half-.19f)return false;
+  // A mapped public corridor through a podium is a void only at this
+  // level. Require a fitted aperture to enter through its exterior wall.
+  for(auto&[k,t]:city.tiles)if(t->lod==2&&dist(q,center(k))<245&&t->bridges.openAt(dest))return true;
+  if(mode==-3)for(auto&m:city.stations)for(auto&t:m->doorways)
+   if(t.linkContains(p))return true;
+  if(mode!=-3||!support->podiumPath())return false;
+  if(insideBuilding(city,p,0.f))return true;
+  // A flight can rise through the base of a raised podium while
+  // remaining inside its plan. No exterior wall was crossed.
+  if(insideBuilding(city,at(p,y),0.f)&&insideBuilding(city,dest,0.f))return true;
+  // The first step can be under a podium, beyond the end of the
+  // pavement opening but still within the surveyed stair footprint.
+  for(auto&entry:city.tiles)if(entry.second->lod==2&&
+    entry.second->bridges.groundOpening(p,0.f))return true;
+  return false;
  }
  bool move(City&city,vec3 delta){
-  vec3 q=p+delta;int next;float y;
-  if(!supports(city,q,y,next))return false;
-  p=at(q,y);mode=next;return true;
+  // Long frame or replay deltas must not tunnel through a rail. Preserve
+  // the all-or-nothing result used by the sliding fallback in tick().
+  auto start=p;int layer=mode;float stance=eyeH;
+  int parts=max(1,int(ceil(length(horiz(delta))/.175f)));
+  for(int j=1;j<=parts;j++){
+   auto q=at(start+delta*(float(j)/parts),p.y+delta.y/parts);int next;float y;
+   if(!supports(city,q,y,next,stance)){p=start;mode=layer;return false;}
+   p=at(q,y);mode=next;
+  }
+  eyeH=stance;return true;
  }
  void tick(City&city,Controls in,float dt){
   auto dir=forward(yaw),r=forward(yaw+PI*.5f);vec3 wish=dir*in.fwd+r*in.strafe;
@@ -372,14 +580,54 @@ struct Walker{
   if(slide>0)v=(v+wish*dt*1.65f)*exp(-1.32f*dt);
   else v=mix(v,wish*speed,1.f-exp(-(grounded?length(wish)<.1f?17.f:11.f:3.4f)*dt));
   vec3 step=horiz(v)*dt;
+  float before=p.y;int previous=mode;
   if(length(step)>.00001f&&!move(city,step)){
    if(!move(city,X*step.x))v.x=0;
    if(!move(city,Z*step.z))v.z=0;
+  }
+  // Feet land on the rendered treads. Ease the lens over each nosing
+  // with the existing eye spring, without changing jump or fall physics.
+  float stance=slide>0?.82f:in.duck?1.13f:1.66f;
+  if((mode==-3||mode==-2||mode>=0||previous>=0)&&abs(p.y-before)<.235f&&abs(p.y-before)>.054f){
+   // Fast stair runs should not gradually push a standing eye into
+   // crouch, or cancel the act of crouching when descending.
+   float correction=clamp(before-p.y,-.122f,.122f);
+   float low=max(.77f,min(eyeH,stance-.18f)),high=max(eyeH,stance+.16f);
+   eyeH=clamp(eyeH+correction,low,high);
   }
   float run=length(v);
   phase+=run*dt*mix(2.42f,1.24f,smoothstep(3.f,11.f,run));
   lean=mix(lean,-dot(v,r)*.0028f-(slide>0?.048f:0),1-exp(-9*dt));
   fov=mix(fov,min(9.f,max(0.f,run-3.85f)*1.14f),1-exp(-5*dt));
-  eyeH=mix(eyeH,slide>0?.82f:in.duck?1.13f:1.66f,1-exp(-15*dt));
+  bool rising=eyeH<stance-.00001f;
+  eyeH=mix(eyeH,stance,1-exp(-15*dt));
+  // A change of posture need not involve horizontal motion. Stop a
+  // jump or standing up under a low stair before the camera reaches it.
+  if((jump>0||rising)&&(mode==-1||mode==-3||mode>=0)){
+   float room=1e6f;
+   if(mode==-1||mode==-3){
+    const auto&net=walkway::network();
+    auto&near=net.near(key(p));
+    bool onFlight=false;
+    if(mode==-3)for(u32 j:near){
+     auto&s=net.strips[j];float a,b;
+     if(!s.portal()&&!s.tube()&&s.flight()&&s.interval(p,p,0,.016f,-.04f,.21f,a,b)){
+      onFlight=true;break;
+     }
+    }
+    for(u32 j:near){
+     auto&s=net.strips[j];if(s.portal())continue;
+     float height=s.overhead(p,3.54f);
+     if(onFlight&&!s.flight()&&height<2.45f)continue;
+     room=min(room,height-s.thickness()-.124f);
+    }
+   }
+   for(auto&m:city.stations)for(auto&t:m->doorways)
+    if(t.includes(p,.12f)&&abs(t.height(p)-p.y)<.38f&&abs(t.along(p))<.55f)
+     room=min(room,t.p.y+2.24f-p.y);
+   if(eyeH+jump>room){
+    eyeH=min(eyeH,max(.77f,room));jump=max(0.f,room-eyeH);fall=min(fall,0.f);
+   }
+  }
  }
 };

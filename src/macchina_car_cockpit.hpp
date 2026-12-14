@@ -28,15 +28,17 @@ inline void mirror(Mesh&m,float s){
  stud(m,base+.004f*n,n,.012f,carbon());
  stud(m,base+.005f*n,n,.006f,steel,6);
 }
-inline void steering(Mesh&m){
+inline void steering(Mesh&fixed,Mesh* turning=nullptr){
  vec3 p(-.425f,.582f,0),r=-Z,n=unit(X+.25f*Y),u=cross(n,r);
  auto local=[&](float x,float y,float depth){return p+x*r+y*u+n*depth;};
- m.rod(p-.183f*n,p,.025f,steel,12);
- m.rod(p-.079f*n,p,.044f,carbon(),16);
- m.box3(p-.094f*n+u*.036f,r*.244f,u*.133f,n*.058f,rubber(0x171719));
- m.box3(p-.062f*n+u*.066f,r*.149f,u*.045f,n*.01f,ink);
- m.rect(local(0,.067f,-.056f),r*.126f,u*.032f,{0x33403b,GLASS});
- for(int j=-4;j<=4;j++)stud(m,local(j*.012f,.099f,-.061f),n,.0034f,
+ Mesh&m=turning?*turning:fixed;
+ fixed.rod(p-.183f*n,p,.025f,steel,12);
+ fixed.rod(p-.079f*n,p,.044f,carbon(),16);
+ fixed.box3(p-.094f*n+u*.036f,r*.244f,u*.133f,n*.058f,rubber(0x171719));
+ fixed.box3(p-.062f*n+u*.066f,r*.149f,u*.045f,n*.01f,ink);
+ fixed.rect(local(0,.067f,-.056f),r*.126f,u*.032f,{0x33403b,GLASS});
+ // Keep the road car's working lamps inside the steering rim at eye level.
+ for(int j=-4;j<=4;j++)stud(fixed,local(j*.012f,turning?.09f:.099f,-.061f),n,.0034f,
    j>2?0xa2221e:j>0?0xc1942a:0x326139,7);
  // The instrument panel is behind the thin three-spoke steering wheel.
  auto ring=[&](float t,int j){
@@ -162,8 +164,8 @@ inline void bucket(Mesh&m){
  decal(m,plane({.067f,.736f,0},Z,Y+X*(.051f/.118f)),rubber(0x1d1e23),cap);
  patch(m,32,1,carbon(),[&](int i,int j){return cushion(turn*i/32,.012f+.002f*j,1.005f);},true);
 }
-inline void cockpit(Mesh&m){
- bucket(m);steering(m);
+inline void cockpit(Mesh&m,Mesh* turning=nullptr){
+ bucket(m);steering(m,turning);
  for(float s:{-1.f,1.f})mirror(m,s);
  // Nose pick-up and aerial ahead of the cockpit.
  auto probe=[&](float x,float h,float z){

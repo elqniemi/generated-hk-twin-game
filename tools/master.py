@@ -25,7 +25,7 @@ MOVIE = ROOT / 'shots' / 'Harbour-Hong-Kong-1080p24.mp4'
 SCORE = ROOT / 'raw' / 'score' / 'Harbour.wav'
 CHAPTERS = [(0,'Victoria Harbour'), (24,'Mong Kok'), (64,'Below Nathan Road'),
             (122,'Above Yuen Long'), (138,'Inside the city'), (166,'Macchina'),
-            (204,'Island trails'), (238,'After dark'), (284,'The crossing')]
+            (189,'Gloucester Road'), (207,'Island trails'), (238,'After dark'), (284,'The crossing')]
 NAMES = {
     'overture':'Victoria Harbour   維多利亞港', 'kerb':'Mong Kok   旺角',
     'flash':'Long Ping   朗屏', 'nose':'Macchina   灣仔', 'harbour':'Central   中環',
@@ -36,6 +36,9 @@ NAMES = {
     'aboard':'Mong Kok to Yau Ma Tei   旺角至油麻地', 'viaduct':'Long Ping   朗屏',
     'express':'Airport Express   機場快綫', 'mall':'Mikiki   新蒲崗', 'food':'Dragon Centre   西九龍中心',
     'offices':'Central Government Offices   政府總部', 'apartments':'Sincere House   先施大廈',
+    'tunnel':'Western Harbour Crossing   西區海底隧道',
+    'drive':'Wan Chai   灣仔    ·    Gloucester Road    /    Stewart Road',
+    'bonham':'Sai Ying Pun   西營盤    ·    Bonham Road',
     'park':'Victoria Park   維多利亞公園','trail':'Braemar Hill   寶馬山',
     'peak':'Victoria Peak   太平山', 'summit':'Red Incense Burner Summit   紅香爐峰',
     'lugard':'Lugard Road   盧吉道', 'nightfall':'Tsim Sha Tsui   尖沙咀',

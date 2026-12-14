@@ -49,10 +49,10 @@ def check(movie):
         # interaction can have several intentional paused frames.
         tight=np.where(np.asarray(cut)>.025)[0]
         still=int(max(np.diff(np.r_[-1,tight,len(cut)])))-1
-        if '--map' in shot.args.split():
+        if set(shot.args.split()) & {'--map','--city-map'}:
             # The in-game map pauses physics and sound. Only complete
             # seconds under that overlay should be silent in the clean mix.
-            close=next(t for t,key in shot.events if key=='M')
+            close=next(t for t,key in shot.events if key in ('M','A'))
             map_seconds.update(range(int(np.ceil(i/RATE)),int(i/RATE+close)))
             assert still<=round(close*RATE)
         else:

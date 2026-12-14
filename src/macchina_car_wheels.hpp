@@ -98,7 +98,7 @@ struct Wheel {
   strip(m,arc(PI+.12f,.258f),rubber(0x383639),-.042f,0,.042f,.003f,5);
   strip(m,arc(PI+.12f,.264f),rubber(0x383639),-.038f,0,.038f,.003f,5);
  }
- void wheelCentre(Mesh&m,bool rear)const{
+ void wheelCentre(Mesh&m,bool rear,Mesh* upright=nullptr)const{
   float b=halfWidth,d=b-(rear?.112f:.058f);
   Paint rim(0x1e1c20,77,.36f),spoke(0x242226,77,.33f);
   lathe(m,{{.19f,b-.028f},{.192f,b-.014f},{.188f,b-.01f},{.181f,b-.01f},
@@ -119,10 +119,10 @@ struct Wheel {
    m.rect(q,(radial+cross(n,radial)*.65f)*.021f,cross(n,radial)*.003f,ink);
   }
   vec3 caliper=hub-.033f*n+X*.123f;
-  panel(m,caliper,X*side,Y,.052f,{{-.023f,-.062f},{.005f,-.058f},{.018f,-.028f},
+  panel(upright?*upright:m,caliper,X*side,Y,.052f,{{-.023f,-.062f},{.005f,-.058f},{.018f,-.028f},
     {.019f,.029f},{.003f,.075f},{-.026f,.069f},{-.033f,.042f},{-.033f,-.031f}},
     enamel(0x3e3734,.39f),carbon(),carbon());
-  for(float y:{-.035f,.04f})stud(m,caliper-X*.009f+Y*y+n*.001f,n,.006f,steel,6);
+  for(float y:{-.035f,.04f})stud(upright?*upright:m,caliper-X*.009f+Y*y+n*.001f,n,.006f,steel,6);
   for(int k=0;k<5;k++){
    float t=k*turn/5.f+.108f;
    vec3 r(cos(t),sin(t),0),u=side*cross(Z,r);
@@ -165,7 +165,7 @@ struct Wheel {
  }
 };
 
-inline void suspension(Mesh&m,bool rear,float s){
+inline void suspension(Mesh&m,bool rear,float s,Mesh* rolling=nullptr){
  Wheel wheel(rear,s);
  const float x=wheel.c.x;
  vec3 n=Z*s;
@@ -214,6 +214,8 @@ inline void suspension(Mesh&m,bool rear,float s){
  patch(m,12,2,carbon(0x393638),[&](int i,int j){return intake(i,1.f-.093f*j,j*.002f);},true);
  patch(m,12,1,ink,[&](int i,int j){return intake(i,.814f,.004f+j*.018f);},true);
  disc(m,mouth+.022f*X,n*.028f,Y*.049f,ink,12);
- wheel.build(m,rear);
+ if(rolling){
+  wheel.tread(*rolling);wheel.sidewall(*rolling,rear);wheel.wheelCentre(*rolling,rear,&m);
+ }else wheel.build(m,rear);
 }
 } // namespace macchina::car_detail

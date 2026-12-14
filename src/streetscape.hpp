@@ -1,6 +1,7 @@
 #pragma once
 #include "pavement.hpp"
 #include "terrain.hpp"
+#include "walkway_mesh.hpp"
 
 // Road markings follow the layer and RM symbol in the Traffic Aids Drawings.
 // Labels and arrows stay geometric in world coordinates and follow the grade.
@@ -186,43 +187,89 @@ struct Build{
   }
   return n;
  }
+ // The street survey is two dimensional. Reserve only the parts of a
+ // stair or ramp that reach head height here. Keep a turning space at
+ // the foot and include the actual station aprons.
+ vector<walkway::Strip> approaches;
+ void reserveApproaches(){
+  auto k=key(map.origin);auto&net=walkway::network();
+  for(auto j:net.near(k)){
+   auto&s=net.strips[j];
+   if(!s.portal()&&!s.flight()&&s.type!=11&&!(s.flags&48))continue;
+   float a=s.a.y-db.ground(s.a),b=s.b.y-db.ground(s.b);
+   if(min(a,b)>2.55f||max(a,b)<-1.6f)continue;
+   approaches.push_back(s);
+   // A narrow circulation lane beyond the last step lets a person
+   // turn onto the pavement when the surveyed fence crosses a station
+   // forecourt. Do not remove the whole fence along a wide frontage.
+   if(s.portal()&&s.type==0){
+    auto lane=s;
+    lane.a=s.b;lane.b=db.floorPoint(s.b+s.axis()*2.57f,.137f);
+    if(abs(lane.b.y-lane.a.y)>.83f)continue;
+    lane.half=min(1.34f,s.half);
+    approaches.push_back(lane);
+   }
+  }
+ }
+ bool inApproach(vec3 p,float margin)const{
+  for(auto&s:approaches){
+   float a,b;
+   if(s.interval(p,p,margin,.82f,-2.36f,1.71f,a,b))return true;
+  }
+  return false;
+ }
+ void panel(vec3 p,vec3 q,vec3 axis,const Shape&f,bool last){
+  auto r=out(axis);
+  auto center=(p+q)*.5f;
+  auto&m=fixtures.get(center,18);
+  if(f.layer==Planter){
+   m.bar(p+Y*.24f,q+Y*.24f,.28f,.71f,{0x909286,CONCRETE});
+   m.bar(p+Y*.607f,q+Y*.607f,.32f,.074f,{0xb7b5a2,SLAB});
+   nature::shrub(m,center+Y*.56f,hash32(int((center.x+36000)*12)),.61f,6,2);
+   return;
+  }
+  Paint finish(0x999d99,METAL);
+  m.box(p+Y*.405f,axis,.066f,1.08f,.082f,finish);
+  if(last)m.box(q+Y*.405f,axis,.066f,1.08f,.082f,finish);
+  if(f.type==2){
+   for(float y:{.48f,.64f})m.bar(p+Y*y,q+Y*y,.114f,.172f,finish);
+   m.bar(p+Y*.58f,q+Y*.58f,.149f,.077f,chrome);
+  }else{
+   m.bar(p+Y*.956f,q+Y*.956f,.068f,.067f,finish);
+   m.bar(p+Y*.249f,q+Y*.249f,.041f,.047f,finish);
+   auto&detail=close.get(center,11);
+   int bars=clamp(int(round(dist(p,q)/.14f)),1,20);
+   for(int k=1;k<bars;k++){
+    auto base=mix(p,q,float(k)/bars);
+    detail.box(base+Y*.603f,axis,.023f,.707f,.027f,finish);
+   }
+   if(quality>0){
+    detail.box(p+Y*.069f,axis,.119f,.235f,.127f,{0x595d5a,METAL});
+    detail.box(p+Y*.884f,axis,.091f,.092f,.102f,chrome);
+    for(float s:{-1.f,1.f})
+     detail.box(p+Y*.87f+r*.053f*s,axis,.036f,.06f,.007f,{0xe9ddd2,PLAIN,.18f});
+   }
+  }
+ }
  void rail(const Shape&f){
   for(size_t i=1;i<f.p.size();i++){
    auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.09f)continue;
-   vec3 axis=unit(b-a),r=out(axis);
-   int n=max(1,int(round(l/2.01f)));
+   vec3 axis=unit(b-a);int n=max(1,int(round(l/2.01f)));
    for(int j=0;j<n;j++){
     auto p=seat(mix(a,b,float(j)/n)),q=seat(mix(a,b,float(j+1)/n));
-    auto center=(p+q)*.5f;
-    auto&m=fixtures.get(center,18);
-    if(f.layer==Planter){
-     m.bar(p+Y*.24f,q+Y*.24f,.28f,.71f,{0x909286,CONCRETE});
-     m.bar(p+Y*.607f,q+Y*.607f,.32f,.074f,{0xb7b5a2,SLAB});
-     nature::shrub(m,center+Y*.56f,hash32(int((center.x+36000)*12)),.61f,6,2);
-     continue;
+    walkway::Gaps gaps;
+    for(auto&s:approaches){
+     float lo,hi;
+     if(s.interval(p,q,f.layer==Planter?.38f:.17f,1.13f,-1.47f,1.71f,lo,hi))
+      gaps.add(lo,hi);
     }
-    Paint finish(0x999d99,METAL);
-    m.box(p+Y*.405f,axis,.066f,1.08f,.082f,finish);
-    if(j==n-1)m.box(q+Y*.405f,axis,.066f,1.08f,.082f,finish);
-    if(f.type==2){
-     for(float y:{.48f,.64f})m.bar(p+Y*y,q+Y*y,.114f,.172f,finish);
-     m.bar(p+Y*.58f,q+Y*.58f,.149f,.077f,chrome);
-    }else{
-     m.bar(p+Y*.956f,q+Y*.956f,.068f,.067f,finish);
-     m.bar(p+Y*.249f,q+Y*.249f,.041f,.047f,finish);
-     auto&detail=close.get(center,11);
-     int bars=clamp(int(round(dist(p,q)/.14f)),1,20);
-     for(int k=1;k<bars;k++){
-      auto base=mix(p,q,float(k)/bars);
-      detail.box(base+Y*.603f,axis,.023f,.707f,.027f,finish);
-     }
-     if(quality>0){
-      detail.box(p+Y*.069f,axis,.119f,.235f,.127f,{0x595d5a,METAL});
-      detail.box(p+Y*.884f,axis,.091f,.092f,.102f,chrome);
-      for(float s:{-1.f,1.f})
-       detail.box(p+Y*.87f+r*.053f*s,axis,.036f,.06f,.007f,{0xe9ddd2,PLAIN,.18f});
-     }
-    }
+    gaps.solid([&](float lo,float hi){
+     auto start=mix(p,q,lo),end=mix(p,q,hi);
+     if(dist(start,end)<.115f)return;
+     // Both cut ends need a post, including an opening that begins
+     // at the exact boundary between two panels.
+     panel(start,end,axis,f,j==n-1||hi<1||inApproach(end,.22f));
+    });
    }
   }
  }
@@ -304,7 +351,50 @@ struct Build{
    }
   }
  }
+ // The road mesh is already in its tile group. Cut only the raised
+ // end of a pedestrian spur, including the paired parapet instances.
+ // The replacement starts at the same section and finishes on grade.
+ void landFootways(const vector<Feature>&ways){
+  for(auto&f:ways){
+   if(f.k!=2||f.sub!=8||(f.flags&2080)!=2080)continue;
+   for(int end:{0,1}){
+    walkway::FootwayEnd spur;if(!spur.fit(f,end))continue;
+    auto&s=spur.ramp;
+    auto d=s.axis(),r=out(d),u=r*s.half;
+    float half=s.half+.14f;
+    fitout::Passage cut(s.b,spur.tip);
+    cut.limit={dist(s.b,spur.tip)+.18f,0,half,half,1.f,.336f};
+    auto extent=abs(r)*half+abs(d)*.18f;
+    cut.lo=min(s.b,spur.tip)-extent-Y*.34f;
+    cut.hi=max(s.b,spur.tip)+extent+Y;
+    cut.doorway=true;
+    vector<fitout::Passage> cuts{cut};
+    for(auto&part:roads.parts)fitout::trim(part.second.m,cuts);
+    auto&m=roads.get(s.mid(),38.f);
+    if(s.flight())walkway::treads(m,s);
+    else m.quad(s.a-u,s.a+u,s.b+u,s.b-u,walkway::paving,{0,0},{f.a,s.run()});
+    auto a=s.a-Y*.31f,b=s.b-Y*.31f;
+    m.quad(a+u,a-u,b-u,b+u,walkway::fascia);
+    m.quad(a-u,a+u,s.a+u,s.a-u,walkway::fascia);
+    for(float side:{-1.f,1.f}){
+     auto z=u*side;
+     m.quad(a+z,b+z,s.b+z,s.a+z,walkway::fascia);
+     auto p=s.a+z,q=s.b+z;
+     m.bar(p+Y*.099f,q+Y*.099f,.102f,.185f,walkway::frame);
+     m.bar(p+Y*.948f,q+Y*.73f,.079f,.076f,chrome);
+     m.bar(p+Y*.574f,q+Y*.51f,.049f,.052f,chrome);
+     int n=max(1,int(ceil(s.run()/1.48f)));
+     for(int i=0;i<=n;i++){
+      float t=float(i)/n,h=mix(.948f,.73f,t);
+      m.box(mix(p,q,t)+Y*(h*.5f),d,.069f,h,.067f,walkway::frame);
+     }
+    }
+   }
+  }
+ }
  void create(const vector<Feature>&ways){
+  landFootways(ways);
+  reserveApproaches();
   for(auto&f:map.paths){
    if(f.layer<=3)patch(f);
    else if(f.layer==PaintLine||f.layer==YellowBox)line(f);
@@ -312,6 +402,8 @@ struct Build{
   }
   for(auto&f:map.marks){
    auto p=seat(f.p);
+   if((f.layer==Lamp||f.layer==Signal||f.layer==NamePlate||f.layer==Tree)&&
+      inApproach(p,f.layer==Tree?f.radius+.28f:.16f))continue;
    switch(f.layer){
     case Arrow:symbol(f);break;
     case Signal:signal(f);break;

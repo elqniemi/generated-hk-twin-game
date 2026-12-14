@@ -1,5 +1,29 @@
 #pragma once
 #ifdef __EMSCRIPTEN__
+// GLFW's browser backend delivers CSS pixels but reports window sizes in
+// drawing-buffer units. Convert absolute coordinates at the event, independent
+// of the render scale, device pixel ratio, browser zoom and letterboxing.
+static Harbour* webGame=nullptr;
+// Browsers deliver IME commits and clipboard text outside GLFW keypress.
+// Refresh the 280k-entry directory only once at the end of the string.
+extern "C" EMSCRIPTEN_KEEPALIVE void harbourText(int scalar){
+ if(!webGame||!webGame->searching())return;
+ if(scalar<0)webGame->searchChanged();
+ else webGame->type(u32(scalar),false);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void harbourInput(int kind,double x,double y,double dx,double dy){
+ if(!webGame)return;
+ auto&g=*webGame;
+ if(g.ui.panel==PLAY){
+  if(kind==0)g.look({float(dx),float(dy)});
+ }else{
+  int w,h;glfwGetWindowSize(g.win,&w,&h);
+  g.cursor(x*w,y*h);
+  if(kind==1||kind==2)g.button(kind==1?GLFW_PRESS:GLFW_RELEASE);
+  if(kind==4)g.drag=g.dragged=g.click=false;
+ }
+ if(kind==3)g.wheel(float(dy));
+}
 // The browser and the desktop client use the same synthesizer. Queue short
 // stereo buffers while the GPU renders, avoiding a separate audio asset pack.
 EM_JS(int, audioNeeded, (int enabled), {
@@ -36,6 +60,44 @@ void webFrame(void*p){
   if(EM_ASM_INT({const p=Module['lockReleased'];Module['lockReleased']=0;return p|0;})&&game.ui.panel==PLAY)
    game.panel(MENU);
   game.render();
+  static int scaleState=-1;
+  int scale=int(game.r.ratio*100+.5f)+(game.scaling.automatic?1000:0);
+  if(scale!=scaleState){
+   scaleState=scale;
+   EM_ASM({
+    document.body.dataset.scale=String($0%1000);
+    document.body.dataset.adaptive=$0>=1000?'on':'off';
+   },scale);
+  }
+  auto&map=game.ui.atlas;
+  static int lastPreview=-1;
+  int preview=game.ui.panel!=ATLAS||!map.itinerary.open()?0:map.itinerary.motor?3:map.itinerary.train?2:1;
+  if(preview!=lastPreview){
+   lastPreview=preview;
+   EM_ASM({document.body.dataset.directions='none walk mtr drive'.split(' ')[$0];},preview);
+  }
+  int id=game.ui.panel==MAP?game.ui.selected:game.ui.panel==ATLAS&&map.selected.rail()?map.selected.index:game.player.mode;
+  static string point,destination;
+  static int car=-2,bookmarks=-1;
+  int driving=game.drive.active?game.drive.view+1:game.drive.parked?4:game.profile.discovered?0:-1;
+  int saved=int(game.profile.saved.size());
+  if(car!=driving||bookmarks!=saved){
+   car=driving;bookmarks=saved;
+   EM_ASM({
+    document.body.dataset.vehicle='locked ready chase cockpit nose parked'.split(' ')[$0+1];
+    document.body.dataset.saved=String($1);
+   },driving,saved);
+  }
+  if(point!=map.selected.title||destination!=map.nav.goal.title){
+   point=map.selected.title;destination=map.nav.goal.title;
+   EM_ASM({document.body.dataset.selection=UTF8ToString($0);document.body.dataset.waypoint=UTF8ToString($1);},
+    point.c_str(),destination.c_str());
+  }
+  static int lastId=-2;
+  if(id!=lastId){
+   lastId=id;
+   EM_ASM({document.body.dataset.station=UTF8ToString($0);},id<0?"":db.stations.at(id).code.c_str());
+  }
   if(game.frame==1)EM_ASM({Module['showGame']();});
   int needed=audioNeeded(game.sound.enabled&&game.ui.panel==PLAY);
   if(needed){

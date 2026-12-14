@@ -32,7 +32,7 @@ struct NightLighting{
   dark=dark*dark;
   vec3 right=unit(cross(c.dir,Y),X),up=unit(cross(right,c.dir),Y);
   sprites.clear();
-  const float reach=r.quality==2?2460.f:1510.f;
+  const float reach=r.quality==3?3150.f:r.quality==2?2460.f:1510.f;
   auto bulb=[&](vec3 p,u32 color,float glow,float l,float minRange){
    vec3 v=p-c.eye;
    float z=dot(v,c.dir);

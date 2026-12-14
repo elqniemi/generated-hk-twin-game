@@ -30,6 +30,9 @@ class Scene:
     events:tuple=()
     path:tuple=()
     hud:bool=False
+    quality:int=2
+    driving:str=''
+
 
     @property
     def count(self):
@@ -54,6 +57,14 @@ class Scene:
             for i in np.flatnonzero(mask):keys[i]+=buttons
         for time,button in self.events:
             keys[round(time*RATE)]+=button
+        if self.driving:
+            # One key state per 100 ms. Resample on the 120 Hz physics
+            # clock, preserving every steering and throttle transition.
+            pulses=''.join(v*12 for v in self.driving)
+            stride=120//RATE
+            assert len(pulses)>=(self.count-1)*stride
+            for i in range(1,self.count):
+                keys[i]=(keys[i] or '-')+'/'+pulses[(i-1)*stride:i*stride]
         extra=None
         if self.path:
             position=sample(self.path)
@@ -79,7 +90,8 @@ class Scene:
         angles={'skyline':128,'harbour':109,'coda':95,'lugard':112,'homes':122,
                 'run':121,'nightfall':119,'kerb':103,'retail':100,'courtyard':109,
                 'entrance':97,'sham':92,'trail':95,'threshold':90,
-                'machine':92,'detail':88,'coffee':87,'lounge':86,'speaker':91}
+                'machine':92,'detail':88,'coffee':87,'lounge':86,'speaker':91,
+                'drive':105,'bonham':89,'tunnel':108}
         if self.name in angles:args+=['--shutter',str(angles[self.name])]
         if self.path:
             args+=['--at',*map(str,self.path[0][1:6]),'--drone']
@@ -107,21 +119,25 @@ def edit():
               [(0,2.4,1,0,''),(2.4,4.6,1,0,'S'),(4.6,6.3,1,0,'Q'),(6.3,7.12,1,0,'SC'),
                (7.12,9.25,1,0,'S'),(9.25,12.35,.86,0,'')],[(3.19,'J'),(8.14,'J')],hud=True),
         Scene('retail',6,'--ground 542 -146 2.45 .147 --weather 1 --time 36',
-              [(0,-.03,.22,57),(2.7,-.43,-.11,53),(6,-.89,-.128,48)],[(0,6,.22,.52,'')]),
+              [(0,-.03,.22,57),(2.7,-.43,-.11,53),(6,-.89,-.128,48)],[(0,6,.22,.52,'')],quality=3),
         flight('courtyard',4,[(0,515,65,11,-1.68,-.5,53),(1.6,516,60,8,-1.6,-.259,53),
                              (6,522,50,-1,-1.459,.137,58)]),
         Scene('archive',8,'--ground 553.4 -94.83 -.176 .163 --weather 0 --camcorder --time 68.38',
               [(0,0,0,44),(3,.11,-.133,54),(6,-.69,-.118,49),(8,-.973,-.103,51)],[(0,4,.65,-.04,'')]),
-        Scene('sham',6,'--ground -215 -1407 1.74 .29 --weather 1',
-              [(0,-.33,.092,52),(3.4,.011,-.203,50),(6,.882,-.26,57)],[(0,4,0,.49,'')]),
-        Scene('entrance',9,'--station MOK --street --guide --weather 1',
-              [(0,0,.05,66),(1.32,0,-.19,64),(3.1,0,-.52,65),(4.5,0,-.17,66),(7,0,-.09,67),(9,1.56,-.11,66)],
-              [(0,7.68,.74,0,'')],hud=True),
+        Scene('sham',3,'--ground -215 -1407 1.74 .29 --weather 1',
+              [(0,-.33,.092,52),(2,.011,-.203,50),(3,.363,-.26,57)],[(0,3,0,.49,'')],quality=3),
+        Scene('bonham',3,'--station SYP --exit C --weather 1',
+              [(0,0,.135,66),(1,0,-.153,67),(2.3,.005,-.322,66),(3,.22,-.28,62)],
+              [(0,3,.755,0,'')],quality=3),
+        Scene('entrance',9,'--station MOK --exit A2 --guide --weather 1',
+              [(0,0,.05,66),(1.32,0,-.19,64),(3.1,0,-.52,65),(4.5,0,-.17,66),(7,0,-.09,67),(9,.33,-.104,66)],
+              [(0,8.74,.74,0,'')],hud=True),
         Scene('passage',7,'--at 467.82 -4.45 -128.965 2.949 -.04 --layer MOK',
               [(0,0,0,65),(1.8,-.012,.046,64),(3,.01,.095,61),(7,.296,.02,65)],[(0,7,.862,0,'')]),
         Scene('crossing',6,'--station NAC --line TCL --platform 4 --dwell 8',
               [(0,-.5,.11,61),(2.2,-.06,.02,61),(6,1.09,-.028,60)],[(0,2,.61,0,'')]),
-        Scene('network',4,'--station MOK --line TWL --platform 2 --map --to YMT --dwell 6.25',events=[(0.,'Z'),(3.21,'M')],hud=True),
+        Scene('network',4,'--station MOK --line TWL --platform 2 --city-map --waypoint YMT --via-mtr --dwell 6.25',
+              events=[(0.,'Z'),(3.21,'A')],hud=True),
         Scene('aboard',32,'--station MOK --line TWL --platform 2 --dwell 7',
               [(0,.028,-.02,65),(2,1.055,-.03,65),(3.095,1.425,-.05,67),(4.026,1.15,-.086,66),
                (5.36,-.448,.01,64),(8.27,-.452,.046,63),(10.7,-1.23,.035,62),
@@ -142,8 +158,9 @@ def edit():
         Scene('apartments',7,'--place home --room living',[(0,-.393,.012,65),(3,.044,-.035,67),(7,.833,-.08,63)],
               [(0,3.8,.167,0,'')]),
         *gallery(),
-        Scene('park',6,'--ground 2525 4005 -.619 -.076 --weather 1',
-              [(0,.2,-.02,54),(3.2,-.085,.03,57),(6,-.51,.1,61)],[(0,6,.77,.081,'')]),
+        drive(),
+        Scene('park',3,'--ground 2525 4005 -.619 -.076 --weather 1',
+              [(0,.2,-.02,54),(1.55,-.085,.03,57),(3,-.37,.1,61)],[(0,3,.77,.081,'')]),
         Scene('trail',8,'--place braemar',[(0,.045,-.081,66),(1.24,.13,-.19,67),(1.93,.77,-.026,68),(2.65,.71,.084,67),
                 (3.45,.052,.059,66),(6.16,.093,.132,67),(8,-.01,.128,64)],
               [(0,4,1,0,''),(4,8,1,0,'S')],[(5.25,'J')]),
@@ -159,8 +176,9 @@ def edit():
               [(0,0,0,56),(.62,-.13,.052,57),(2.6,-1.429,.168,62),(5,-1.59,.219,65)],
               [(1.26,4.92,.563,-.08,'')]),
         flight('monsoon',3,[(0,629,12,2968,-.65,.046,52),(7,576,16,2892,-.935,.137,57)]),
-        Scene('windows',6,'--station MOK --line TWL --platform 2 --ride 7 --camcorder --yaw .19',
-              [(0,0,.13,52),(3,-.58,.08,58),(6,-1.63,-.044,55)]),
+        tunnel(),
+        Scene('windows',2,'--station MOK --line TWL --platform 2 --ride 7 --camcorder --yaw .19',
+              [(0,-.52,.092,53),(2,-1.38,-.012,55)]),
         flight('clock',4,[(0,600,9,2847,-.824,.14,47),(6,520,14,2896,-.922,.097,47)]),
         flight('homes',1,[(0,-11947,31,-17724,2.95,-.47,55),(4,-11936,16,-17668,2.963,-.23,63)]),
         Scene('signal',6,'--ground -541.97 4143.6 1.52 .097 --weather 1',
@@ -195,17 +213,39 @@ def gallery():
               [(0,7.23,.222,0,'')],hud=True),
         cafe('machine',[(0,15.87,1.308,3.447,12.77,.758,1.474,50),
                           (3.9,13.42,1.635,3.975,12.444,.581,1.43,53),
-                          (8,10.51,1.282,4.037,12.391,.644,1.458,57)]),
-        cafe('detail',[(0,12.085,1.069,2.44,12.146,.626,1.57,46),
-                         (4,13.29,1.153,2.57,12.50,.802,1.55,43)]),
+                          (6,10.51,1.282,4.037,12.391,.644,1.458,57)]),
         cafe('lounge',[(0,17.74,1.423,2.547,15.48,1.125,2.42,45),
-                         (2.9,17.45,1.532,3.94,14.01,1.046,4.21,52),
-                         (6,17.23,1.568,6.17,13.7,1.205,6.199,58)]),
+                         (1.7,17.45,1.532,3.94,14.01,1.046,4.21,52),
+                         (3.5,17.23,1.568,6.17,13.7,1.205,6.199,58)]),
         cafe('coffee',[(0,13.8,1.599,2.981,13.68,1.459,8.885,46),
-                         (5,13.444,1.526,4.12,13.593,1.572,8.949,47)]),
-        cafe('speaker',[(0,11.117,1.41,6.5,11.747,1.329,8.38,41),
-                          (5,11.407,1.557,6.231,13.903,1.419,8.485,53)]),
+                         (3.5,13.444,1.526,4.12,13.593,1.572,8.949,47)]),
     ]
+
+def tunnel():
+    # The northbound approach is played from a standstill. The edit picks it
+    # up 4.2 seconds later and carries one unbroken take into the lit tube.
+    # Rehearse again with tools/drive_takes.cpp 32 and select west-n.
+    keys="8888888888888788888888888888888888785757584575848558575584585584855755848548558458"
+    return Scene('tunnel',4,'--place macchina --enter --drive-route west-n --car-view 0 --weather 2 --time 2 --drive-lead '+keys[:42],
+        [(0,-.086,.034,62),(1.2,-.038,-.023,65),(4,.076,.01,64)],
+        quality=3,driving=keys[42:])
+
+def drive():
+    # The same recorded Wan Chai run as the driving regression. Start
+    # inside Macchina, press E, switch through all three views, then follow the
+    # left turn from Gloucester Road onto Stewart Road in chase view.
+    keys=("888888888888888888888756585558555855558554865585555855855558555584595555"
+          "855855558556575585555855855555865755585552253222285558545444777777778989"
+          "895868545222252128658544447447777777789899986554855485558555955585455855"
+          "685557555856585458555855549555855585555855855555855855558556755558558555"
+          "585555855585567555522522225285585444474777777878899889552252215238554554"
+          "754477877777878888955855558555855558555855585555855585558555252225222585"
+          "5855465")
+    return Scene('drive',18,'--place macchina --enter --seed 852 --time 2 --weather 1 --pin 1256 4425',
+        [(0,-.154,.02,59),(1.6,-.206,-.048,63),(4.5,0,.03,65),(6,0,.03,65),
+         (10,0,.03,64),(12,0,.03,64),(15.6,0,.056,66),(18,.165,.075,63)],
+        events=[(0,'E'),(5.5,'C'),(10,'C'),(12,'C')],hud=True,quality=3,driving=keys)
+
 
 def make(s,opts):
     mode='proof' if opts.proof else 'clips'
@@ -241,7 +281,7 @@ def make(s,opts):
             command=[sys.executable,ROOT/'tools/film.py','--binary',opts.binary,'--size','1920','1080',
                      '--fps',str(RATE),'--trace','--intermediate','--track',steps]
             if s.hud:command+=['--hud']
-            command+=[dest,'--','--quality','2','--scale','1',*args]
+            command+=[dest,'--','--quality',str(s.quality),'--scale','1',*args]
             sp.run(command,check=True,stdout=out,stderr=out)
     print('Ready',name,dest.stat().st_size,flush=True)
 

@@ -98,11 +98,11 @@ def candidate(code,door,walks,actual,roots):
     return 17+.23*abs(width-4),(p,q,axis,np.clip(width,2.38,6.1),0,0,0,label,clearance,0)
 
 def build(verbose=False):
+    from scipy.spatial import cKDTree
     tiles=defaultdict(bytearray)
     counts=Counter()
     for i,line in enumerate(Path('data/stations.txt').read_text().splitlines()):
         code=line.split('\t')[0]
-        if code not in PODIUM:continue
         features=list(read('metro',i,0))
         doors=[f for f in features if f[0]==10 and f[1]==1]
         assert doors,code
@@ -110,20 +110,38 @@ def build(verbose=False):
         keys={tile(p[0,0],p[0,2]) for *_,p,_ in doors}
         keys=sorted({(x+j,z+k) for x,z in keys for j in range(-1,2) for k in range(-1,2)})
         actual=[item for key in keys for item in links(*key)]
+        tree=cKDTree([item[3] for item in actual]) if actual else None
+        inside=np.asarray([a for a,b in walks])
         options=[]
         for door in doors:
             p=door[7][0]
-            roots=[a for a,b in walks if norm(a-p)<15.8]
-            options.append(candidate(code,door,walks,actual,roots))
-        score,(p,q,n,width,kind,flags,uid,label,delta,offset)=min(options,key=lambda r:r[0])
-        # Include the observed connection point and source route id in the
-        # pack, even though the constructed floor uses the opening's axis.
-        typ=4 if delta<-2.9 or kind==4 else 2 if kind==2 else 1
-        counts[typ]+=1
-        counts['anchored' if kind else 'inferred']+=1
-        tiles[i,0]+=record(17,uid,[p,q,p+n],typ,kind|(flags<<8),width,delta,label)
-        if verbose:print(code,label,'type',typ,'route',kind,'dh',round(delta,1),'span',round(norm(p-q),2),'offset',round(offset,2),'score',round(score,2))
-    assert len(tiles)==len(PODIUM)
+            roots=inside[np.linalg.norm(inside-p,axis=1)<15.8]
+            local=[actual[j] for j in sorted(tree.query_ball_point(p,17.1))] if tree else []
+            options.append(candidate(code,door,walks,local,roots))
+
+        def emit(opt,extra=False):
+            score,(p,q,n,width,kind,flags,uid,label,delta,offset)=opt
+            # Include the observed connection point and source route id in
+            # the pack, even if the constructed floor uses the opening axis.
+            typ=4 if delta<-2.9 or kind==4 else 2 if kind==2 else 1
+            counts[typ]+=1
+            counts['anchored' if kind else 'inferred']+=1
+            tiles[i,0]+=record(17,uid,[p,q,p+n],typ,kind|(flags<<8)|(int(extra)<<15),width,delta,label)
+            if verbose:print(code,label,'type',typ,'route',kind,'dh',round(delta,1),'span',round(norm(p-q),2),'offset',round(offset,2),'score',round(score,2))
+
+        # Preserve the preferred landing of a station reached by an indoor
+        # concourse. Also carry one fitted alternative for *each* named
+        # exit. Metro::load chooses the survey edge at ground level first.
+        if code in PODIUM:
+            emit(min(options,key=lambda r:r[0]))
+        for label in sorted({door[6] for door in doors}):
+            variants=[j for j,door in enumerate(doors) if door[6]==label]
+            def cost(j):
+                score,(_,_,_,_,_,_,_,_,delta,_)=options[j]
+                return score+(len(doors[j][7])<3)*7+.018*abs(delta)
+            choice=min(variants,key=cost)
+            emit(options[choice],True)
+    assert len(tiles)==98
     print(counts)
     pack('data/access.hk',tiles)
 

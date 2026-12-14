@@ -2,6 +2,7 @@
 #include "interiors.hpp"
 #include "places.hpp"
 #include "journey.hpp"
+#include "entrances.hpp"
 #include <cctype>
 const u32 paper=0xf5f4e9,muted=0xa7bbc5,ink=0x0b1621,amber=0xffce52,red=0xe34847,mint=0x79ebce;
 const map<string,string> lineNames={{"AEL","Airport Express"},{"TWL","Tsuen Wan"},{"KTL","Kwun Tong"},{"ISL","Island"},{"TML","Tuen Ma"},{"EAL","East Rail"},{"DRL","Disneyland Resort"},{"TKL","Tseung Kwan O"},{"TCL","Tung Chung"},{"SIL","South Island"}};
@@ -71,36 +72,58 @@ struct Canvas{
  }
 };
 #include "directory_map.hpp"
-enum Panel{PLAY,MAP,MENU,PLACES,FINDER};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY};
+enum Panel{PLAY,MAP,MENU,PLACES,FINDER,ATLAS,FLOORPLAN};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE};
+#include "compass.hpp"
+#include "floor_map.hpp"
+#include "walking_hud.hpp"
 struct Interface:Canvas{
+ CityMap atlas;
+ FloorMap indoorMap;
  Journey journey;
  bool frameRoute=false;
  Panel panel=PLAY;Action action=NONE;bool debug=false,hidden=false,editSeed=false;
  float zoom=.025f,scroll=0;int selected=0,departure=0,spot=0;
  const Railway*network=nullptr;
  string filter="",query="",seedInput="852",toast="";float until=0;
+ bool exitMenu=false;
+ string exitChoice;
  vec2 pan{0,0};int hoverStation=-1;
  float fps=0,now=0;int frameNo=0;
  void notify(string t,float seconds=3){toast=t;until=now+seconds;}
  void showMap(int station){
-  selected=station;filter=query="";panel=MAP;scroll=0;departure=0;
+  selected=station;filter=query=exitChoice="";panel=MAP;scroll=0;departure=0;exitMenu=false;
   fit();
  }
  void fit(){
   frameRoute=false;
-  zoom=min((w-450)/34250.f,(h-224)/32600.f);pan={-6400,-6330};
+  zoom=min((w-477)/33900.f,(h-193)/32600.f);pan={-7800,-7410};
+ }
+ static string stationKey(string s){
+  s=upper(s);
+  s.erase(std::remove_if(s.begin(),s.end(),[](char c){return c==' '||c=='-'||c=='.'||c=='\'';}),s.end());
+  return s;
+ }
+ string exitQuery(int j){
+  if(query.empty())return {};
+  auto&s=db.stations[j];auto q=stationKey(query);
+  for(auto prefix:{s.code,stationKey(s.en),s.zh}){
+   if(q.size()<=prefix.size()||q.compare(0,prefix.size(),prefix))continue;
+   auto name=q.substr(prefix.size());if(name.rfind("EXIT",0)==0)name.erase(0,4);
+   if(!name.empty()&&entrances.byName(j,name))return name;
+  }
+  return {};
  }
  vector<int> matches(){
-  vector<int> choices;
+  vector<int> choices;auto q=stationKey(query);
   for(int j=0;j<int(db.stations.size());j++){
    auto&s=db.stations[j];if(filter.size()&&s.lines.find(filter)==string::npos)continue;
-   if(query.size()&&upper(s.code+" "+s.en+" "+s.zh).find(upper(query))==string::npos)continue;
+   if(!q.empty()&&stationKey(s.code+"|"+s.en+"|"+s.zh).find(q)==string::npos&&exitQuery(j).empty())continue;
    choices.push_back(j);
   }
   return choices;
  }
- vec2 mapCenter()const{return {(w+322)*.5f,(h-50)*.5f};}
+ vec2 mapCenter()const{return {(w+322)*.5f,(h-96)*.5f};}
  vec2 mapAt(vec3 p)const{return mapCenter()+(flat(p)-pan)*zoom;}
  void wheel(float amt){
   if(panel!=MAP)return;
@@ -109,7 +132,7 @@ struct Interface:Canvas{
   float before=zoom;zoom=clamp(zoom*pow(1.18f,amt),.011f,.63f);pan+=a*(1/before-1/zoom);
  }
  void choose(int i,bool focus){
-  selected=i;departure=0;
+  selected=i;departure=0;exitChoice=exitQuery(i);exitMenu=false;
   if(network&&!filter.empty()){
    auto&deps=network->departures.at(i);
    for(size_t n=0;n<deps.size();n++)if(network->services[deps[n].line].line==filter){departure=n;break;}
@@ -208,6 +231,8 @@ struct Interface:Canvas{
  }
  void mapScreen(City&city,Walker&player){
   auto&rail=city.rail;network=&rail;
+  bool popupPressed=click&&exitMenu;
+  if(exitMenu)click=false;
   const float side=322;
   int origin=Journey::source(rail,player.mode,player.p);
   auto proposed=Journey::plan(rail,origin,selected,player.p,player.mode<0);
@@ -243,7 +268,7 @@ struct Interface:Canvas{
    dot(p,rad+1.25f,ink);dot(p,rad,paper);if(rad>4)dot(p,rad*.48f,ink);
    float d=distance(p,mouse);if(d<best){best=d;hoverId=j;}
   }
-  if(hoverId>=0&&click&&mouse.x>side&&mouse.y<lower-1)choose(hoverId,false);
+  if(hoverId>=0&&click&&mouse.x>side&&mouse.y<lower-1)choose(hoverId,true);
   hoverStation=hoverId;
   vector<vec4> labels={{side,0,side+255,61},{w-70,12,w,proposed.active()?243.f:202.f}};
   // Reserve the station symbols first, then fit each label on a free side.
@@ -253,8 +278,10 @@ struct Interface:Canvas{
    auto&s=db.stations[j];
    if(filter.empty()||s.lines.find(filter)!=string::npos)reserved.push_back(mapAt(s.platform));
   }
-  auto name=[&](int i,bool important){
+  std::set<int> labelled;
+  auto name=[&](int i,bool important,bool landmark=false){
    if(i<0)return;auto&s=db.stations[i];auto p=mapAt(s.platform);
+   if(!labelled.insert(i).second)return;
    if(p.x<side||p.x>w+1||p.y<14||p.y>lower-4)return;
    if(!filter.empty()&&s.lines.find(filter)==string::npos)return;
    float fs=important?17.f:14.f;float widthPx=width(s.en)*fs;
@@ -269,6 +296,16 @@ struct Interface:Canvas{
     if(!important)for(auto q:reserved)if(q.x>x-8&&q.x<x+widthPx+8&&abs(q.y-y)<13)ok=false;
     if(ok){base={x,y};placed=true;break;}
    }
+   if(!placed&&landmark){
+    for(int ring=1;ring<=3&&!placed;ring++)for(float a:{-1.f,1.f})for(float b:{-1.f,1.f}){
+     float x=p.x+(a<0?-widthPx-14:14),y=p.y+b*(10+ring*17);
+     if(x<side+6||x+widthPx>w-7||y<14||y>lower-14)continue;
+     bool ok=true;
+     for(auto l:labels)if(x<l.z+5&&x+widthPx>l.x-5&&y>l.y-10&&y<l.w+10)ok=false;
+     for(auto q:reserved)if(q.x>x-8&&q.x<x+widthPx+8&&abs(q.y-y)<13)ok=false;
+     if(ok&&!placed){base={x,y};placed=true;line(p,{a<0?x+widthPx:x,y},1.2f,muted,.85f);}
+    }
+   }
    if(!placed&&!important)return;
    if(!placed)base={clamp(p.x+12,side+8,w-12-widthPx),clamp(p.y-17,14.f,lower-14)};
    float x=base.x,y=base.y;
@@ -276,9 +313,12 @@ struct Interface:Canvas{
    if(important){dot(p,9,amber);dot(p,5,ink);}
    round(x-3,y-(important?12:9),widthPx+7,important?24:18,4,0x0b1c28,important?.98f:.79f);
    text(x,y,fs,s.en,important?amber:paper);
+   if(hit(x-3,y-10,widthPx+7,20))choose(i,true);
   };
   if(hoverId!=selected)name(hoverId,true);
   name(selected,true);
+  for(auto code:{"CEN","TST","ADM","HOK","SYP","MOK","CAB","AIR","HUH","KOT","TUC","WAC","TWW","WKS"})
+   name(db.ids.at(code),false,true);
   for(auto&leg:proposed.legs){
    int id=leg.start(rail).station;
    if(id!=hoverId&&id!=selected)name(id,false);
@@ -298,7 +338,7 @@ struct Interface:Canvas{
   round(17,79,side-34,39,7,0x223541);
   dot({35,97},7,muted);dot({35,97},5,0x223541);line({39,101},{44,106},2,muted);
   text(56,99,16,query.empty()?"Type a station name or code":query,query.empty()?muted:paper,224);
-  if(!query.empty()){center(284,99,18,"×");if(hit(263,80,40,38)){query="";scroll=0;}}
+  if(!query.empty()){center(284,99,18,"×");if(hit(263,80,40,38)){query=exitChoice="";scroll=0;}}
   int slot=0;
   for(auto&[code,n]:lineNames){
    float x=17+(slot%5)*58.f,y=128+(slot/5)*31.f;
@@ -333,7 +373,9 @@ struct Interface:Canvas{
    if(click&&over)choose(i,true);
   }
   rect(15,h-43,side-30,1,0x354854);
-  text(18,h-23,13,"SCROLL LIST    /    DRAG MAP    /    ESC",muted);
+  if(button(16,h-39,41,33,"‹"))scroll=max(0.f,scroll-visible);
+  if(button(side-57,h-39,41,33,"›"))scroll+=visible;
+  center(side*.5f,h-23,14,choices.empty()?"No matches":integer(int(scroll)+1)+"  –  "+integer(min(int(choices.size()),int(scroll)+visible))+"   /   "+integer(choices.size()),muted);
   tripPreview(rail,proposed,player.mode>=0);
   auto&st=db.stations[selected];auto&deps=rail.departures[selected];
   if(deps.empty()){text(side+24,h-50,18,"No platform service");return;}
@@ -341,14 +383,32 @@ struct Interface:Canvas{
   auto ref=deps[departure];auto&svc=rail.services[ref.line];auto&stop=svc.stops[ref.index];
   rect(side,h-96,w-side,96,0x0d1a26,.98f);
   rect(side,h-96,w-side,3,lineColor(svc.line));
-  text(side+21,h-66,23,st.en+"   "+st.zh,paper,w-side-389);
+  text(side+21,h-66,23,st.en+"   "+st.zh,paper,w-side-468);
   string number=stop.number.empty()?"Platform":("Platform "+stop.number);
   string detail=svc.line+"  /  "+number+"  ·  "+(ref.index+1==int(svc.stops.size())?"Terminus":svc.terminal());
-  text(side+21,h-33,16,detail,muted,w-side-387);
-  if(button(w-362,h-67,42,41,"‹"))departure=(departure+int(deps.size())-1)%deps.size();
-  if(button(w-315,h-67,42,41,"›"))departure=(departure+1)%deps.size();
-  if(button(w-260,h-67,103,41,"Street"))action=STREET;
+  text(side+21,h-33,16,detail,muted,w-side-467);
+  if(button(w-442,h-67,40,41,"‹"))departure=(departure+int(deps.size())-1)%deps.size();
+  if(button(w-397,h-67,40,41,"›"))departure=(departure+1)%deps.size();
+  if(button(w-346,h-67,85,41,"Exits",false,exitMenu))exitMenu=true;
+  if(button(w-255,h-67,98,41,exitChoice.empty()?"Street":"Exit "+exitChoice))action=STREET;
   if(button(w-148,h-67,129,41,"Go to platform",true))action=TRAVEL;
+  if(exitMenu){
+   const auto&rows=entrances.rows(selected);
+   float x=w-392,y=h-103-85-43*ceil(rows.size()/5.f);
+   round(x-5,y-4,370,h-y-88,10,0x030b11,.68f);
+   round(x,y,360,h-y-96,8,0x152a39);
+   text(x+17,y+24,18,st.en+"   /   Exits",paper,294);
+   center(x+337,y+24,19,"×");
+   if(popupPressed){exitMenu=false;click=true;}
+   for(int i=0;i<int(rows.size());i++){
+    const auto&e=rows[i];float a=x+14+i%5*67,b=y+48+i/5*43;
+    if(button(a,b,62,37,e.label+(e.grade<4?" *":""),false,e.label==exitChoice)){
+     exitChoice=e.label;action=STREET;
+    }
+   }
+   text(x+15,h-117,13,"Choose an exit   ·   * Platform walk unverified",muted,329);
+   click=false;
+  }
  }
  Directory directory;
  DirectoryMap neighbourhood;
@@ -420,9 +480,10 @@ struct Interface:Canvas{
   }else{
    icon(left+31,base+96,10);text(left+51,base+96,16,station.en+"   "+station.zh+"    ·    "+neighbourhood.distanceText(dist(v.p,station.street)),muted,cw-83);
   }
-  float bw=(cw-52)*.5f;
-  if(button(left+20,base+125,bw,44,"Street   ·   Shift + Enter"))action=FINDSTREET;
-  if(button(left+32+bw,base+125,bw,44,"Go inside   ·   Enter",true))action=FINDENTRY;
+  float bw=(cw-64)/3;
+  if(button(left+20,base+125,bw,44,"Set waypoint"))action=DIRPIN;
+  if(button(left+32+bw,base+125,bw,44,"Street"))action=FINDSTREET;
+  if(button(left+44+2*bw,base+125,bw,44,"Go inside",true))action=FINDENTRY;
  }
  void placeScreen(){
   rect(0,0,w,h,0x0b1621);
@@ -455,16 +516,18 @@ struct Interface:Canvas{
   text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
   text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
- void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone){
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale){
   rect(0,0,w,h,0x06121c,.76f);
   float x=w*.5f-391,y=h*.5f-294;
   round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
   icon(x+51,y+45,23);text(x+91,y+35,30,"Harbour   香港");text(x+92,y+64,14,"HONG KONG    /    WORLD SETTINGS",muted);
+  if(button(x+474,y+25,141,40,driving?"Park the car":"City map"))action=driving?CALLCAR:OPENATLAS;
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
-  text(x+28,y+119,16,"EXPLORATION",amber);
-  static vector<pair<string,string>> keys={{"W A S D","Walk"},{"Mouse","Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / P / L","Rail / Places / Buildings"},{"G","Guide to exit or station"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R","Return to street"}};
+  text(x+28,y+119,16,driving?"McLAREN":"EXPLORATION",amber);
+  static vector<pair<string,string>> keys={{"W A S D / Mouse","Walk / Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
+  static vector<pair<string,string>> carKeys={{"W / S","Throttle / Brake or reverse"},{"A / D","Steer left / right"},{"Space","Handbrake"},{"C","Chase / Cockpit / Nose"},{"Mouse","Look around"},{"E / U","Park and exit"},{"R","Recover on a clear lane"},{"M / K","City map / Rail network"},{"J","End route"},{"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone (park first) / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"N","Toggle sound"}};
   int row=0;
-  for(auto&[key,action]:keys){
+  for(auto&[key,action]:driving?carKeys:keys){
    float v=y+149+row++*25;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
   }
   float a=x+419;rect(x+393,y+112,1,403,0x364853);
@@ -475,9 +538,12 @@ struct Interface:Canvas{
   if(button(a+210,y+138,116,40,"Regenerate"))action=APPLY;
   text(a,y+205,16,"SKY & WEATHER",amber);
   for(int i=0;i<5;i++)if(button(a+(i%3)*112.f,y+219+(i/3)*37.f,105,34,skies[i],false,weather==i)){option=i;action=WEATHER;}
-  text(a,y+311,16,"RENDER QUALITY",amber);
-  const string levels[]={"Fast","Balanced","High"};
-  for(int i=0;i<3;i++)if(button(a+i*112.f,y+325,105,33,levels[i],false,quality==i)){option=i;action=QUALITY;}
+  text(a,y+308,16,"QUALITY",amber);
+  if(button(a+95,y+295,100,26,"Auto 30",false,autoScale))action=AUTOSCALE;
+  if(button(a+201,y+295,125,26,"Scale "+integer(int(ratio*100+.5f))+"%"))action=CYCLESCALE;
+  const string levels[]={"Fast","Balanced","High","Ultra"};
+  const int widths[]={65,99,69,75};float start=a;
+  for(int i=0;i<4;i++){if(button(start,y+325,widths[i],33,levels[i],false,quality==i)){option=i;action=QUALITY;}start+=widths[i]+6;}
   text(a,y+380,16,"VIEWPOINT",amber);
   if(button(a,y+395,104,33,"Eyes",false,viewMode==0&&!drone)){option=0;action=LENS;}
   if(button(a+111,y+395,105,33,"Camcorder",false,viewMode==1)){option=1;action=LENS;}
@@ -487,52 +553,28 @@ struct Interface:Canvas{
   if(button(a+129,y+438,36,32,"+")){option=4;action=FIELD;}
   if(button(a+177,y+438,150,32,"Sway   "+integer(int(bob*100))+"%"))action=BOB;
   if(button(a,y+481,97,32,mutedAudio?"Sound off":"Sound on"))soundToggle=true;
-  if(button(a+106,y+481,95,32,"Network"))action=OPENMAP;
-  if(button(a+210,y+481,116,32,"Places"))action=OPENPLACES;
+  if(button(a+103,y+481,76,32,"Map"))action=OPENATLAS;
+  if(button(a+185,y+481,61,32,"MTR"))action=OPENMAP;
+  if(button(a+252,y+481,74,32,"Places"))action=OPENPLACES;
   text(x+29,y+541,13,"© OpenStreetMap contributors  /  Lands Department, HKSAR  /  MTR Corporation  /  Wheels",muted,722);
   text(x+29,y+562,13,"Generated scenery and service timings. For exploration only.",muted);
  }
  int option=0;bool soundToggle=false;
- void radar(City&city,const Walker&player,Camera&cam,const Path&guide,const Interiors&rooms){
-  vec2 c(101,h-105);
-  float zoom=rooms.active()?4.61f:player.mode>=0?2.45f:.91f;
-  auto project=[&](vec3 p){return c+flat(p-player.p)*zoom;};
-  auto stroke=[&](vec3 u,vec3 v,float size,u32 color,float a=1.f){
-   auto p=project(u),q=project(v);vec2 d=q-p;
-   if(length(d)<.15f)return;
-   vec2 axis=normalize(d),off=c-p;
-   float t=glm::dot(off,axis),dis2=glm::dot(off,off)-t*t;
-   if(dis2>=sq(70.f))return;
-   float l=sqrt(sq(70.f)-dis2);float s=max(0.f,t-l),e=min(length(d),t+l);
-   if(e>s)line(p+axis*s,p+axis*e,size,color,a);
-  };
-  dot(c,78,ink,.73f);dot(c,74,0xacc4ca,.52f);dot(c,73,0x11232f,.96f);
-  if(rooms.active()){
-   const auto&plan=rooms.plan;
-   for(size_t j=0;j<plan.shell.size();j++)stroke(plan.shell[j],plan.shell[(j+1)%plan.shell.size()],2.1f,0xacc4ca);
-   for(auto&wall:plan.partitions)stroke(wall.a,wall.b,1.37f,0x688b9b);
-   auto pin=[&](const indoor::Gate&g,const char*s,u32 color){
-    auto pt=project(g.p);
-    if(g.valid&&distance(pt,c)<65){dot(pt,7,color);center(pt.x,pt.y,12,s,ink);}
-   };
-   pin(plan.exit,"E",mint);pin(plan.lift,"L",amber);
-  }else if(auto m=city.station(player.mode)){
-   for(auto f:m->walls)if(abs(f->p.front().y-player.p.y)<1.1f)stroke(f->p[0],f->p[1],1.7f,f->sub==1?amber:0x65818f);
-   for(auto f:m->ramps)if(player.p.y>=f->p[0].y-.5f&&player.p.y<=f->p[1].y+.5f)stroke(f->p[0],f->p[1],3.f,0x7ea3af);
-  }else{
-   for(auto&[k,t]:city.tiles)if(t->lod==2&&dist(::center(k),player.p)<218){
-    for(auto&f:t->roads)if(f.k==2&&f.sub<=7&&dist(f.p[0],player.p)<227)
-     for(size_t j=1;j<f.p.size();j++)stroke(f.p[j-1],f.p[j],clamp(f.a*.64f,1.3f,7.f),0x526975);
-   }
-   for(auto&m:city.stations)for(auto f:m->entries){
-    auto p=project(f->p[0]);if(distance(p,c)<65)icon(p.x,p.y,5.9f);
-   }
-  }
-  for(size_t i=1;i<guide.points.size();i++)if(abs(guide.points[i].y-player.p.y)<1)stroke(guide.points[i-1],guide.points[i],2.6f,mint);
-  mark(c,10,amber,player.yaw);
-  dot(c-vec2(0,72),8,ink);center(c.x,c.y-72,12,"N",paper);
+ Compass compass;
+ bool driving=false;
+ template<class Car>void dash(const Car&c){
+  float x=w-255,y=h-123;
+  round(x,y,231,99,13,0x08131e,.92f);
+  for(int i=0;i<27;i++)rect(x+15+i*7.53f,y+14,5.52f,7,
+     c.rpm>float(i)*11800.f/27?(i>23?0xff5842:i>18?amber:mint):0x314453);
+  text(x+16,y+55,47,integer(int(abs(c.speed)*3.6f+.5f)),paper,96);
+  text(x+101,y+64,15,"km/h",muted);
+  round(x+168,y+31,46,43,9,c.gear<0?amber:0xd9e6ef);
+  center(x+191,y+52,30,c.gear<0?"R":integer(c.gear),ink);
+  text(x+17,y+84,12,"McLAREN     /     "+integer(int(c.rpm/10+.5f)*10)+" rpm",muted,154);
+  text(x+190,y+85,12,"GEAR",muted,48,0);
  }
- void hud(City&city,Walker&player,Renderer&r,const Path&guide,string prompt,string under,const Interiors&rooms){
+ void hud(City&city,Walker&player,Renderer&r,const Path&guide,string prompt,string under,const Interiors&rooms,int approachStation){
   if(panel==MAP){mapScreen(city,player);return;}
   if(panel==PLACES){placeScreen();return;}
   if(panel==FINDER){directoryScreen();return;}
@@ -541,12 +583,25 @@ struct Interface:Canvas{
    if(mod(t,1.3f)<.86f)dot({w-104,45},7,0xf53734);
    text(w-90,45,22,"REC",0xfffaf0);
    text(w-142,72,17,digits(int(t/3600))+":"+duration(t-int(t/3600)*3600),0xfffaf0);
-   text(32,h-31,16,"SP   25",paper);
+   if(hidden||city.rail.riding>=0)text(32,h-31,16,"SP   25",paper);
   }
   if(hidden)return;
   auto&rail=city.rail;
-  int i=player.mode>=0?player.mode:db.nearest(player.p);auto&s=db.stations[i];
-  string name=s.en+"   "+s.zh;
+  int station=player.mode>=0?player.mode:approachStation;
+  string name;
+  if(station>=0){
+   auto&s=db.stations[station];name=s.en+"   "+s.zh;
+  }else if(!rooms.active()&&rail.riding<0){
+   if(driving){
+    auto t=road_tunnels::locate(player.p);
+    if(t.level(player.p)){
+     auto&b=motortrip::choices.at(t.bore->id);
+     name=string(b.name)+"   "+b.zh;
+    }
+   }
+   if(name.empty())name=atlas.geo.area(player.p);
+   if(name.empty())name="Hong Kong   香港";
+  }
   string sub=under;
   if(rail.riding>=0){
    auto&svc=rail.services[rail.riding];auto&tr=rail.onboard;
@@ -563,10 +618,11 @@ struct Interface:Canvas{
    center(w*.5f,h-82,14,lineNames.at(svc.line)+"   /   "+svc.terminal(),paper);
   }else{
    if(rooms.active()){name=rooms.title();sub=rooms.subtitle();}
-   else if(player.mode==-1&&!player.flying&&macchina::forecourt(player.p)){
+   else if(!driving&&player.mode==-1&&!player.flying&&macchina::forecourt(player.p)){
     name="Macchina    中怡大廈";sub="Shop 4    /    Centre Point    ·    Wan Chai";
    }
-   radar(city,player,r.cam,guide,rooms);
+   compass.draw(*this,atlas,city,player,r.cam,guide,rooms,driving,now);
+   if(!rooms.active()&&player.mode<0&&guide.points.empty()&&!journey.active())compass.directions(*this,atlas,player,r,driving);
   }
   float header=clamp(max(width(name)*22.f,width(sub)*14.f)+82.f,214.f,390.f);
   round(23,23,header,67,8,ink,.84f);rect(23,33,3,47,amber);
@@ -577,21 +633,23 @@ struct Interface:Canvas{
   }
   text(81,45,22,name,paper,header-95);text(81,70,14,sub,muted,header-94);
   if(!player.flying&&!rooms.active())tripStatus(rail);
-  if(!player.flying){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
-  if(rail.riding<0){
-   round(w-299,h-58,274,34,6,ink,.82f);badge(w-289,h-41,"P");text(w-258,h-41,15,"Places");badge(w-201,h-41,"M");text(w-170,h-41,15,"Network");badge(w-99,h-41,"Esc");text(w-57,h-41,14,"Menu",paper,31);
+  if(!player.flying&&!driving){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
+  if(rail.riding<0&&!driving){
+   if(player.mode>=0||rooms.active()||approachStation>=0){
+    round(w-449,h-58,135,34,6,ink,.82f);badge(w-438,h-41,"I");text(w-409,h-41,15,"Floor plan",paper,85);
+   }
+   round(w-306,h-58,281,34,6,ink,.82f);badge(w-296,h-41,"M");text(w-267,h-41,15,"Map");
+   badge(w-220,h-41,"K");text(w-191,h-41,15,"MTR");badge(w-139,h-41,"Esc");text(w-92,h-41,15,"Controls",paper,62);
   }
   if(!prompt.empty()){
-   float widthPx=min(w*.64f,width(prompt)*17.f+38);
-   float y=rail.riding>=0?h-124:h-62;
+   float widthPx=min(w-535.f,width(prompt)*17.f+38);
+   float y=rail.riding>=0?h-124:driving?h-37:h-62;
    round((w-widthPx)*.5f,y-19,widthPx,38,7,ink,.95f);
    center(w*.5f,y,17,prompt,amber,widthPx-16);
   }
   if(!guide.points.empty()){
-   float range=distance(player.p,guide.points.front());
-   for(size_t j=1;j<guide.points.size();j++)range+=distance(guide.points[j-1],guide.points[j]);
-   string title=guide.goal+"    "+to_string(int(range))+" m";
-   float w0=width(title)*15+36;round(w-w0-24,24,w0,36,6,ink,.86f);center(w-w0*.5f-24,42,15,title,mint);
+   auto cues=WalkingCue::find(guide,player.p,r.cam.dir,city.station(station));
+   walkingCard(*this,cues,guide,r.lens==1);
    vec3 last=player.p;float d=0;
    for(size_t j=0;j<guide.points.size();j++){
     auto q=guide.points[j];float l=distance(last,q);

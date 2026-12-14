@@ -10,6 +10,12 @@ Station entrances follow the surveyed door edges. Where a survey has both a poin
 
 Run `ctest --test-dir build -R '^(transit|fitout|arrivals)$' --output-on-failure` to check route geometry, exits, boarding signs, entry and street spawn positions.
 
+## Neighbourhood boards
+
+Each of the 98 stations has a wall-mounted, backlit district map. The game projects nearby street geometry, street names, the board location and the station's entrances into the plane of the panel. Several physical openings can share one exit code, and a single opening can carry multiple codes. The board keeps a dot for each opening and lays out each name once. The check in `tests/fitout.cpp` compares the printed names against all 594 station and exit pairs, including six at Sai Ying Pun and 14 at Central.
+
+The board design and mounting position are generated. Use the interactive [floor plan and route preview](atlas.md) for a selectable list of entrances, levels, journeys and walking directions.
+
 ## Source data and regeneration
 
 The included pack works offline. Rebuild it after a change to the station list, rail service order, indoor plans or walk graph. Use the existing extracted Lands Department archive and manifest in `raw/maps` with NumPy, pyproj and Shapely 2.1 or later. Run from the repository root.
@@ -47,7 +53,7 @@ Fixtures, step subdivision, ceiling systems and placement of ads are procedural 
 
 ## Verification
 
-The native Release tests passed with 304 supported pads, 304 walkable guided exits, 278 travel legs, zero blocked pads and zero train failures. The additional geometry check found 304 clear guides and verified centre-door hardware on every boarding record. Assembling all stations separately counted 11,333,724 triangles including instanced boxes and both detail levels. Of those, 3,492,041 belong to close detail. These are aggregate offline counts.
+The native Release tests passed with 304 supported pads, 304 walkable guided exits, 278 travel legs, zero blocked pads and zero train failures. The additional geometry check found 304 clear guides and verified centre-door hardware on every boarding record. Assembling all stations separately counted 11,921,013 triangles including instanced boxes and both detail levels. Of those, 3,683,893 belong to close detail. These are aggregate offline counts.
 
 An isolated station build ran under Xvfb with Mesa llvmpipe, LLVM 22.1.2, 12 worker threads, seed 852, Fast, no HUD, station finish shader, a 1280 × 720 window and a 742 × 417 internal render. Each stationary sample used 105 frames at dwell 5. Mong Kok TWL platform 2 averaged 30.5 FPS, Kai Tak platform 1 averaged 35.3, Admiralty platform 1 averaged 50.5 and Tsim Sha Tsui platform 1 averaged 28.0. A separate Mong Kok walking pass averaged 35.2 FPS. Repeating Tsim Sha Tsui at 960 × 540 (556 × 313 internal) gave 35.8 FPS. The 30 FPS target is sensitive to scene complexity and CPU contention. The first Mong Kok frame submitted 36,927 triangles including the train and crowd, compared with 48,579 using the prior station renderer in the same scene.
 

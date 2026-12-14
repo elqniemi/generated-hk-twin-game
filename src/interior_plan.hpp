@@ -1083,11 +1083,9 @@ struct Plan{
   for(int j=0;j<=steps;j++)if(!free(mix(a,b,float(j)/steps),clearance))return false;
   return true;
  }
- Path route(vec3 from,bool toLift=false)const{
-  const auto&gate=toLift?lift:exit;
-  Path path;if(!gate.valid)return path;
-  vec3 target=gate.spawn();
-  auto raw=trace(Grid(*this),from,target);if(raw.empty())return path;
+ Path routePoint(vec3 from,vec3 target,const string&title,const Grid&nav)const{
+  Path path;
+  auto raw=trace(nav,from,target);if(raw.empty())return path;
   raw.push_back(target);path.points.push_back(from);
   for(size_t j=0;j<raw.size();){
    vec3 a=path.points.back();
@@ -1097,8 +1095,13 @@ struct Plan{
    path.length+=dist(a,raw[last]);
    path.points.push_back(raw[last]);j=last+1;
   }
-  path.goal=toLift?"Lift":"Street exit";
+  path.goal=title;
   return path;
+ }
+ Path route(vec3 from,bool toLift=false)const{
+  const auto&gate=toLift?lift:exit;
+  if(!gate.valid)return {};
+  return routePoint(from,gate.spawn(),toLift?"Lift":"Street exit",Grid(*this));
  }
  void clearAisles(Grid&nav){
   // If a wall of stock bridges a narrow gap, find a short connection to

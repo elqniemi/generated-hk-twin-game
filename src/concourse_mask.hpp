@@ -63,15 +63,48 @@ struct ConcourseMask{
    }
   }
  }
+ // Survey floor polygons stop at the edge of a stairwell. The outdoor
+ // survey often continues straight across that void, especially for an
+ // escalator wholly inside a station such as Sai Ying Pun A1. Register
+ // the inclined passenger volume independently of the 24 street cuts.
+ void flight(const Feature&f){
+  if(f.p.size()<2||f.a<=0)return;
+  auto a=f.p[0],b=f.p[1];
+  if(a.y>b.y)std::swap(a,b);
+  if(b.y<origin.y-3.5f||a.y>origin.y+16.25f||b.y-a.y<.34f)return;
+  auto delta=flat(b-a);float run=length(delta);
+  if(run<.08f)return;
+  auto d=delta/run;
+  // Half a texel projected along the incline covers the edge of the
+  // tread even for a diagonal flight. Keep an overlapping street above
+  // the inclined tunnel roof intact.
+  float radius=step*.5f*(abs(d.x)+abs(d.y)),half=f.a*.5f+radius+.032f;
+  auto start=flat(a-origin),end=flat(b-origin);
+  auto low=ivec2(glm::floor((min(start,end)-vec2(half))/step));
+  auto high=ivec2(ceil((max(start,end)+vec2(half))/step));
+  for(int z=max(low.y,0);z<min(side,high.y);z++)for(int x=max(low.x,0);x<min(side,high.x);x++){
+   vec2 p=(vec2(x,z)+.5f)*step-start;
+   float at=dot(p,d);
+   if(at< -radius||at>run+radius||abs(d.y*p.x-d.x*p.y)>half)continue;
+   float y=mix(a.y,b.y,clamp(at/run,0.f,1.f))-origin.y;
+   float margin=min(.28f,radius*(b.y-a.y)/run);
+   int lo=clamp(int(glm::floor((y-margin-.07f)*16)),0,255);
+   int hi=clamp(int(glm::ceil((y+margin+3.19f)*16)),0,255);
+   if(hi>lo){add(map[z*side+x],lo,hi);active=true;}
+  }
+ }
  bool update(vec3 eye,const vector<std::unique_ptr<Metro>>&stations){
   auto o=round(eye/vec3(16,4,16))*vec3(16,4,16)-vec3(48,8,48);
   vector<int> ids;
-  for(auto&m:stations)if(dist(m->s.platform,eye)<460)ids.push_back(m->id);
+  for(auto&m:stations)ids.push_back(m->id);
   if(o==origin&&ids==last)return false;
   last=ids;origin=o;active=false;
   if(last.empty())return true;
   map.assign(side*side,{});
-  for(auto&m:stations)if(dist(m->s.platform,eye)<460)for(auto f:m->floors)floor(*f,m->doorways);
+  for(auto&m:stations){
+   for(auto f:m->floors)floor(*f,m->doorways);
+   for(auto f:m->ramps)flight(*f);
+  }
   return true;
  }
  void bind(Renderer&r,const vector<std::unique_ptr<Metro>>&stations){

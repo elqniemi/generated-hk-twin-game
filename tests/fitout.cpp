@@ -6,7 +6,7 @@
 int main(){
  Explore game;game.init();auto&rail=game.rail;
  int bad=0,stops=0,departures=0,glazed=0,openings=0,escalators=0;
- int total=0,maxTris=0,details=0,clear=0;
+ int total=0,maxTris=0,details=0,clear=0,maps=0,mapNames=0;
  for(int i=0;i<int(db.stations.size());i++){
   game.city.stations.clear();
   game.city.stations.emplace_back(std::make_unique<Metro>());
@@ -16,6 +16,26 @@ int main(){
   test(m.survey.boards.size()==rail.departures[i].size(),"wrong service count");
   test(m.tileColor!=lineColor(m.s.lines.substr(0,3)),"missing station colour");
   test(!m.survey.paths.empty(),"no wayfinding samples");
+  if(m.s.code=="SYP"){
+   // The outdoor line at A1 passes through the lift hall at pavement
+   // height. Its walkers previously held umbrellas through the lobby.
+   for(vec3 p:{vec3(-2067.22f,7.339f,3530.45f),vec3(-2070.01f,7.031f,3526.19f),
+               vec3(-2068.29f,7.377f,3529.96f)}){
+    test(City::stationPedestrian(m,p),"outdoor crowd leaks into A1");
+    test(!City::stationPedestrian(m,p+Y*8.f),"unrelated upper route hidden");
+   }
+   test(!City::stationPedestrian(m,{-2068.022f,7.276f,3539.211f}),"public pavement hidden");
+  }
+  auto&map=m.neighbourhood;
+  test(map.mounted&&map.segments>100&&map.labels<=7,"missing local street map");
+  if(map.mounted)maps++;
+  std::set<string> names;
+  for(auto f:m.entries){
+   auto label=exitCode(f->name);
+   if(label!="EXIT"&&label!="MTR")names.insert(label);
+  }
+  test(int(names.size())==map.exits,"missing map exit callout");
+  mapNames+=map.exits;
   for(auto&f:m.survey.fixtures){
    test(f.sub==6||(f.p.size()>=2&&dist(f.p[0],f.p[1])>.01f),"degenerate fitting");
    if(f.sub==1||f.sub==3){
@@ -115,8 +135,8 @@ int main(){
   test(panes&&cut,"missing cuttable screen glass or hardware");
   glazed+=panes>0;
  }
- std::cout<<glazed<<" glazed stations, "<<stops<<" stop signs, "<<departures<<" departures, "<<clear<<" clear guides, "
+ std::cout<<maps<<" neighbourhood maps, "<<mapNames<<" exit labels, "<<glazed<<" glazed stations, "<<stops<<" stop signs, "<<departures<<" departures, "<<clear<<" clear guides, "
           <<openings<<" surveyed lift and gate openings, "<<escalators<<" escalator links\n"
           <<"Offline mesh triangles "<<total<<" (including "<<details<<" close detail), peak "<<maxTris<<" per station. Errors "<<bad<<"\n";
- return bad||glazed!=98||stops!=304||departures!=278;
+ return bad||glazed!=98||stops!=304||departures!=278||mapNames!=594;
 }

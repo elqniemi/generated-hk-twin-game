@@ -6,12 +6,22 @@ Windows PC with an OpenGL 3.3 graphics driver. No separate game runtime or
 DLL download is needed. This build is unsigned.
 
 Use the mouse to look around and WASD to walk. Shift sprints. Press E at
-doors, lifts or stopped trains, M for the rail map and P to choose a place.
+doors, lifts or stopped trains. M opens the city map. K opens the rail map,
+I the floor plan and P the location gallery. Z changes minimap range. O
+switches its orientation. Search for SYP A2 or Central J3 in the city map,
+then choose Directions, Set waypoint or a travel button. J ends guidance.
+
+Enter Macchina in Wan Chai and approach the McLaren to unlock it. Use E
+to drive, U to call or park, C to switch driving views and M then Drives
+for the six cross-harbour trips. See [the map guide](atlas.md) and
+[driving controls](driving.md).
+
 Esc opens settings, including the world seed and graphics quality. F11 toggles
 fullscreen. F12 saves a PNG in the shots folder beside Harbour.exe.
 
-For a 30 FPS target, check F3 while walking. Reduce quality in settings if the
-frame time exceeds 33 ms. Performance depends on your GPU and the scene.
+For a 30 FPS target, check F3 while walking. Try **Esc → Auto 30** to adjust
+world resolution automatically or **Scale** for a fixed setting. Reduce quality
+if frame time stays above 33 ms. Performance depends on your GPU and the scene.
 For a lighter startup, open PowerShell in the extracted folder and run
 
     .\Harbour.exe --seed 852 --place mong-kok --quality 0 --size 1280 720

@@ -68,9 +68,16 @@ struct Street {
  }
 
  static vec3 snap(vec3 p){return round(p*2.f)*.5f;}
+ // The opposing pavement can be 15–20 metres away. Prepare an exposed
+ // storefront at a distance for which its doors are still quite small.
+ // This remains a position-only decision, so turning at a junction never
+ // replaces a frame or resets an opening door.
+ static int capacity(int quality){return quality==0?2:quality==1?4:quality==2?6:8;}
+ static float range(int quality){return quality==0?12.f:quality==1?17.f:quality==2?21.f:25.f;}
+ static constexpr float scan=30.f; // includes 4 m focus quantization and door offsets
  vector<const Lot*> pick(vec3 eye,int quality)const{
-  float radius=quality==0?7.f:quality==1?10.f:quality==2?13.f:16.f;
-  int cap=quality==0?2:quality==1?3:quality==2?4:6;
+  float radius=range(quality);
+  int cap=capacity(quality);
   vector<pair<float,const Lot*>> nearby;
   for(auto&v:candidates){
    auto q=v.local(eye);
@@ -81,7 +88,11 @@ struct Street {
    if(!in&&d>radius)continue;
    // The current aisle and the closest doorway take precedence. At
    // similar distances give the mapped grocer its real shop sooner.
+   float broadside=abs(q.z)/max(.1f,d);
    float score=in?-40.f+abs(q.x):d-(v.measured?.51f:0.f)-(v.trade==Grocery?.77f:0.f);
+   // A narrow oblique sliver across a long facade matters much less
+   // than a large window seen head on. Keep the nearest 4 m unweighted.
+   if(d>4.f&&!in)score+=min(3.1f,(d-4.f)*.38f)*(1.f-broadside);
    nearby.emplace_back(score,&v);
   }
   std::sort(nearby.begin(),nearby.end(),[](auto&a,auto&b){
@@ -131,7 +142,7 @@ struct Street {
     bool near=false;
     auto previous=f.p.back();
     for(auto q:f.p){
-     if(dist(foot(focus,previous,q),focus)<25.f){near=true;break;}
+     if(dist(foot(focus,previous,q),focus)<scan){near=true;break;}
      previous=q;
     }
     if(!near)continue;
@@ -158,12 +169,12 @@ struct Street {
       safe.push_back(std::move(lot));
      }
      if(!complete){
-      for(auto&v:safe)if(dist(v.p,focus)<25.f)candidates.push_back(std::move(v));
+      for(auto&v:safe)if(dist(v.p,focus)<scan)candidates.push_back(std::move(v));
       continue;
      }
      item=tile->rentals.emplace(j,std::move(safe)).first;
     }
-    for(auto&v:item->second)if(dist(v.p,focus)<25.f)candidates.push_back(v);
+    for(auto&v:item->second)if(dist(v.p,focus)<scan)candidates.push_back(v);
    }
   }
   select(eye,city.quality);
@@ -219,8 +230,8 @@ struct Street {
    auto&v=s->plan;
    if(s.get()!=occupied){
     if(enclosed||v.local(c.eye).z>.16f)continue;
-    auto center=v.p+v.r*(v.pier*.5f)+Y*(v.front*.5f);
-    auto radius=abs(v.r)*((v.width+abs(v.pier))*.5f)+abs(v.n)*.751f+Y*(.5f*v.front+.26f);
+    auto center=v.frontage()+Y*(v.front*.5f);
+    auto radius=abs(v.r)*(v.span()*.5f)+abs(v.n)*.751f+Y*(.5f*v.front+.26f);
     if(!c.intersects(center-radius,center+radius))continue;
    }
    int lod=level(v,c,r.quality);

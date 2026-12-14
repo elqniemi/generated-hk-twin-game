@@ -70,23 +70,58 @@ bool entranceClear(const Town&city,Lot&lot){
  return abs(lot.left-lot.p.y)<.302f&&abs(lot.right-lot.p.y)<.302f;
 }
 
+// Two surveyed buildings often have the same party wall. A few centimetres
+// of clearance along that wall should cost a narrow return, not a whole
+// room. Clip each adjoining edge to the requested depth, then reserve the
+// exact width it needs. Never enlarge the opening or move the fascia.
+struct Returns {
+ float depth,left=0,right=0;
+ void include(vec3 a,vec3 b,float half){
+  if(a.z>b.z)std::swap(a,b);
+  float lo=-.034f,hi=depth+.112f;
+  if(b.z<lo||a.z>hi)return;
+  float span=max(.00001f,b.z-a.z);
+  float x=a.z<lo?mix(a.x,b.x,(lo-a.z)/span):a.x;
+  float y=b.z>hi?mix(a.x,b.x,(hi-a.z)/span):b.x;
+  if(x>y)std::swap(x,y);
+  if(x>=0)right=max(right,half-x+.066f);
+  else left=max(left,half+y+.066f);
+ }
+};
+
 // The original block is only one part of a city survey. A second podium,
-// kiosk or passage can cross it at street level. Shorten to its near wall
-// and try the other hand of the doorway before rejecting an unsafe slot.
+// kiosk or passage can cross it at street level. First try the full width,
+// then recover the largest usable rectangle with the measured centre clear.
 template<class Town>
 bool fitStreet(const Town&city,Lot&lot){
+ const float half=.5f*lot.width;
+ Returns fit[]={{lot.depth},{min(lot.depth,5.2f)},{min(lot.depth,2.77f)}};
  for(auto&[key,t]:city.tiles){
   if(t->lod!=2||dist(center(key),lot.p)>180.f)continue;
   for(auto&f:t->buildings){
    if(f.id==std::get<0>(lot.key)||f.b<lot.p.y+.19f||f.a>lot.p.y+lot.ceiling||f.p.empty())continue;
    if(walkway::within(f.p,lot.at(0,0,.39f)))return false;
-   auto previous=f.p.back();
+   auto previous=lot.local(f.p.back());
    for(auto q:f.p){
-    lot.clip(previous,q,.054f);
-    previous=q;
+    auto next=lot.local(q);
+    if(min(previous.x,next.x)<=half+.066f&&max(previous.x,next.x)>=-half-.066f){
+     lot.clipLocal(previous,next,.054f);
+     for(auto&candidate:fit)candidate.include(previous,next,half);
+    }
+    previous=next;
    }
-   if(lot.depth<2.72f)return false;
   }
+ }
+ if(lot.depth<2.72f){
+  float area=0;
+  Returns best{};
+  for(auto&candidate:fit){
+   float remaining=lot.width-candidate.left-candidate.right;
+   if(remaining<max(2.51f,.66f*lot.span())||remaining*candidate.depth<=area)continue;
+   best=candidate;area=remaining*candidate.depth;
+  }
+  if(area==0)return false;
+  lot.inset(best.left,best.right);lot.depth=best.depth;
  }
  float x=lot.preferredDoor(),span=min(1.47f,max(0.f,lot.width*.5f-1.219f));
  for(float candidate:{x,-x,0.f,-span,span}){

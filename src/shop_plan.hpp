@@ -15,7 +15,7 @@ struct Lot {
  SignColors colors{};
  vec3 p{},r=X,n=Z;
  float width=0,depth=0,ceiling=0,front=0,door=0,gap=0;
- float pier=0; // signed width of a return at an oblique corner
+ float leftPier=0,rightPier=0; // local end returns, facing in from the street
  static constexpr float ramp=.65f;
  float left=0,right=0;  // Street y at each corner of the entrance sill.
  float height(float x,float z)const{
@@ -27,6 +27,12 @@ struct Lot {
  vec3 at(float x,float y,float z)const{return p+r*x+Y*y-n*z;}
  vec3 local(vec3 v)const{return {dot(v-p,r),v.y-p.y,dot(p-v,n)};}
  vec3 entry(float z)const{return at(door,0,z);}
+ float span()const{return width+leftPier+rightPier;}
+ vec3 frontage()const{return p+r*((rightPier-leftPier)*.5f);}
+ void inset(float a,float b){
+  leftPier+=a;rightPier+=b;width-=a+b;
+  p+=r*((a-b)*.5f);
+ }
  float head()const{return min(2.284f,front-.069f);}
  bool tech()const{return trade==Electronics||trade==Mobile;}
  bool boutique()const{return trade==Jewellery||trade==Watches||trade==Fashion;}
@@ -44,7 +50,9 @@ struct Lot {
  // Limit the depth to the first intersection of a line segment with the
  // full-width strip. Testing only the four corners misses concave walls.
  void clip(vec3 a,vec3 b,float clearance=0){
-  a=local(a);b=local(b);
+  clipLocal(local(a),local(b),clearance);
+ }
+ void clipLocal(vec3 a,vec3 b,float clearance){
   float limit=width*.5f+clearance;
   if(a.x>b.x)std::swap(a,b);
   if(a.x>limit||b.x< -limit)return;
@@ -166,9 +174,8 @@ inline vector<Lot> allot(const Feature&f,const Architecture&t){
      if(limit<.021f||shop.depth>=wanted)break;
      for(float side:{-1.f,1.f}){
       Lot candidate=original;
-      candidate.pier=side*min(width,limit);
-      candidate.p-=candidate.r*(candidate.pier*.5f);
-      candidate.width-=abs(candidate.pier);
+      float a=min(width,limit);
+      candidate.inset(side<0?a:0,side>0?a:0);
       fit(candidate);
       if(candidate.depth>=2.72f&&
          (shop.depth<2.72f||candidate.depth*candidate.width>shop.depth*shop.width))shop=std::move(candidate);

@@ -37,7 +37,7 @@ void world(){
   for(auto&shop:lots){
    for(auto&other:lots)if(&other!=&shop)check(!shop.overlaps(other),"two tenants occupy the same space");
    dimensions(Plan(shop));++stores;
-   fronts+=shop.measured;sevens+=shop.seven;supermarkets+=shop.supermarket;returns+=shop.pier!=0;
+   fronts+=shop.measured;sevens+=shop.seven;supermarkets+=shop.supermarket;returns+=shop.span()>shop.width;
   }
  }
  std::cout<<stores<<" fitted bays, "<<fronts<<" measured signs, "<<sevens<<" 7-Elevens, "
@@ -118,6 +118,16 @@ void obstruction(City&city,const Plan&v){
  tile.buildings.push_back(wall);
  site=v;check(fitStreet(city,site)&&site.depth<4&&site.depth>3.7f,"rear wall not clipped");
  tile.buildings.pop_back();
+ for(float s:{-1.f,1.f}){
+  float x=s*v.width*.5f;
+  wall.p={v.at(x,0,0),v.at(x+s,0,0),v.at(x+s,0,v.depth),v.at(x-s*.073f,0,v.depth)};
+  tile.buildings.push_back(wall);
+ }
+ site=v;
+ check(fitStreet(city,site)&&site.leftPier>0&&site.rightPier>0,"party walls need two narrow returns");
+ check(dist(site.frontage(),v.frontage())<.001f&&abs(site.span()-v.span())<.001f,
+       "a fitted return moved a surveyed sign");
+ tile.buildings.pop_back();tile.buildings.pop_back();
 }
 
 void sight(const Plan&v){
@@ -222,11 +232,68 @@ void walk(Explore&game,retail::Shop&shop,bool automatic){
  check(game.leaveShop()&&distance(street,w.p)<.011f,"recovery left walker in building");
 }
 
+void approach(Explore&game){
+ auto&city=game.city;auto&street=city.stores;
+ vec3 pos{::sevenEleven.x,0,::sevenEleven.z};
+ neighbourhood(city,pos);
+ auto start=city.surfacePoint(pos),dir=forward(::sevenEleven.yaw);
+ check(streets::raised(city.tiles.at(key(start))->survey.atPoint(start)),"store spawn is in road");
+ for(int q:{0,1,2,3}){
+  city.quality=q;street.clear();
+  retail::Shop*tracked=nullptr;
+  float reach=q==0?10.f:q==1?15.f:18.f;
+  // Drive the real focus and half-metre selection logic from the far
+  // pavement into the aisle and back. The shop must not be rematerialized
+  // (or lose its door state) during the crossing, even at low quality.
+  for(int step=-80;step<=80;step++){
+   float d=(reach+1.6f)*abs(step)/80.f-1.6f;
+   vec3 eye=start+dir*(4.1f-d)+Y*1.65f;
+   street.collect(city,City::focusOf(eye),eye);
+   check(int(street.live.size())<=Street::capacity(q),"live retail budget");
+   retail::Shop*current=nullptr;
+   for(auto&[id,s]:street.live)if(s->plan.seven)current=s.get();
+   check(current&&(!tracked||tracked==current),"store unloaded while crossing street");
+   if(!tracked){tracked=current;tracked->door.travel=.496f;}
+   check(current->door.travel==.496f,"door motion lost while streaming");
+  }
+  street.collect(city,City::focusOf(start),start+Y*1.63f);
+  game.player.place(start,::sevenEleven.yaw);
+  check(game.player.move(city,dir*2.74f)&&game.streetShop()&&game.streetShop()->plan.seven,
+        "launcher does not lead to shop door");
+ }
+ city.quality=2;
+}
+
+void district(Explore&game){
+ auto&city=game.city;auto&street=city.stores;
+ vec3 p{places[0].x,0,places[0].z};
+ neighbourhood(city,p);
+ auto local=street.candidates;
+ int doors=0,returns=0;
+ for(auto&v:local){
+  if(dist(v.p,p)>21)continue;
+  auto start=city.surfacePoint(v.entry(-1.27f));
+  street.select(start+Y*1.66f,2);
+  auto*site=street.facing(start,-v.n);
+  check(site&&site->plan.key==v.key,"no interaction on default street");
+  site->door.travel=1;
+  auto&w=game.player;
+  w.place(start,yawOf(-v.n));
+  check(w.move(city,-v.n*2.26f)&&street.inside(w.p)==site,"door blocked in Mong Kok");
+  check(w.move(city,v.n*2.26f)&&dist(w.p,start)<.005f,"impossible exit in Mong Kok");
+  ++doors;
+  if(v.leftPier>0&&v.rightPier>0)++returns;
+ }
+ check(doors>=7&&returns>=1,"lost accessible businesses near the rainy street start");
+ std::cout<<doors<<" doors walked on the starting street, "<<returns<<" with two fitted returns\n";
+}
+
 void local(){
  Explore game;auto&city=game.city;
  game.rooms.init();surface::load();
  singleLeaf();
  mappedStock();
+ approach(game);district(game);
  for(int market=0;market<2;market++){
   vec3 p=market?vec3(490.175f,0,-120.942f):vec3(509.261f,0,-19.958f);
   neighbourhood(city,p);
@@ -243,11 +310,6 @@ void local(){
   if(market)check(pieces(Fixture::Produce)&&pieces(Fixture::Island),"missing supermarket aisles");
   else{
    check(pieces(Fixture::HotDrinks)&&pieces(Fixture::Baskets),"missing convenience store counter");
-   // The optional browser landing must be on the public pavement.
-   auto spawn=city.surfacePoint({508.377f,0,-19.7887f});
-   check(streets::raised(city.tiles.at(key(spawn))->survey.atPoint(spawn)),"store spawn is in road");
-   game.player.place(spawn,yawOf(-v.n));
-   check(game.player.move(city,-v.n*2.74f),"store approach blocked");
   }
   auto far=geometry(v,0),mid=geometry(v,1),near=geometry(v,2);
   check(far<mid&&mid<near&&near<90000&&far<16000,"room draw budget");

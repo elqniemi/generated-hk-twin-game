@@ -200,9 +200,10 @@ struct RoomMesh {
  }
  void glazing()const{
   float w=v.width,h=v.front,head=v.head(),x=v.door;
-  if(v.pier){
-   float side=v.pier>0?1.f:-1.f;
-   float a=abs(v.pier),axis=side*(w+a)*.5f;
+  for(float side:{-1.f,1.f}){
+   float a=side<0?v.leftPier:v.rightPier;
+   if(a<=.001f)continue;
+   float axis=side*(w+a)*.5f;
    box(axis,h*.5f-.177f,.027f,a+.014f,h+.364f,.167f,{0x676863,STONE});
    box(axis,h*.5f,-.062f,a,.997f*h,.019f,edge);
    box(axis,.106f,-.076f,a,.151f,.023f,metal);

@@ -78,10 +78,11 @@ struct Passenger {
    cam.eye=aim-gaze*(v.length*1.03f);
    cam.eye.y=max(waterline+1.6f,cam.eye.y);cam.dir=unit(aim-cam.eye);cam.roll=0;
   }else if(view==1){
-   // The double-ended ferry has a wheelhouse at both ends. Stand in
-   // the open corner outside its footprint, between the gallery posts.
+   // Lean over the brass rail in the final open bay. A camera set back
+   // in the aisle looks through the rounded aft wheelhouse on departure.
    bool star=deck::star(v);
-   cam.eye=hull.point({star?3.395f:0.f,v.upper+1.61f,deck::start(v,true)+(star?.47f:.83f)});
+   float rail=star?deck::sideWall(v,true)+.27f:0.f;
+   cam.eye=hull.point({rail,v.upper+1.61f,deck::start(v,true)+(star?.67f:.83f)});
    cam.dir=forward(w.yaw)*cos(w.pitch)+Y*sin(w.pitch);cam.roll=0;
   }else{
    // Follow the physical deck with the feet while the eyes compensate

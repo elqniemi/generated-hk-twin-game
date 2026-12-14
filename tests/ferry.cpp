@@ -98,6 +98,20 @@ void journey(Explore&g,int index){
  for(int k=0;k<3;k++){
   Camera camera;player.setCamera(camera);ride.camera(camera,player,1);
   require(abs(length(camera.dir)-1.f)<.001f&&length(camera.eye-player.p)<68.f,"ship camera");
+  if(k==1&&ferry::deck::star(v)){
+   using Cabin=ferry::vessel::Topside;
+   auto eye=ride.deck.hull.local(camera.eye);
+   require(eye.x>Cabin::edge&&eye.x<ferry::deck::sideWall(v,true)+.4f&&
+           eye.z> -Cabin::join+.35f&&eye.z< -9.48f,"rail camera outside open gallery bay");
+   // The centre of each shot and the nearby shore must clear the actual
+   // wheelhouse. Include heel, trim and a few degrees of panning room.
+   for(float angle:{2.585f,2.677f,2.864f,2.23f})for(float pan:{-.14f,0.f,.14f}){
+    auto direction=forward(ride.heading+angle+pan);
+    auto ray=ride.deck.hull.local(camera.eye+direction)-eye;
+    require(ray.z<0&&ray.x>0&&eye.x+(-Cabin::join-eye.z)*ray.x/ray.z>Cabin::edge+.09f,
+            "wheelhouse obscures the aft rail");
+   }
+  }
   ride.cycle(player);
  }
  require(abs(player.yaw-facing)<.001f,"deck view not restored");

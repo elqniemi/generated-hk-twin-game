@@ -331,6 +331,11 @@ struct Walker{
    }
    if(macchina::exteriorDoor(q)){next=-1;y=macchina::height(local,ground);return true;}
   }
+  if(mode==-1){
+   // A seamless street shop stays on the outdoor simulation clock.
+   // Only the sill can cross the usual solid building footprint.
+   if(int supported=city.stores.step(p,q,y)){next=-1;return supported>0;}
+  }
   next=mode;y=ground;
   if(mode>=0)if(auto station=city.station(mode)){
    // Change ownership at the surveyed boundary, before a redundant
@@ -664,7 +669,7 @@ struct Walker{
   // A change of posture need not involve horizontal motion. Stop a
   // jump or standing up under a low stair before the camera reaches it.
   if((jump>0||rising)&&(mode>=-3)){
-   float room=1e6f;
+   float room=mode==-1?city.stores.headroom(p):1e6f;
    if(mode==-2){
     auto&net=walkway::network();
     for(u32 j:net.near(key(p))){

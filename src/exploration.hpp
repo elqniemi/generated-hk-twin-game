@@ -59,6 +59,12 @@ struct Explore{
  void boardSurface(surface::Call call);
  void startSurfaceRide(surface::Call call,int to,Destination onward);
  void leaveSurface();
+ retail::Shop* streetShop()const;
+ bool visitShop(retail::Lot site,bool outside);
+ bool findShop(u32 id,const Directory::Label&match,bool outside);
+ bool shopUse();
+ bool leaveShop();
+ void shopPrompt(retail::Shop&shop,string&prompt,string&sub)const;
  void init(){
   db.init();surface::load();ui.services.select(0);city.crowd.load();rail.load();rooms.init();ui.seedInput=to_string(seed);
   ui.atlas.nav.network.walkways=&walkway::network();
@@ -129,7 +135,7 @@ struct Explore{
   }
   return true;
  }
- bool visitBuilding(bool outside){
+ bool visitBuilding(bool outside,bool allowStreetRoom=true){
   auto&dir=ui.directory;auto*row=dir.current();if(!row)return false;
   auto&v=*row;
   auto blocks=db.blocks.load(v.tile);
@@ -143,8 +149,9 @@ struct Explore{
    if(!outside)player.pitch=-.15f;
    return true;
   }
-  city.update(db.floorPoint(v.p),true);
   auto*match=dir.selected();
+  if(allowStreetRoom&&match&&match->kind==Directory::Frontage&&findShop(v.id,*match,outside))return true;
+  city.update(db.floorPoint(v.p),true);
   auto start=Directory::arrival(city,f,v,match);
   if(start.good)player.place(start.street,yawOf(-start.normal));
   else{
@@ -181,6 +188,7 @@ struct Explore{
   return false;
  }
  void camera(){
+  city.stores.automaticDoors=automaticDoors;
   if(rooms.active())rooms.update(city,player);
   bool mounted=surfaceActive()||drive.active||gondola.aboard()||rail.seated;
   player.setCamera(r.cam,bob,view,mounted?cameraMode::Eyes:lens);r.cam.nearPlane=.075f;
@@ -510,6 +518,7 @@ struct Explore{
    openSelected(selectedDoor.target(),selectedDoor.shop?&*selectedDoor.shop:nullptr);
    return;
   }
+  if(shopUse())return;
   if(!riding()&&player.mode==-1&&macchina::forecourt(player.p)){
    ui.notify("Macchina    /    Shop 4, Centre Point    ·    Walk through the open door");return;
   }
@@ -531,7 +540,7 @@ struct Explore{
   if(drive.active){ui.notify("Park with E before flying");return;}
   guest.rise(player);
   if(gondola.aboard()){ui.notify("E    Return to the pier before flying");return;}
-  if(rooms.active()){ui.notify("Leave the building to fly");return;}
+  if(rooms.active()||(!player.flying&&city.stores.inside(player.p))){ui.notify("Leave the building to fly");return;}
   if(riding()){ui.notify("Leave the train to fly");return;}
   if(!player.flying){
    anchor=player;player.place(player.p,player.yaw);player.pitch=anchor.pitch;player.flying=true;guide={};
@@ -692,6 +701,8 @@ struct Explore{
   }else if(rooms.active())rooms.tick(city,player,in,dt);
   else{
    int previous=player.mode;
+   city.stores.automaticDoors=automaticDoors;
+   if(!player.flying&&player.mode==-1&&city.stores.tick(player.p,dt))sound.tone=1;
    drive.walk(city,player,in,dt);discover();
    // Walking through a different exit changes the street-side guide
    // and the floor-plan anchor, including when we arrived by train.
@@ -748,6 +759,8 @@ struct Explore{
   }else if(crossing.active())prompt.clear();
   else if(!riding()&&!rooms.active()&&WheelRide::atGate(player)){
    sub="Central Harbourfront    /    Observation Wheel";prompt="E    Ride the Observation Wheel";
+  }else if(auto shop=streetShop();shop&&!selectedDoor.facing(player)){
+   shopPrompt(*shop,prompt,sub);
   }else if(entering()&&ui.panel==PLAY){
    const Threshold*nearby=nullptr;
    float best=15.f;
@@ -817,3 +830,4 @@ struct Explore{
 };
 #include "map_travel.hpp"
 #include "surface_travel.hpp"
+#include "shop_visits.hpp"

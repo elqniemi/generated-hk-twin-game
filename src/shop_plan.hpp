@@ -288,13 +288,26 @@ struct Plan:Lot {
 // The safety sensor holds both panels clear while someone is in the track.
 struct Door {
  float travel=0,hold=0;
+ bool latched=false;
  float open()const{return smoothstep(0.f,1.f,travel);}
- bool advance(const Lot&lot,vec3 p,float dt){
+ static bool occupied(const Lot&lot,vec3 p){
   auto q=lot.local(p);
-  bool sensed=abs(q.y)<.56f&&abs(q.x-lot.door)<lot.gap*.5f+.44f&&q.z>=-2.28f&&q.z<1.92f;
+  return abs(q.y)<.64f&&abs(q.x-lot.door)<lot.gap*.5f+.24f&&abs(q.z-.083f)<.41f;
+ }
+ bool operate(const Lot&lot,vec3 p,bool automatic){
+  if(automatic){hold=2.f;return true;}
+  if(latched&&occupied(lot,p))return false;
+  latched=!latched;
+  return true;
+ }
+ bool advance(const Lot&lot,vec3 p,float dt,bool automatic=true){
+  auto q=lot.local(p);
+  bool sensed=automatic&&abs(q.y)<.56f&&abs(q.x-lot.door)<lot.gap*.5f+.44f&&q.z>=-2.28f&&q.z<1.92f;
   bool begin=sensed&&travel==0&&hold<=0;
-  if(sensed)hold=.89f;
-  else hold=max(0.f,hold-dt);
+  if(automatic){
+   latched=false;hold=max(sensed?.89f:0.f,hold-dt);
+  }else hold=latched?1.f:0.f;
+  if(travel>0&&occupied(lot,p))hold=max(hold,.29f);
   travel=clamp(travel+(hold>0?dt*2.37f:-dt*1.53f),0.f,1.f);
   return begin;
  }

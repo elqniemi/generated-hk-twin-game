@@ -179,7 +179,6 @@ struct FixtureMesh:Goods {
     turn(c,Y,7,{{0,.046f,0xeee8dc},{.141f,.058f,0xffe8cb},{.162f,.063f,0x2d2927},{.182f,0,0x352d2b}});
     m.rect(c+Y*.081f+n*.059f,r*.071f,Y*.053f,enamel);
    }
-   auto menu=at(x,1.824f,front-.092f);
    box(x,1.824f,front-.113f,span-.025f,.505f,.041f,dark);
    face(x,1.824f,front-.086f,span-.042f,.472f,{rgb(room.colors.bg),PLAIN,.244f});
    string title=room.trade==Cafe?"COFFEE":room.trade==Roast?"SIU MEI":i%2?"NOODLES":"MILK TEA";

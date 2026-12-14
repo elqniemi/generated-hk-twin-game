@@ -153,6 +153,11 @@ struct Directory {
    }
    return best;
   };
+  // A grocery-chain lookup is usually a request for the public street
+  // shop. Prefer the actual frontage over a duplicate tenant record,
+  // preserving the general indoor-first order for non-retail queries.
+  bool grocery=retail::grocer(retail::upperAscii(query))||q=="CIRCLEK"||q=="MART";
+  auto priority=[&](Source s){return grocery&&s==Frontage?-1:int(s);};
   for(size_t i=0;i<rows.size();i++){
    auto&v=rows[i];int rank=0,match=-1;
    if(digits&&v.id==number)rank=-1;
@@ -163,11 +168,11 @@ struct Directory {
      auto&items=it->second;
      for(int j=0;j<int(items.size());j++){
       auto&label=items[j];
-      if(match>=0&&items[match].kind<=label.kind)continue;
+      if(match>=0&&priority(items[match].kind)<=priority(label.kind))continue;
       if(strength(normal(label.name))==how)match=j;
      }
     }
-    rank=how*8+(match>=0?it->second[match].kind+2:v.rooms?0:1);
+    rank=how*8+(match>=0?priority(it->second[match].kind)+2:v.rooms?0:1);
    }
    results.push_back({int(i),rank,dist(v.p,origin),match});
   }

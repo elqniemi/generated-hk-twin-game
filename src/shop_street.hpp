@@ -14,6 +14,7 @@ struct Street {
  map<StoreId,std::unique_ptr<Shop>> live;
  map<pair<u32,int>,vector<u32>> rows;
  vec3 probe=vec3(1e6f);
+ bool automaticDoors=true;
  Mesh moving;
  GPU people;
  void clear(){
@@ -48,7 +49,7 @@ struct Street {
  }
  bool tick(vec3 p,float dt){
   bool chime=false;
-  for(auto&[key,shop]:live)if(shop->door.advance(shop->plan,p,dt))chime=true;
+  for(auto&[key,shop]:live)if(shop->door.advance(shop->plan,p,dt,automaticDoors))chime=true;
   return chime;
  }
  int step(vec3 before,vec3 after,float&height)const{
@@ -87,7 +88,8 @@ struct Street {
    return a.first!=b.first?a.first<b.first:a.second->key<b.second->key;
   });
   vector<const Lot*> selected;
-  for(auto&[weight,shop]:nearby){
+  for(auto&candidate:nearby){
+   auto shop=candidate.second;
    if(std::any_of(selected.begin(),selected.end(),[&](auto v){return v->key==shop->key||shop->overlaps(*v);}))continue;
    selected.push_back(shop);
    if(int(selected.size())>=cap)break;
@@ -204,7 +206,7 @@ struct Street {
    lights.insert(lights.end(),s->shape.lights.begin(),s->shape.lights.end());
    holes.insert(holes.begin(),recess(v));
    RoomMesh batch(moving,v,lod);
-   batch.leaves(s->door.open());
+   batch.leaves(s->door.open(),automaticDoors);
    batch.clerk(crowd,c.eye,r.time,r.quality);
   }
   if(draws.empty())return;

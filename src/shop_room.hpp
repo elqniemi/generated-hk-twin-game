@@ -177,7 +177,7 @@ struct RoomMesh {
    }
   }
  }
- void leaves(float opening)const{
+ void leaves(float opening,bool automatic=true)const{
   float w=.5f*v.gap,h=v.head()-.056f,z=.083f,y=h*.5f+.023f;
   for(float s:{-1.f,1.f}){
    float x=v.door+s*w*(.5f+opening);
@@ -197,7 +197,7 @@ struct RoomMesh {
    for(float side:{1.f,-1.f}){
     vec3 dir=v.r*side;
     auto q=p(x,1.444f,z-side*.008f);
-    m.text(q,dir,Y,.069f,"自動",{0xfffbda,LABEL,.39f},.133f);
+    m.text(q,dir,Y,.069f,automatic?"自動":"OPEN",{0xfffbda,LABEL,.39f},.133f);
     vec3 a=q+v.r*(s*.081f),b=a+v.r*(s*.032f);
     m.tri(a-Y*.023f,b,a+Y*.023f,0xfffcdd);
    }

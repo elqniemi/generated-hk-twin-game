@@ -229,7 +229,8 @@ struct Harbour: Explore {
   }
   if(!options.find.empty()){
    ui.directory.open(rooms.data,player.p,options.find);
-   if(!options.chooseDirectory&&!visitBuilding(options.street))throw std::runtime_error("No building matched "+options.find);
+   if(!options.chooseDirectory&&!visitBuilding(options.street,!options.floorSpecified&&options.room.empty()))
+    throw std::runtime_error("No building matched "+options.find);
    if(rooms.active()&&options.floorSpecified)floorStep(options.floor-rooms.plan.level);
   }
   if(options.time){r.time=*options.time;if(options.station.empty()&&!riding())rail.clock=r.time;}
@@ -245,8 +246,15 @@ struct Harbour: Explore {
    player.yaw=options.yaw.value_or(-2.086f);
    player.pitch=options.pitch.value_or(-.15f);
   }else if(options.enter&&options.find.empty()){
-   if(!rooms.active()){city.update(player.p,true);if(!rooms.interact(city,player))throw std::runtime_error("No building is facing this position");}
-   if(options.floor!=rooms.plan.level)floorStep(options.floor-rooms.plan.level);
+   if(!rooms.active()){
+    city.update(player.p,true);
+    auto*shop=options.position&&!options.floorSpecified&&options.room.empty()?streetShop():nullptr;
+    if(shop&&visitShop(shop->plan,false)){
+     player.yaw=options.yaw.value_or(player.yaw);
+     player.pitch=options.pitch.value_or(player.pitch);
+    }else if(!rooms.interact(city,player))throw std::runtime_error("No building is facing this position");
+   }
+   if(rooms.active()&&options.floor!=rooms.plan.level)floorStep(options.floor-rooms.plan.level);
   }
   if(!options.room.empty()){
    if(!rooms.active())throw std::runtime_error("--room requires a building interior");
@@ -493,6 +501,7 @@ struct Harbour: Explore {
     break;
    case APPLY:
     if(ui.seedInput.empty())ui.seedInput=to_string(seed);
+    leaveShop();
     seed=u32(std::min(std::strtoull(ui.seedInput.c_str(),nullptr,10),4294967295ULL));
     ui.seedInput=to_string(seed);ui.editSeed=false;city.reset();reload=true;panel(PLAY);
     ui.notify("Generated seed "+ui.seedInput);break;
@@ -764,7 +773,10 @@ struct Harbour: Explore {
     lens=(lens+1)%cameraMode::Count;
     ui.notify(player.flying&&!lens?"Drone":cameraMode::name[lens]);break;
    case GLFW_KEY_1:walking=!walking;ui.notify(walking?"Walking pace":"Jogging pace");break;
-   case GLFW_KEY_R:if(rooms.active())leaveBuilding();else visitStreet(player.mode>=0?player.mode:db.nearest(player.p));break;
+   case GLFW_KEY_R:
+    if(rooms.active())leaveBuilding();
+    else if(!leaveShop())visitStreet(player.mode>=0?player.mode:db.nearest(player.p));
+    break;
    case GLFW_KEY_V:r.weather=(r.weather+1)%std::size(skies);ui.notify(skies[r.weather]);break;
    case GLFW_KEY_N:sound.toggle();ui.notify(sound.enabled?"Sound on":"Sound off");break;
    default:break;

@@ -34,6 +34,39 @@ void finishes(){
  }
  std::cout<<db.finishes.size()<<" mapped path finishes, aligned expansion joints\n";
 }
+void recovery(){
+ int count=0,tied=0,far=0;
+ for(auto&[tile,_]:db.grade.index){
+  int x=tile.first-Ground::recoveryOffset,z=tile.second;
+  if(abs(x)>350)continue;
+  auto&source=db.raw(x*32,z*32);
+  require(bool(source.recovered),"missing sparse hillside controls");
+  for(int j=0;j<1024;j++)if((*source.recovered)[j]){
+   int i=x*32+(j&31),k=z*32+j/32;
+   if(!((i|k)&3)){
+    int level=db.horizon.at((k/4+1400)*3188+i/4+1750);
+    require(level==((*source.recovered)[j]+5)/10,"foreground obscured by uncorrected contour");
+    far++;
+   }
+   if(source.shift[j]){
+    bool span=(i>=1456&&i<=1457&&k>=1705&&k<=1707)||(i>=1460&&i<=1462&&k>=1709&&k<=1710);
+    require(span&&source.shift[j]==-128,"a protected tie moved");
+    tied++;
+   }
+   count++;
+  }
+ }
+ require(count>10000&&count<11000&&tied==12&&far>600,"incomplete rural correction");
+ // Ground surveys agree on both sides of the former false shelf near
+ // the stairs. The raw grid remains available for direct comparisons.
+ vec3 step(-13930,0,-5862),hk(7242.62f,0,8508.2f),violet(902,0,8585);
+ require(abs(db.ground(step)-153)<2.f&&db.measured(step)-db.ground(step)>16,"broken hillside stair");
+ require(abs(db.ground(hk)-46.2f)<1.6f&&db.measured(hk)-db.ground(hk)>9,"catchwater cliff");
+ require(abs(db.ground(violet)-277)<2.f&&db.ground(violet)-db.measured(violet)>30,"Violet Hill stair");
+ for(auto p:{step,hk,violet})for(auto dir:{X,Z})
+  require(abs(db.ground(p+dir)-db.ground(p-dir))<2.1f,"unrepaired cliff");
+ std::cout<<count<<" recovered survey controls including "<<tied<<" bridge landing controls\n";
+}
 void paths(){
  // Use exactly the same quantised road bed, with only the final trail
  // layer removed. This catches changes to urban streets near a hillside.
@@ -43,6 +76,16 @@ void paths(){
   else ++it;
  }
  old.resetFit();
+ // The road reference also excludes the corrected rural elevations.
+ // A trail correction must leave every actual motor lane untouched.
+ Ground roadBase;roadBase.initGround();
+ for(auto it=roadBase.grade.index.begin();it!=roadBase.grade.index.end();){
+  int i=it->first.first;
+  if(abs(i-Ground::benchOffset)<512||abs(i-Ground::recoveryOffset)<350)
+   it=roadBase.grade.index.erase(it);
+  else ++it;
+ }
+ roadBase.resetFit();
  auto&land=nature::habitat();
  Sample road,before,after,cecil,elevation,paving;
  array<Sample,4> routed{};
@@ -61,7 +104,7 @@ void paths(){
    for(int i=0;i<=n;i++){
     auto p=mix(a,b,float(i)/n);
     if(motor){
-     for(auto q:{p,p-r,p+r})road.add(db.ground(q)-old.ground(q));
+     for(auto q:{p,p-r,p+r})road.add(db.ground(q)-roadBase.ground(q));
      continue;
     }
     auto side=r*.8f;
@@ -95,7 +138,8 @@ void seams(){
  int count=0;
  for(auto&[tile,_]:db.grade.index){
   int x=tile.first-Ground::benchOffset,z=tile.second;
-  if(abs(x)>512)continue;
+  if(abs(x)>512)x=tile.first-Ground::recoveryOffset;
+  if(abs(x)>350)continue;
   for(int n=0;n<4;n++){
    int u=x*64,v=z*64,offset=n*16;
    auto&left=db.patch(u-1,v+offset);auto&right=db.patch(u,v+offset);
@@ -162,4 +206,4 @@ void walking(){
  require(pieces>17000&&treads>350000&&risers>treads*2&&misses==0,"stair support mismatch");
 }
 }
-int main(){db.init();finishes();walking();seams();paths();}
+int main(){db.init();finishes();recovery();walking();seams();paths();}

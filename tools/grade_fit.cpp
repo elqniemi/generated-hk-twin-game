@@ -61,6 +61,7 @@ void ties(){
  // rail clearance, vehicle bodywork, stops and wheelchair platforms.
  surface::load();
  for(auto&line:surface::routes){
+  if(line.kind==surface::Kind::Ferry)continue;
   for(auto p:line.path)pin(p);
   for(auto&s:line.stops)pin(s.p);
  }
@@ -233,6 +234,35 @@ string terminal(){
  std::cout<<result.size()/6<<" recovered levels under Queensway Plaza\n";
  return result;
 }
+// These sparse absolute observations deliberately correct the source
+// before trail crossfall is solved. Reject an obsolete control if a new
+// terrain release or a changed road survey reaches any affected vertex.
+template<class Append>void rural(Append append){
+ auto controls=slurp("tools/hill_recovery.bin");
+ Reader r(controls);map<Key,string> ranges;
+ std::set<Key> landings;
+ for(auto&[tile,_]:db.structures.index)for(auto&f:db.structures.load(tile))
+  if(shekOSpan(f.id))for(auto p:{f.p.front(),f.p.back()}){
+   int i=int(floor(p.x/5)),j=int(floor(p.z/5));
+   for(int x=i;x<=i+1;x++)for(int z=j;z<=j+1;z++)landings.emplace(x,z);
+  }
+ int anchored=0;
+ while(r.more()){
+  int x=r.get<int16_t>(),z=r.get<int16_t>();
+  u16 h=r.get<u16>(),expected=r.get<u16>();
+  auto&v=node(x,z);
+  bool landing=landings.count({x,z})!=0;
+  if(!h||abs(db.grid(x,z)*10-expected)>.01f||v.pinned!=landing||v.extent>0)
+   throw std::runtime_error("Stale hillside survey at "+to_string(x*5)+", "+to_string(z*5));
+  anchored+=landing;
+  array<u16,2> pair{u16(Ground::address(x,z)),h};
+  auto&out=ranges[{(x>>5)+Ground::recoveryOffset,z>>5}];
+  out.append(reinterpret_cast<const char*>(pair.data()),sizeof(pair));
+ }
+ if(anchored!=12)throw std::runtime_error("Incomplete hillside bridge seats");
+ for(auto&[tile,raw]:ranges)append(tile,raw.data(),int(raw.size()));
+ std::cout<<controls.size()/8<<" recovered rural levels in "<<ranges.size()<<" tiles\n";
+}
 void save(const string&name){
  vector<Pack::Dir> directory;
  string data;
@@ -263,6 +293,7 @@ void save(const string&name){
   append(k,row.data(),int(row.size()));
  }
  auto floor=terminal();if(!floor.empty())append({1000,1},floor.data(),int(floor.size()));
+ rural(append);
  // Plan the bearing seats on the *packed* surface. The source survey
  // remains untouched and we never depend on an earlier run of the tool.
  sheets.clear();

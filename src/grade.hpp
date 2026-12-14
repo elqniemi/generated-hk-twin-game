@@ -4,7 +4,7 @@
 // map of every height tile visited since startup.
 struct Ground {
  static constexpr float step=2.5f;
- static constexpr int side=16,stride=side+1,detailOffset=4000;
+ static constexpr int side=16,stride=side+1,recoveryOffset=2000,detailOffset=4000;
  // A 160 m survey tile contains four patches across. Keep one shared
  // row of halo samples on all four sides for the slope calculation.
  static constexpr int benchOffset=6000,benchSize=side*4+3;
@@ -19,6 +19,7 @@ struct Ground {
   array<int16_t,1024> height;
   array<int8_t,1024> shift;
   string bench;
+  std::unique_ptr<Infill> recovered;
   const Infill* infill=nullptr;
  };
  struct Patch {
@@ -45,6 +46,24 @@ struct Ground {
   terrain.open("terrain");
   if(fit)grade.open("grade");else grade={};
   resetFit();
+ }
+ // At a deep cut the original 20 m samples can still be higher than
+ // the fine surface even after depressing the nearby horizon ring.
+ // Reuse every fourth control, preserving the raw survey on disk.
+ void fitHorizon(vector<int16_t>&samples)const{
+  auto it=grade.index.lower_bound({recoveryOffset-350,-32768});
+  for(;it!=grade.index.end()&&it->first.first<recoveryOffset+350;++it){
+   auto tile=it->first;
+   auto data=grade.decode(tile);Reader r(data);
+   while(r.more()){
+    int index=r.get<u16>(),level=r.get<u16>();
+    if(index>=1024)throw std::runtime_error("Invalid restored contour");
+    int x=(tile.first-recoveryOffset)*32+(index&31)+7000;
+    int z=tile.second*32+index/32+5600;
+    if((x|z)&3)continue;
+    samples.at((z/4)*3188+x/4)=int16_t((level+5)/10);
+   }
+  }
  }
  void resetFit(){
   infill.clear();
@@ -74,6 +93,20 @@ struct Ground {
    }
    auto filled=infill.find(k);
    page.infill=filled==infill.end()?nullptr:&filled->second;
+   // The rural correction shares the 5 m source lattice but lives in
+   // sparse tiles. Only a resident affected tile needs a dense array.
+   auto levels=grade.decode({k.first+recoveryOffset,k.second});
+   if(levels.empty())page.recovered.reset();
+   else{
+    page.recovered=std::make_unique<Infill>();
+    if(page.infill)*page.recovered=*page.infill;
+    Reader r(levels);
+    while(r.more()){
+     auto pos=r.get<u16>();
+     page.recovered->at(pos)=r.get<u16>();
+    }
+    page.infill=page.recovered.get();
+   }
    page.bench=grade.decode({k.first+benchOffset,k.second});
    if(!page.bench.empty()&&page.bench.size()<4)
     throw std::runtime_error("Invalid trail bench");
@@ -148,7 +181,7 @@ struct Ground {
    int pos=address(x+x0,z+z0);
    auto move=tile.shift[pos];
    if(tile.infill&&(*tile.infill)[pos]){
-    data[12+x+11*z]={(*tile.infill)[pos]*.01f,false};continue;
+    data[12+x+11*z]={(*tile.infill)[pos]*.01f,tile.recovered&&move==-128};continue;
    }
    bool fixed=move==-128||tile.height[pos]<9;
    data[12+x+11*z]={tile.height[pos]*.1f+(fixed?0.f:.02f*move),fixed};

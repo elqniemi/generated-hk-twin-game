@@ -56,6 +56,34 @@ const Feature& feature(City&city,u32 id){
  for(auto&[k,t]:city.tiles)for(auto&f:t->bridges.edges)if(f.id==id)return f;
  throw std::runtime_error("missing walkway "+to_string(id));
 }
+void shekO(City&city){
+ load(city,{7290,47,8540});
+ for(auto&entry:city.tiles)entry.second->hiking.load(entry.first,2,[](const nature::HillRun&,const nature::HillFlight*){});
+ for(u32 id:{290009676u,290009678u}){
+  auto&f=feature(city,id);
+  auto path=f.p;
+  for(auto p:{path.front(),path.back()})
+   require(abs(db.ground(p)+.197f-p.y)<.006f,"Shek O landing grade");
+  for(auto&[k,t]:city.tiles)for(auto i:t->bridges.decks){
+   auto&s=walkway::network().strips[i];if(s.id!=id)continue;
+   require(!s.flight(),"buried Shek O span");
+   clear(city,s);
+  }
+  path.insert(path.begin(),city.surfacePoint(path.front()-unit(horiz(path[1]-path.front()))*1.36f));
+  path.push_back(city.surfacePoint(path.back()+unit(horiz(path.back()-path[path.size()-2]))*1.36f));
+  for(int j=0;j<2;j++){
+   Walker w;w.place(path.front(),0);
+   for(size_t i=1;i<path.size();i++){
+    advance(city,w,path[i],to_string(id));
+    if(i+1==path.size())continue;
+    auto expected=foot(path[i],path[1],path[path.size()-2]);
+    require(abs(w.p.y-expected.y)<.03f&&w.mode==-3,"unsupported Shek O deck");
+   }
+   require(distance(w.p,path.back())<.025f&&w.mode==-1,"lost approach");
+   std::reverse(path.begin(),path.end());walks++;
+  }
+ }
+}
 void route(City&city,u32 id,bool street=true){
  auto&f=feature(city,id);auto path=f.p;
  if(!underground(f))for(auto&p:path)walkway::railAccess(p);
@@ -850,7 +878,7 @@ int main(int argc,char**argv){
   survey(city,argc>=3?argv[2]:nullptr);return 0;
  }
  std::cerr<<std::fixed<<std::setprecision(3);
- crossing(city);subwayEntrances(city);subways(city);foldedRoutes(city);lowReturns(city);
+ shekO(city);crossing(city);subwayEntrances(city);subways(city);foldedRoutes(city);lowReturns(city);
  underpasses(city,argc==2&&string(argv[1])=="--all");
  load(city,{-538,11,3876});route(city,250011887);route(city,250012063);
  load(city,{-213,13,4385});route(city,250016821);

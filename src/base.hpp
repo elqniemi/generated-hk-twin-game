@@ -146,6 +146,7 @@ struct Atlas:Ground{
    if(stbi_zlib_decode_buffer(reinterpret_cast<char*>(horizon.data()),bytes,h.data(),h.size())!=bytes)
     throw std::runtime_error("Invalid landscape");
    for(size_t i=1;i<horizon.size();i++)if(i%3188)horizon[i]+=horizon[i-1];
+   fitHorizon(horizon);
   }
   auto g=slurp("data/letters.hk");Reader r(g);int i=0;
   glyphSize=vec2(1.f/80,1.f/float((g.size()/8+79)/80));

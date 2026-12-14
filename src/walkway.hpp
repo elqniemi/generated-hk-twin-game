@@ -5,7 +5,9 @@
 
 // Structures are stored under the first vertex of the source feature. A
 // junction, sometimes even the other end of a flight, can be in another tile.
+inline bool shekOSpan(u32 id){return id==290009676u||id==290009678u;}
 inline float passageWidth(const Feature&f){
+ if(shekOSpan(f.id))return f.id==290009676u?2.16f:2.55f;
  if(f.sub==10)return 1.65f;
  if(f.sub==8)return 1.64f;
  if(f.sub==12)return 2.25f;
@@ -216,6 +218,14 @@ struct Network{
    // A lift shaft is not a sloping pedestrian deck.
    if(f.sub==10)continue;
    if(!underground(f))for(auto&p:f.p)surveyedRailAccess(p);
+   // The two short footbridges across the Shek O catchwater have
+   // intermediate samples below the deck, including a 1.7 m rise in
+   // 62 cm. Interpolate between the surveyed abutments in plan. Keep
+   // the actual centreline and both ends of each connected walk.
+   if(shekOSpan(f.id)&&f.p.size()>2){
+    auto a=f.p.front(),b=f.p.back();
+    for(auto&p:f.p)p.y=foot(p,a,b).y;
+   }
    // A sub-tolerance duplicate at either end would otherwise drop
    // the exterior flag along with the discarded sliver.
    while(f.p.size()>2&&dist(f.p[0],f.p[1])<.05f&&abs(f.p[0].y-f.p[1].y)<.05f)

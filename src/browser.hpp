@@ -130,6 +130,21 @@ void webFrame(void*p){
     if(pace)pace.textContent=($0&4)?'Jog':'Walk';
    },optics);
   }
+  // Mirror the same interaction state as the on-screen prompt for
+  // accessible launchers and offline keyboard tests. No tracking or I/O.
+  static int lastDoor=-1;
+  static string lastShop;
+  auto*front=game.player.mode==-1&&!game.player.flying&&!game.rooms.active()?
+      game.city.stores.facing(game.player.p,forward(game.player.yaw)):nullptr;
+  int portal=front?(front->plan.owns(game.player.p)?4:front->door.travel>=.999f?3:
+                     front->door.travel>0?2:1):0;
+  if(portal!=lastDoor||(front&&lastShop!=front->plan.name)){
+   lastShop=front?front->plan.name:"";lastDoor=portal;
+   EM_ASM({
+    document.body.dataset.store=UTF8ToString($0);
+    document.body.dataset.entry='street closed moving open inside'.split(' ')[$1];
+   },lastShop.c_str(),portal);
+  }
   static int scaleState=-1;
   int scale=int(game.r.ratio*100+.5f)+(game.scaling.automatic?1000:0);
   if(scale!=scaleState){

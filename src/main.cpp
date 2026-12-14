@@ -133,7 +133,7 @@ const char* usage=R"(Harbour   香港
   --places           Open the illustrated destination browser
   --place CODE       macchina, mong-kok, braemar, lugard, harbour, mikiki, dragon,
                      office, home, peak, cecil, summit, train, court, wheel, clock,
-                     lkf, times-square, temple-street, choi-hung
+                     lkf, times-square, temple-street, choi-hung, seven
   --enter [--floor N]   Enter the building in front of the current position
   --room TYPE        Start inside a room on this floor, e.g. bedroom, kitchen
   --station MOK [--line TWL --platform 2 --branch TWL] [--street]
@@ -193,8 +193,9 @@ struct Harbour: Explore {
   home();
   if(!options.place.empty()){
    auto it=std::find_if(places.begin(),places.end(),[&](auto&t){return t.code==options.place;});
-   if(it==places.end())throw std::runtime_error("Unknown place "+options.place);
-   visitPlace(it-places.begin());
+   if(it!=places.end())visitPlace(*it);
+   else if(options.place==sevenEleven.code)visitPlace(sevenEleven);
+   else throw std::runtime_error("Unknown place "+options.place);
    if(options.atmosphere)r.weather=options.weather;
   }
   if(!options.station.empty()||options.ride){

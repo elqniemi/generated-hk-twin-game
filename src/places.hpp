@@ -5,6 +5,9 @@ struct Place{
  int weather,floor=-99;
  float altitude=0;
 };
+// This street approach is also a direct launch point. The illustrated
+// places atlas stays in its existing 5 by 4 order for saved destinations.
+const Place sevenEleven{"seven","7-Eleven","旺角","Store",508.377f,-19.7887f,1.38108528f,.145f,5};
 const array<Place,20> places={{
  {"mong-kok","Mong Kok","旺角","Street",549.8f,-104.f,3.f,.089f,5},
  {"braemar","Braemar Hill","寶馬山","Trail",3397.8f,4149.3f,-.58f,.03f,1},

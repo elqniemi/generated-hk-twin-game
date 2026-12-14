@@ -108,7 +108,7 @@ if(resume){
  try{history.replaceState(null,'',url)}catch(_){}
 }
 var activePlace=query.get('place')||'mong-kok';
-var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui',lkf:'Lan Kwai Fong','times-square':'Times Square','temple-street':'Temple Street','choi-hung':'Choi Hung Estate'};
+var places={'mong-kok':'Mong Kok',seven:'7-Eleven',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui',lkf:'Lan Kwai Fong','times-square':'Times Square','temple-street':'Temple Street','choi-hung':'Choi Hung Estate'};
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
 const requestedDrive=activePlace==='macchina'&&query.has('enter')&&/^(cross|east|west)-[ns]$/.test(query.get('drive'))?query.get('drive'):'';
 const driveNames={cross:'Cross-Harbour Tunnel',east:'Eastern Harbour Crossing',west:'Western Harbour Crossing'};
@@ -130,6 +130,9 @@ function stationChoices(){
  const read=name=>Module.FS.readFile('data/'+name+'.txt',{encoding:'utf8'}).trim().split(/\r?\n/);
  const select=$('station');
  select.options[0].text=initialSearch?'Building directory':firstPlace+' · '+(requestedDrive?'McLaren':activePlace==='mong-kok'?'旺角':'On location');
+ // A walking start, clear of the traffic lane, facing an operable entrance.
+ if(activePlace!=='seven'||initialSearch)select.add(new Option('7-Eleven · Mong Kok','seven'));
+ if(activePlace!=='mong-kok'||initialSearch)select.add(new Option('Mong Kok · 旺角','mong-kok'));
  const services=document.createElement('optgroup');
  services.label='Trams and buses';
  for(const [id,title] of surfaceStarts)services.appendChild(new Option(title,id));
@@ -165,6 +168,12 @@ function stationChoices(){
   }
   $('where').hidden=!station;
   $('arrival').replaceChildren(new Option('Platform','platform'),new Option('Street','street'));
+  if(select.value==='seven'||select.value==='mong-kok'){
+   const name=places[select.value];
+   $('label').textContent='Explore '+name;
+   document.querySelector('footer div:last-child').textContent=name+'   旺角';
+   return;
+  }
   if(station){
    for(const name of Array.from(station.exits).sort((a,b)=>a.localeCompare(b,'en',{numeric:true})))$('arrival').add(new Option('Exit '+name,name));
    $('label').textContent='Explore '+station.en;
@@ -199,7 +208,9 @@ function retryURL(automatic){
  p.set('safe','1');p.set('quality','0');p.delete('scale');
  p.set('seed',$('seed').value);
  for(const name of ['station','exit','street','resume','surface','mode'])p.delete(name);
- if(stations.has($('station').value)){
+ if(['seven','mong-kok'].includes($('station').value)){
+  p.set('place',$('station').value);p.delete('directory');p.delete('find');
+ }else if(stations.has($('station').value)){
   p.set('station',$('station').value);
   const arrival=$('arrival').value;
   if(arrival==='street')p.set('street','1');
@@ -361,6 +372,8 @@ function start(choose){
   const arrival=$('arrival').value;
   if(arrival==='street')args.push('--street');
   else if(arrival!=='platform')args.push('--exit',arrival);
+ }else if(['seven','mong-kok'].includes($('station').value)){
+  args.push('--place',$('station').value);
  }else if(initialSearch){
   args.push('--directory');
   if(query.get('find'))args.push('--find',query.get('find').slice(0,96));

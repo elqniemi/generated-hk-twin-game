@@ -90,8 +90,8 @@ struct Explore{
   reset();player.place(db.floorPoint({549.8f,0,-104}),3.f);
   player.pitch=.089f;rail.clock=r.time=68.38f;publishTraffic();
  }
- void visitPlace(int index){
-  const auto&t=places.at(index);
+ void visitPlace(int index){visitPlace(places.at(index));}
+ void visitPlace(const Place&t){
   reset();r.weather=t.weather;r.time=rail.clock=t.code=="mong-kok"?68.38f:2.f;publishTraffic();
   if(t.code=="wheel"){
    auto p=WheelRide::base();player.place(p,yawOf(unit(horiz(HarbourWheel::hub-p))));
@@ -109,6 +109,7 @@ struct Explore{
   }
   vec3 p=db.floorPoint({t.x,0,t.z});
   if(t.code=="choi-hung")p.y=choi_hung::level;
+  if(t.code==sevenEleven.code)p=city.surfacePoint(p);
   if(t.code=="macchina")p=macchina::place({macchina::door,0,-2.62f}),p=city.surfacePoint(p);
   player.place(p,t.yaw,t.code=="choi-hung"?-3:-1);player.pitch=t.pitch;
   if(t.altitude>0){

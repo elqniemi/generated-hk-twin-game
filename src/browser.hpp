@@ -145,6 +145,33 @@ void webFrame(void*p){
     document.body.dataset.entry='street closed moving open inside'.split(' ')[$1];
    },lastShop.c_str(),portal);
   }
+  // Mirror the transit and lift controls only when their state changes.
+  // This remains available with a hidden HUD and never exposes a position.
+  {
+   static int lastRoute=-2,lastView=-2,lastZone=-2,lastSpeed=-2;
+   auto&ride=game.surfaceRide;
+   int route=game.ui.panel==SURFACE?game.ui.services.route:ride.active?ride.route:-1;
+   int view=ride.ship()?(game.crossing.active()?4:ride.view?ride.view:ride.deck.seated?3:0):-1;
+   int speed=ride.ship()?int(round(ride.rate())):0;
+   auto&w=game.player;auto&guest=game.city.ozoneBar.guest;
+   int zone=game.lowerLift()?1:ozone::inside(w.p)?ozone::terrace(w.p)?3:2:0;
+   if(zone>=2){
+    if(guest.seated)zone|=4;
+    if(guest.ordered)zone|=(game.r.time-guest.orderTime<ozone::Guest::ready?8:16);
+   }
+   if(route!=lastRoute||view!=lastView||zone!=lastZone||speed!=lastSpeed){
+    lastRoute=route;lastView=view;lastZone=zone;lastSpeed=speed;
+    EM_ASM({
+     const s=document.body.dataset;
+     s.service=UTF8ToString($0);
+     s.ferry='off deck rail exterior seat boarding'.split(' ')[$1+1];
+     s.speed=String($2);
+     s.ozone='off lift lounge terrace'.split(' ')[$3&3];
+     s.seated=($1===3||($3&4))?'yes':'no';
+     s.order=($3&8)?'preparing':($3&16)?'ready':'off';
+    },route<0?"":surface::routes.at(route).id.c_str(),view,speed,zone);
+   }
+  }
   static int scaleState=-1;
   int scale=int(game.r.ratio*100+.5f)+(game.scaling.automatic?1000:0);
   if(scale!=scaleState){

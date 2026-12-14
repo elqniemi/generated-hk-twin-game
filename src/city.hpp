@@ -117,7 +117,7 @@ struct Tile{
   }
   if(lod>0)for(auto&f:roads){
    auto&g=roadsGeo.get(at((f.p.front()+f.p.back())*.5f,0),lod==2?38.f:125.f);
-   if(f.k==2&&!natureRoad(g,fixtures,f,lod))Surface::road(g,f,lod-1,lod==2?&survey:nullptr);
+   if(f.k==2&&!natureRoad(g,fixtures,f,lod,lod==2?&survey:nullptr))Surface::road(g,f,lod-1,lod==2?&survey:nullptr);
    if(f.k==5&&!naturePark(f)){
     Surface::park(g,f);
     if(f.sub==1&&lod>1){

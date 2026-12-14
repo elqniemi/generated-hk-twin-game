@@ -635,16 +635,23 @@ inline bool naturePark(const Feature&f){
 // Only tagged mountain segments replace the generic paved path. This includes
 // Lugard Road's contour viaducts, where a constant elevated road offset would
 // leave an inaccessible 5.4 m step at each end.
-inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
+inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod,const streets::Map* survey=nullptr){
  if(f.sub<7||f.sub>8||(f.flags&64))return false;
  // This viaduct hugs the surveyed hillside. Its generic bridge profile
  // would put a second deck above the lookout and its approach.
  if((f.flags&32)&&f.id!=nature::lugardViaduct)return false;
- const auto&ways=nature::habitat().ways;
- auto it=ways.find(f.id);if(it==ways.end())return false;
- bool walk=it->second==3,earth=it->second==1;
- float half=walk?1.69f:clamp(f.a*.5f,.39f,2.5f);
- auto surface=nature::habitat().finish(f.id);
+ const auto&land=nature::habitat();
+ int path=land.path(f.id);if(!path||f.id==85201030u)return false;
+ bool routed=land.ways.count(f.id)==0;
+ // Route relations also visit streets between climbs. The surveyed
+ // street pass owns the paving at these crossings, including islands.
+ if(routed&&survey)for(size_t j=1;j<f.p.size();j++){
+  auto a=f.p[j-1],b=f.p[j];int n=max(1,int(ceil(dist(a,b)/3.f)));
+  for(int s=0;s<=n;s++)if(survey->atWorld(mix(a,b,float(s)/n)))return false;
+ }
+ bool walk=path==3,earth=path==1;
+ float half=walk?1.69f:routed?max(.39f,f.a*.5f):clamp(f.a*.5f,.39f,2.5f);
+ auto surface=land.finish(f.id);
  int pathMat=nature::pathFinish(surface,walk?HILL_WALK:HILL_SLAB);
  float along=f.b;
  auto width=[&](vec3 p){
@@ -698,7 +705,7 @@ inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
     terrain.v[j].normal=nature::groundNormal(terrain.v[j].pos);
    along+=l;
   }
-  if(lod<2)continue;
+  if(lod<2||routed)continue;
   if(walk){
    float side=dot(r,a-vec3(-1980,0,4820))<0?-1.f:1.f;
    if(f.id==nature::lugardViaduct&&dist(a,{-1833,0,4522})<23)
@@ -719,8 +726,8 @@ inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
 // The live tile also owns the walker's road records. Once the contour
 // path replaces the generic deck, retire its elevated walking profile.
 // Keep the original bridge tag and the source geometry for map consumers.
-inline bool natureRoad(Mesh&terrain,Groups&details,Feature&f,int lod){
- bool handled=natureRoad(terrain,details,static_cast<const Feature&>(f),lod);
+inline bool natureRoad(Mesh&terrain,Groups&details,Feature&f,int lod,const streets::Map* survey=nullptr){
+ bool handled=natureRoad(terrain,details,static_cast<const Feature&>(f),lod,survey);
  if(handled&&f.id==nature::lugardViaduct&&(f.flags&32))f.flags&=~2048u;
  return handled;
 }

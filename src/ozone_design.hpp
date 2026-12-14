@@ -54,7 +54,8 @@ template<class Draw>void cells(vec2 lo,vec2 hi,int nx,int ny,u32 salt,Draw draw)
  RNG r(salt);
  vec2 extent=(hi-lo)/vec2(nx,ny);
  for(int j=0;j<ny;j++)for(int i=0;i<nx;i++){
-  vec2 q=vec2(i,j)+vec2(r.range(.173f,.827f),r.range(.173f,.827f));
+  // List initialization fixes the random draw order across native and Wasm compilers.
+  vec2 q=vec2(i,j)+vec2{r.range(.173f,.827f),r.range(.173f,.827f)};
   seeds.push_back(lo+extent*q);
  }
  for(int j=0;j<ny;j++)for(int i=0;i<nx;i++){

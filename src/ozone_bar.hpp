@@ -141,7 +141,7 @@ inline void island(Mesh&m,int quality){
     b.box(x-.584f,counter+.118f,-.611f,.262f,.021f,.153f,black);
     RNG r(197534u+i);
     for(int k=0;k<8;k++){
-     vec3 q=p+vec3(r.range(-.68f,-.478f),.147f,r.range(-.057f,.044f));
+     vec3 q=p+vec3{r.range(-.68f,-.478f),.147f,r.range(-.057f,.044f)};
      b.oval(q,Y,.028f,.03f,rgb(r.yes(.54f)?0xd89026:0x739c42),6);
     }
    }

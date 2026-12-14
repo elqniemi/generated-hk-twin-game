@@ -5,6 +5,8 @@
 #include "estates_data.hpp"
 #include "surface_transit.hpp"
 #include "road_tunnel_data.hpp"
+#include "bearing_fit.hpp"
+#include "grade_detail.hpp"
 #include <cstdio>
 
 extern "C" unsigned char* stbi_zlib_compress(unsigned char*,int,int*,int);
@@ -184,9 +186,17 @@ void relax(){
 string terminal(){
  string result;
  for(auto&building:db.blocks.load({-1,27}))if(building.id==surface::queenswayPlaza){
-  vector<vec3> paths;
+  vector<vec3> paths,traffic;
   auto lo=building.p.front(),hi=lo;
   for(auto p:building.p){lo=min(lo,p);hi=max(hi,p);}
+  // The valid, sloping approach to Queensway carries both directions
+  // of 5B. A low kerb beside the roof is still valid measured ground.
+  // Keep the vertices supporting those tyres and fade the repair into
+  // them across the next three cells.
+  for(auto&line:surface::routes)if(surface::isBus(line.kind))for(auto p:line.path){
+   if(p.x<lo.x-70||p.z<lo.z-70||p.x>hi.x+70||p.z>hi.z+70)continue;
+   if(abs(p.y-db.measured(p)-streets::roadway)<.18f)traffic.push_back(p);
+  }
   auto a=key(lo-90.f),b=key(hi+90.f);
   for(int x=a.first;x<=b.first;x++)for(int z=a.second;z<=b.second;z++)
    for(auto&f:db.paths.load({x,z})){
@@ -208,6 +218,11 @@ string terminal(){
     }
     if(weight<.0005f)continue;
     float target=sum/weight;
+    if(h>4.f){
+     float distance=1e6f;
+     for(auto q:traffic)distance=min(distance,dist(q,p));
+     target=mix(h,target,smoothstep(7.5f,22.5f,distance));
+    }
     if(target-h<=.08f)continue;
     target-=.08f*(1.f-smoothstep(.08f,.52f,target-h));
     array<int16_t,3> record={int16_t(x),int16_t(z),int16_t(round(100*target))};
@@ -247,6 +262,21 @@ void save(const string&name){
   append(k,row.data(),int(row.size()));
  }
  auto floor=terminal();if(!floor.empty())append({1000,1},floor.data(),int(floor.size()));
+ // Plan the bearing seats on the *packed* surface. The source survey
+ // remains untouched and we never depend on an earlier run of the tool.
+ sheets.clear();
+ auto load=[&]{
+  db.grade.file=data;
+  for(auto&entry:directory)db.grade.index[{entry.x,entry.z}]=entry;
+  db.resetFit();
+ };
+ load();
+ grade_detail::Detail detail;
+ detail.terminal();
+ detail.save(append);
+ load();
+ auto supports=bearing_fit::Solver{}.build();
+ append({1000,0},supports.data(),int(supports.size()));
  u32 count=directory.size(),start=sizeof(count)+count*sizeof(Pack::Dir);
  for(auto&d:directory)d.pos+=start;
  auto tmp=name+".tmp";

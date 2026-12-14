@@ -283,7 +283,6 @@ struct Passages{
   prepared=true;
   if(edges.empty())edges=db.structures.load(k);
   auto&net=network();
-  vector<Feature> roads;bool loaded=false;
   Blocks buildings;map<Key,vector<Feature>> paths;
   for(u32 i:net.near(k)){
    auto&s=net.strips[i];if(s.portal()||key(s.mid())!=k)continue;
@@ -410,41 +409,9 @@ struct Passages{
      cuts.push_back({at(p,.69f),r,s.half+.05f,l*.5f+.19f,.65f,.73f});
    }else{
     if(!s.folded())floor.quad(m,a+u,a-u,b-u,b+u,s.flags&steelReturn?frame:fascia,{w*.4f,l*.4f},-s.thickness());
-    // Keep piers off other walking surfaces and out of traffic lanes.
-    if(!s.flight()&&l>10.f&&p.y>db.ground(p)+3.36f){
-     if(!loaded){roads=highways::load(k);loaded=true;}
-     for(float fraction:{.5f,.32f,.68f,.18f,.82f}){
-      auto c=mix(a,b,fraction);if(key(c)!=k)continue;
-      auto base=db.floorPoint(c);if(c.y-base.y<3.36f)continue;
-      if(surface::trackMap().occupied(base,.64f))continue;
-      bool clear=true;
-      for(auto j:net.near(key(c))){
-       if(i==j)continue;
-       auto&t=net.strips[j];auto q=foot(c,t.a,t.b);
-       if(dist(q,c)<t.half+.62f&&q.y<c.y-.17f&&q.y>=base.y-1.6f)clear=false;
-      }
-      for(auto&f:roads)if(f.k==3&&(f.sub==1||f.sub==2)){
-       float clearWidth=surface::dimensions(f.sub==1?surface::Kind::Tram:surface::Kind::LightRail).halfWidth+.76f;
-       for(size_t h=1;h<f.p.size();h++)
-        if(dist(c,foot(c,f.p[h-1],f.p[h]))<clearWidth)clear=false;
-      }else if(f.k==2&&f.sub<=6&&!(f.flags&64)){
-       auto plan=highways::plan(f);
-       for(size_t h=1;h<f.p.size();h++){
-        float width=f.a;
-        if(plan)width+=max(abs(plan->gain(h-1)),abs(plan->gain(h)));
-        if(dist(c,foot(c,f.p[h-1],f.p[h]))<width*.5f+.54f)clear=false;
-       }
-      }
-      if(!clear)continue;
-      // The bearing joins the underside of the actual tray. The
-      // vertical post itself stops under the cap, short of the slope.
-      m.box((base+c)*.5f-Y*.25f,r,.59f,c.y-base.y-.49f,.64f,fascia);
-      if(s.flags&steelReturn)m.box(c-Y*.195f,r,.56f,.27f,.32f,frame);
-      m.box(c-Y*.51f,r,w*.85f,.404f,.74f,fascia);
-      m.box(c-Y*.781f,r,1.02f,.149f,.74f,rim);
-      barriers.push_back({base,base,.43f,c.y-base.y-.308f,0});break;
-     }
-    }
+    if(!s.flight()&&l>10.f)bearings::survey().each({s.id,float(i),bearings::Walkway},[&](const bearings::Pier&pier){
+     bearings::draw(m,pier,true);
+    });
    }
    if(s.flags&levelCrossing)continue;
    for(int e=0;e<2;e++){

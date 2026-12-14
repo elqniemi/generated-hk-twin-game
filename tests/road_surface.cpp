@@ -122,6 +122,16 @@ void coveredTerminal(){
   }
  }
  require(canopy&&lanes>5800&&walks>150&&sqrt(error/walks)<.08,"Admiralty survey coverage");
+ surface::load();
+ int tyres=0;
+ for(auto&line:surface::routes)if(surface::isBus(line.kind)){
+  for(auto p:line.path){
+   if(dist(p,{0,0,4430})>140||abs(db.measured(p)-p.y+streets::roadway)>.18f)continue;
+   require(abs(db.ground(p)-db.measured(p))<.005f,"terminal repair lifted a bus approach");
+   tyres++;
+  }
+ }
+ require(tyres>240,"Admiralty bus approach survey missing");
  std::cout<<lanes<<" road samples near Admiralty, "<<walks<<" recovered footways, RMS "<<sqrt(error/walks)<<" m\n";
 }
 }

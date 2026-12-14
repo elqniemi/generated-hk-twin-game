@@ -56,20 +56,14 @@ struct District {
   surface::platformWalls(k,[&](vec3 a,vec3 b,float radius,float low,float high){
    walls.push_back({a,b,radius,low,high});
   });
+  bearings::survey().collision(k,[&](vec3 a,vec3 b,float radius,float height){
+   walls.push_back({a,b,radius,a.y,a.y+height});
+  });
   for(auto&f:highways::load(k)){
-   if(f.k==3&&f.sub==2){
-    surface::railProfiles().tracks.at({f.id,f.b}).supports([&](vec3 base,vec3 top){
-     walls.push_back({base,base,.46f,base.y,top.y});
-    });
-   }
    // Supported bores use their own continuous grade and parapets.
    // Never project an unmodelled tunnel onto the terrain above it.
    if(f.k!=2||f.sub>6||(f.flags&64))continue;
    auto plan=highways::plan(f);
-   if(f.flags&32)highways::supports(f,[&](vec3 base,vec3 deck,vec3 r,float h,float width){
-    vec3 axis=r*max(0.f,width*.5f-.48f);
-    walls.push_back({base-axis,base+axis,.78f,base.y,base.y+h});
-   });
    for(size_t j=1;j<f.p.size();j++){
     vec3 a=f.p[j-1],b=f.p[j];
     float l=dist(a,b);if(l<.05f)continue;

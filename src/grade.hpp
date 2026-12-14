@@ -4,7 +4,7 @@
 // map of every height tile visited since startup.
 struct Ground {
  static constexpr float step=2.5f;
- static constexpr int side=16,stride=side+1;
+ static constexpr int side=16,stride=side+1,detailOffset=4000;
  using Infill=array<u16,1024>;
  struct Source {
   Key id{1<<28,1<<28};
@@ -76,6 +76,26 @@ struct Ground {
   float a=grid(i,j),b=grid(i+1,j),c=grid(i,j+1),d=grid(i+1,j+1);
   return x+z<1?a+(b-a)*x+(c-a)*z:d+(c-d)*(1-x)+(b-d)*(1-z);
  }
+ // Only cells with a local bench carry this layer. One spare sample
+ // on each side keeps the normal across a loaded patch boundary exact.
+ void detail(Patch&q,Key k){
+  auto file=grade.decode({k.first+detailOffset,k.second});if(file.empty())return;
+  constexpr int size=stride+2;
+  array<float,size*size> correction{};
+  Reader r(file);
+  while(r.more()){
+   auto index=r.get<u16>();
+   correction.at(index)=r.get<int16_t>()*.01f;
+  }
+  for(int j=0;j<stride;j++)for(int i=0;i<stride;i++){
+   auto v=correction.data()+i+1+(j+1)*size;
+   q.h[i+j*stride]+=*v;
+   if((i|j)&1)continue;
+   auto&n=q.n[(i>>1)+(j>>1)*9];
+   float east=v[-1]-v[1],south=v[-size]-v[size];
+   if(east||south)n=unit(n*(2.f*step/n.y)+vec3(east,0,south));
+  }
+ }
  void build(Patch&q,Key k){
   int x0=k.first*8,z0=k.second*8;
   // Loop subdivision on the regular NE/SW triangle lattice. A halo
@@ -115,6 +135,7 @@ struct Ground {
    if(j<8)v[stride]=edge(*a,a[11],a[1],a[10],.5f*(v[0]+v[2*stride]));
    if(i<8&&j<8)v[1+stride]=edge(a[1],a[11],*a,a[12],.5f*(v[2]+v[2*stride]));
   }
+  detail(q,k);
   for(int j=0;j<8;j++)for(int i=0;i<8;i++){
    auto v=&q.h[2*(i+j*stride)];
    auto split=[](const float*a,int s){return a[s]!=(a[0]+a[2*s])*.5f;};

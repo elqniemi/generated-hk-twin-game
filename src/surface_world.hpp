@@ -2,6 +2,8 @@
 #include "surface_models.hpp"
 #include "surface_platforms.hpp"
 #include "metro.hpp"
+#include "bearing_mesh.hpp"
+#include "drape.hpp"
 
 namespace surface {
 // The rail passes through an open ground level. Clip the soffit beams to
@@ -11,8 +13,20 @@ inline void stationSoffit(Mesh&m,const Feature&f,int lod){
  auto roof=f.p;
  for(auto&p:roof)p.y=f.a-.295f;
  bool terminal=f.id==queenswayPlaza;
+ bearings::survey().each({f.id,0,bearings::Station},[&](const bearings::Pier&p){
+  bearings::draw(m,p,lod>=2,true);
+ });
+ auto firstFace=m.idx.size();
  m.polygon(roof,{},{0xaaa79f,CONCRETE});
  if(lod<2||roof.size()<3)return;
+ if(terminal){
+  // The park above the covered bus interchange is mapped to the same
+  // footprint. Fill unsurveyed ground under the slab with paving, below
+  // all measured street surfaces. Reuse the concave roof triangulation.
+  auto end=m.idx.size();Paint finish(0xbbb5ac,SLAB);
+  for(auto j=firstFace;j<end;j+=3)
+   Drape{m,finish.pack(),0,.033f,.29f}.project({m.v[m.idx[j]].pos,m.v[m.idx[j+1]].pos,m.v[m.idx[j+2]].pos});
+ }
  auto origin=roof.front();
  vec3 axis=X;float width=0;
  for(size_t i=0;i<roof.size();i++){
@@ -45,10 +59,16 @@ inline void stationSoffit(Mesh&m,const Feature&f,int lod){
    auto start=origin+normal*t+axis*(spans[i-1]+.2f);
    // The Drake Street first floor is just above a double-decker.
    // Recess both the luminaires and the structure into the slab.
-   if(!terminal)m.box(start+axis*(run*.5f)-Y*.14f,axis,run,.32f,.46f,support);
+   bool recess=terminal;
+   for(float h=0;!recess&&h<run+.7f;h+=.7f){
+    auto p=start+axis*min(h,run);
+    // Include roadway finish, headroom and the bottom of the fixture.
+    recess=p.y-db.ground(p)<5.16f;
+   }
+   if(!recess)m.box(start+axis*(run*.5f)-Y*.14f,axis,run,.32f,.46f,support);
    for(float h=3.f;h<run-1.6f;h+=6.f){
     auto lamp=start+axis*h;
-    if(terminal){
+    if(recess){
      m.rect(lamp-Y*.009f,axis*2.83f,normal*.28f,{0x505153,METAL});
      m.rect(lamp-Y*.016f,axis*2.71f,normal*.19f,{0xffeddb,PLAIN,1.08f});
      if(h<4.f||h>run-8.f)m.light(lamp-Y*.26f,vec3(1.05f,.91f,.76f),6.74f);
@@ -75,26 +95,6 @@ inline void stationSoffit(Mesh&m,const Feature&f,int lod){
    cut.lo-=vec3(s.half);cut.hi+=vec3(s.half);
   }
   fitout::trim(m,stairs);
-  return;
- }
- for(const auto&[tile,stops]:trackMap().platforms)for(auto&island:stops){
-  auto call=island.call;
-  if(call.line().kind!=Kind::LightRail||island.width()<.72f)continue;
-  auto&stop=call.platform();
-  if(abs(stop.p.x-origin.x)>360||abs(stop.p.z-origin.z)>360)continue;
-  auto d=unit(horiz(call.line().dir(stop.s)));
-  // Keep the concourse columns behind the island and clear of both
-  // name boards at the ends of the shelter.
-  for(float run:{-4.45f,4.45f}){
-   auto p=stop.p+d*run+out(d)*(island.lo+.22f);
-   float t=dot(p-origin,normal);
-   if(t<lo||t>hi)continue;
-   intersect(t);
-   if((std::upper_bound(spans.begin(),spans.end(),dot(p-origin,axis))-spans.begin())%2==0)continue;
-   auto top=at(p,origin.y);
-   m.bar(db.floorPoint(p),top,.39f,.39f,support);
-   m.box(top-Y*.26f,d,1.39f,.58f,1.24f,support);
-  }
  }
 }
 inline void tracks(Mesh&m,const Feature&f,int quality){
@@ -102,8 +102,8 @@ inline void tracks(Mesh&m,const Feature&f,int quality){
  bool light=f.sub==2;
  float gauge=light?.7175f:.5335f,phase=f.b;
  const Paint sleeper{0x756957,CONCRETE},web{0x544e49,METAL},wire{0x3f433e,METAL};
- track.supports([&](vec3 base,vec3 top){
-  m.bar(base,top,.85f,.85f,{0x96938c,CONCRETE});
+ bearings::survey().each({f.id,f.b,bearings::LightRail},[&](const bearings::Pier&p){
+  bearings::draw(m,p,quality>0);
  });
  float start=0;
  for(size_t j=1;j<track.path.size();j++){

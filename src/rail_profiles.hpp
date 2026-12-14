@@ -10,19 +10,6 @@ struct RailProfiles {
   vector<vec3> path;
   vector<u8> flags; // per edge, 1 paved crossing, 2 Light Rail
   vector<float> piers,masts;
-  template<class Emit>void supports(Emit emit)const{
-   float start=0;
-   size_t i=0;
-   for(size_t j=1;j<path.size()&&i<piers.size();j++){
-    auto a=path[j-1],b=path[j];
-    float step=dist(a,b);if(step<.001f)continue;
-    while(i<piers.size()&&piers[i]<=start+step){
-     auto p=mix(a,b,(piers[i++]-start)/step);
-     emit(db.floorPoint(p,-.08f),p-Y*.45f);
-    }
-    start+=step;
-   }
-  }
  };
  map<pair<u32,float>,Track> tracks;
  struct Edge {vec3 a,b;bool light;};

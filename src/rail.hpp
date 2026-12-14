@@ -1,5 +1,6 @@
 #pragma once
 #include "metro.hpp"
+#include "bearing_mesh.hpp"
 
 struct RailSample{
  vec3 p;float s,tunnel;
@@ -356,13 +357,10 @@ struct Railway{
     }
    }
    if(covered)strip(-2.87f,6.f,2.87f,6.f,{0x878d94,METAL});
-   if(!station&&!covered&&!a.has(R::NoPier)&&j%5==1){
-    auto ground=db.floorPoint(p);
-    if(p.y-ground.y>2.42f){
-     m.bar(ground,p-Y*1.07f,1.34f,1.46f,{0x999e9e,CONCRETE});
-     m.box(p-Y*1.06f,u,3.83f,.57f,1.62f,{0x888d90,CONCRETE});
-    }
-   }
+   if(!station&&!covered&&!a.has(R::NoPier)&&j%5==1)
+    bearings::survey().each({u32(svc.id),float(j),bearings::Metro},[&](const bearings::Pier&post){
+     bearings::draw(m,post,full);
+    });
   }
   if(tube||box){
    // The crown flattens at shared bores. Leave the wall, cables and ribs

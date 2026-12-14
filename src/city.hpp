@@ -131,6 +131,9 @@ struct Tile{
    props(grove);
    streets::Build{survey,roadsGeo,fixtures,nearby,quality}.create(roads,&posts.items,&shopLimits);
    posts.sync(damage,quality,true);
+   bearings::survey().collision(k,[&](vec3 a,vec3 b,float radius,float height){
+    shopLimits.push_back({a,b,radius,height});
+   });
    footway.build(posts.items,shopLimits);
    survey.discardVectors();
   }

@@ -4,6 +4,7 @@
 #include "highways.hpp"
 #include "quays.hpp"
 #include "drape.hpp"
+#include "bearing_mesh.hpp"
 struct Surface{
  // Paint, gutters, crossing bars and pavement use the same subcells
  // as pedestrian feet, tyres and the ground mesh.
@@ -65,6 +66,27 @@ struct Surface{
   }
   if(changed)bank->detail(m,lod);
  }
+ // A single diagonal across a wide, tapering mitre can pull the centre
+ // of a bend off grade by more than ten centimetres. Share a centre edge
+ // along the surveyed profile on both faces. This is also the bearing
+ // contact line. Use the same normal on either side of a grade change.
+ static void deck(Mesh&m,vec3 p,vec3 q,vec3 u,vec3 v,vec3 start,vec3 end,float lift,float slab,Paint paint){
+  for(bool top:{false,true}){
+   auto base=u32(m.v.size());
+   auto surface=top?paint:Paint(0x626963,CONCRETE);
+   float height=top?lift:-slab;
+   auto face=[&](vec3 at,vec3 normal){
+    m.vertex(at+Y*height,top?normal:-normal,flat(at)*.22f,surface);
+   };
+   for(float side:{-1.f,0.f,1.f}){
+    face(p+u*side,start);face(q+v*side,end);
+   }
+   for(u32 j=base;j<base+4;j+=2){
+    if(top)m.idx.insert(m.idx.end(),{j,j+2,j+3,j,j+3,j+1});
+    else m.idx.insert(m.idx.end(),{j,j+3,j+2,j,j+1,j+3});
+   }
+  }
+ }
  static void road(Mesh&m,const Feature&f,int lod,const streets::Map* survey=nullptr){
   if(f.flags&64)return;
   int lanes=f.flags&15,cls=f.sub;
@@ -73,9 +95,8 @@ struct Surface{
   float width=f.a,phase=f.b;
   if(lod==0&&!bridge&&cls>=6)return;
   auto plan=highways::plan(f);
-  if(bridge)highways::supports(f,[&](vec3 pt,vec3 z,vec3 r,float h,float cw){
-   m.box(pt+Y*(.5f*h),r,cw,h,drive?1.57f:.92f,{0x91948e,CONCRETE});
-   m.box(z-Y*((drive?.71f:.31f)+.24f),r,width*.83f,.51f,drive?2.16f:1.04f,{0x9ea19b,CONCRETE});
+  if(bridge)bearings::survey().each({f.id,f.b,bearings::Road},[&](const bearings::Pier&p){
+   bearings::draw(m,p,lod>0);
   });
   float lift=drive?(cls==6?.053f:.064f):.031f;
   for(int i=1;i<int(f.p.size());i++){
@@ -110,8 +131,18 @@ struct Surface{
     if(bridge)m.polygon(ring,{},color,off,.22f);
     else groundPoly(m,ring,color,off,.22f);
    };
+   Paint finish=drive?Paint(0x949cab,cls==6?WORN:ASPHALT):Paint(cls==9?0x723a38:0xbab5b0,PAVING);
    if(bridge){
     float slab=drive?.71f:.31f;
+    auto normal=unit(cross(r,gradient),Y),start=normal,end=normal;
+    auto joint=[&](vec3 from,vec3 to){
+     if(!profile){from=db.floorPoint(from);to=db.floorPoint(to);}
+     auto delta=to-from;
+     return unit(normal+unit(cross(out(unit(horiz(delta))),delta),normal),normal);
+    };
+    if(i>1)start=joint(f.p[i-2],f.p[i-1]);
+    if(i+1<int(f.p.size()))end=joint(f.p[i],f.p[i+1]);
+    deck(m,p,q,left*w,right*w,start,end,lift,slab,finish);
     for(float side:{-w,w}){
      if(!drive&&surface::openCrossing(f,i))continue;
      // Keep the side of the slab closed even at a break in the
@@ -137,10 +168,9 @@ struct Surface{
       }
      });
     }
-    m.quad(p-left*w-Y*slab,p+left*w-Y*slab,q+right*w-Y*slab,q-right*w-Y*slab,{0x626963,CONCRETE},{0,0},{width*.26f,l*.26f});
    }
    if(drive&&!bridge&&cls<=5)band(-w-1.42f,w+1.42f,.024f,{0xb7b2aa,PAVING});
-   band(-w,w,lift,drive?Paint(0x949cab,cls==6?WORN:ASPHALT):Paint(cls==9?0x723a38:0xbab5b0,PAVING));
+   if(!bridge)band(-w,w,lift,finish);
    if(!drive||lod<1||quiet)continue;
    if(cls<=5&&l>.28f){
     for(float s:{-1.f,1.f}){

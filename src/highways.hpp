@@ -1,6 +1,7 @@
 #pragma once
 #include "base.hpp"
 #include "surface_clearance.hpp"
+#include "bearings.hpp"
 
 // Deck graph corrections are keyed by the original way and metre phase,
 // including fragments owned by another tile. Never infer a crossing from
@@ -166,22 +167,9 @@ inline vector<Feature> load(Key k){
 // Both the mesh and the collision capsule use the same relocated supports.
 template<class Emit>
 void supports(const Feature&f,Emit emit){
- auto data=plan(f);
- float start=0,spacing=f.sub<=6?27.f:18.f;
- for(size_t i=1;i<f.p.size();i++){
-  auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.05f)continue;
-  if(!(f.flags&2048)){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
-  auto place=[&](float t){
-   vec3 deck=mix(a,b,t/l),foot=db.floorPoint(deck);
-   float h=deck.y-foot.y-(f.sub<=6?.71f:.31f);
-   float width=f.a;
-   if(data)width+=abs(mix(data->gain(i-1),data->gain(i),t/l));
-   if(h>=1.6f)emit(foot,deck,out(unit(horiz(b-a))),h,f.sub<=6?min(3.12f,width*.38f):.84f);
-  };
-  if(data){
-   for(float t:data->piers)if(t>start&&t<=start+l)place(t-start);
-  }else for(float t=spacing-fmod(f.b+start,spacing);t<=l;t+=spacing)place(t);
-  start+=l;
- }
+ bearings::survey().each({f.id,f.b,bearings::Road},[&](const bearings::Pier&p){
+  auto base=p.base();
+  emit(base,p.seat+Y*(f.sub<=6?.71f:.31f),p.r,p.seat.y-base.y,p.width);
+ });
 }
 }

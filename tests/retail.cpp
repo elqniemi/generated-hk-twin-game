@@ -528,6 +528,31 @@ void checkoutMotion(){
    float t=i/120.f;
    Cashier sale(rig,female,t,-.2573f);
    auto&pose=sale.pose;
+   if(i==63){
+    Mesh m;
+    rig.draw(m,{},mat3(1),t,714,female,0,Cycle::Idle,0,false,&pose);
+    auto before=m.v;
+    sale.forearmRoll(m,0,rig,mat3(1),female);
+    auto&body=rig.mesh[0][Cycle::Body].samples;
+    int roll[2]{};
+    for(size_t j=0;j<body.size();j++){
+     auto&s=body[j];
+     if((s.a!=6&&s.a!=13)||s.w>.7f)continue;
+     bool right=s.a==13;
+     auto arm=anatomy::arm(female,right?-1.f:1.f);
+     auto axis=unit(arm.tip-arm.hinge);
+     // Remove the contribution of the neighbouring joint before
+     // checking the rotation radius of this weighted forearm sample.
+     auto radius=[&](vec3 p){
+      auto armPoint=(p-pose[s.b]*vec4(s.p,1)*s.w)/(1.f-s.w);
+      vec3 rest=transpose(mat3(pose[s.a]))*(armPoint-vec3(pose[s.a][3]))-arm.hinge;
+      return length(cross(rest,axis));
+     };
+     check(abs(radius(before[j].pos)-radius(m.v[j].pos))<.0002f,"wrist lost volume during turn");
+     roll[right]+=distance(before[j].pos,m.v[j].pos)>.002f;
+    }
+    check(roll[0]>=5&&roll[1]>=5,"forearm turn missing");
+   }
    for(int side:{0,1}){
     auto arm=anatomy::arm(female,side?-1.f:1.f);
     int j=side?12:5;

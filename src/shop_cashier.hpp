@@ -34,7 +34,7 @@ struct Cashier {
    vec3 target=side?vec3(registerX+.034f*cos(2*a)-(female?.002f:.004f),
                          (female?1.097f:1.109f)-.013f*tap,(female?.258f:.245f)+.009f*look):
                     vec3(registerX+.36f+.121f*cos(a),1.208f-.063f*scan,.437f+.033f*scan);
-   vec3 wrist=arm.solve(pose[j],pose[j+1],shoulder,target,{s*.26f,-.46f,-1});
+   vec3 wrist=arm.solve(pose[j],pose[j+1],shoulder,target,side?vec3(-.26f,-.46f,-1):vec3(.54f,-.48f,-.729f));
    // The two models have different palm lengths. Use their actual middle
    // knuckle and second phalanx rather than rotating one rigid finger fan.
    vec3 finger=female?vec3(s*.48189f,.96283f,.24214f):vec3(s*.54947f,1.02577f,.29429f);
@@ -60,13 +60,50 @@ struct Cashier {
    }
   }
  }
+ // Spread pronation between elbow and wrist. Concentrating a quarter
+ // turn at the palm collapses the forearm where the two weights meet.
+ // The elbow, palm, scan target and contact fingertips stay fixed.
+ void forearmRoll(Mesh&m,size_t start,const Cycle&rig,const mat3&axes,bool female)const{
+  struct Roll{vec3 root,axis;float length,angle;};
+  Roll roll[2];
+  for(int side:{0,1}){
+   auto arm=anatomy::arm(female,side?-1.f:1.f);
+   auto axis=unit(arm.tip-arm.hinge),across=unit(cross(axis,X));
+   int j=side?13:6;
+   auto turned=transpose(mat3(pose[j]))*(mat3(pose[j+1])*across);
+   roll[side]={arm.hinge,axis,distance(arm.tip,arm.hinge),
+               std::atan2(dot(cross(across,turned),axis),dot(across,turned))};
+  }
+  auto&body=rig.mesh[0][Cycle::Body].samples;
+  for(size_t i=0;i<body.size();i++){
+   auto&s=body[i];
+   int j=(s.a==6||s.a==13)?s.a:s.b;
+   if(j!=6&&j!=13)continue;
+   auto&bend=roll[j==13];
+   auto q=s.p-bend.root;
+   float t=smoothstep(.096f,.954f,dot(q,bend.axis)/bend.length);
+   if(t<.001f)continue;
+   float angle=t*bend.angle;
+   auto turn=mat3(rotate(mat4(1),angle,bend.axis));
+   float weight=s.a==j?1.f-s.w:s.w;
+   auto world=axes*mat3(pose[j]);
+   auto&v=m.v[start+i];
+   v.pos+=world*((turn*q-q)*weight);
+   vec3 normal=world*(turn*s.n)*weight;
+   int joint=s.a==j?s.b:s.a;
+   normal+=axes*(mat3(pose[joint])*s.n)*(1.f-weight);
+   v.normal=packSnorm4x8(vec4(unit(normal),0));
+  }
+ }
  void draw(const Crowd&crowd,const FixtureMesh&counter,u32 id,bool female,int lod,float phase)const{
   auto&room=counter.room;auto&m=counter.m;
   vec3 base=counter.attendant();
   auto axes=mat3(counter.r,Y,counter.n);
   u32 shirt=room.seven?0x086351:room.tech()?0x315e89:room.trade==Beauty?0x834663:
             room.supermarket?room.colors.bg:room.boutique()?0x303139:0x3f5154;
+  size_t start=m.v.size();
   crowd.people[female].draw(m,base,axes,phase,id,female,lod,Cycle::Idle,0,false,&pose,shirt);
+  if(!lod)forearmRoll(m,start,crowd.people[female],axes,female);
   m.pane(base+Y*.017f,counter.r*.621f,counter.n*.514f,{0x15120e,SHADOW,1});
   if(lod<2){
    // Anchor the enamel name plate to the chest, including the slight

@@ -1,5 +1,6 @@
 #pragma once
 #include "pavement.hpp"
+#include "lane_clearance.hpp"
 #include "roadside.hpp"
 #include "walkway_mesh.hpp"
 #include "surface_platforms.hpp"
@@ -27,7 +28,12 @@ inline Paint material(int type){
 // exclusions as the renderer, even before a tile is visible.
 struct Layout {
  Map& map;
- vec3 seat(vec3 p)const{return db.floorPoint(p,top(map.atPoint(p)));}
+ vec3 seat(vec3 p)const{return db.floorPoint(p,top(map.atWorld(p)));}
+ bool allowTree(const Mark&m)const{
+  auto p=seat(m.p);
+  return !inApproach(p,m.radius+.28f)
+      &&scenery::trunk(p,clamp(m.radius,.041f,.66f),clamp(m.type*.25f,1.72f,28.f),true);
+ }
  vec3 towardRoad(vec3 p,const vector<Feature>&ways)const{
   float best=1e6f;
   vec3 n=Z;
@@ -117,6 +123,7 @@ struct Layout {
    for(int j=0;j<n;j++){
     auto p=seat(mix(a,b,float(j)/n)),q=seat(mix(a,b,float(j+1)/n));
     walkway::Gaps gaps;
+    LaneClearance::cut(p,q,f.layer==Planter?.18f:.065f,gaps);
     railConflict(p,q,f.layer==Planter?.38f:.17f,1.1f,&gaps);
     for(auto&s:approaches){
      float lo,hi;
@@ -134,23 +141,64 @@ struct Layout {
   }
  }
  void posts(const vector<Feature>&ways,vector<Post>&result,Groups*geometry=nullptr,vector<vec3>*trees=nullptr)const{
-  auto add=[&](Post item){
-   if(item.kind==Lamp){
-    item.mast=highways::lampHeight(item.p);
-    if(!item.mast)return;
+  LaneClearance lanes(key(map.origin),&map);
+  // Fixed installations take priority. Nearby signal heads are allowed
+  // to share one pole. Inferred fixtures use the remaining free space.
+  auto occupied=[&](vec3 p,float radius){
+   for(auto&prev:result){
+    auto q=prev.kind==Fence?foot(p,prev.p-prev.halfSpan,prev.p+prev.halfSpan):prev.p;
+    if(len2(horiz(q-p))<sq(radius+prev.radius()+.036f))return true;
    }
-   if(inApproach(item.p,.16f))return;
-   // The road name plate projects up to 1.26 m each side of its pole.
-   auto span=item.kind==NamePlate?item.face*1.26f:vec3(0);
-   float margin=item.kind==Signal?.48f:item.radius();
-   if(railConflict(item.p-span,item.p+span,margin,item.height()))return;
+   return false;
+  };
+  auto add=[&](Post item,bool surveyed=false){
+   auto fit=[&](vec3 p){
+    float size=item.radius();
+    if(inApproach(p,size+.04f)||trailConflict(p,size,surveyed))return false;
+    if(surveyed){
+     if(lanes.blocksTraffic(p,size,item.height()))return false;
+    }else{
+     if(lanes.conflicts(p,size+.07f)||occupied(p,size)||scenery::blocked(p,size,item.height()))return false;
+    }
+    if(item.kind==Lamp){
+     item.mast=highways::lampHeight(p);
+     if(!item.mast)return false;
+    }
+    // The plate projects to both sides. A car can pass under it, a
+    // double-decker cannot. Test the exposed head separately from its post.
+    auto span=item.kind==NamePlate?item.face*1.26f:vec3(0);
+    float margin=item.kind==Signal?.48f:size;
+    if(railConflict(p-span,p+span,margin,item.height()))return false;
+    if(item.kind==NamePlate){
+     for(float u:{-1.f,-.5f,.5f,1.f}){
+      vec3 tip=p+span*u+Y*2.35f;
+      if(lanes.blocksTraffic(tip,.09f,.48f)||(!surveyed&&scenery::blocked(tip,.09f,.48f)))return false;
+     }
+    }
+    if(item.kind==Signal&&lanes.blocksTraffic(p+item.face*.22f+Y*(item.height()-.94f),.22f,.94f))return false;
+    item.p=p;
+    return true;
+   };
+   if(!fit(item.p)){
+    if(surveyed)return;
+    // A crossing's source point is in the road. Only the inferred
+    // equipment can slide outwards along its cross section to the kerb.
+    if(item.kind!=CrossingPost&&item.kind!=Lamp)return;
+    vec3 n=item.kind==CrossingPost?out(item.face):-item.face;
+    bool found=false;
+    for(int step=1;step<=11&&!found;step++){
+     auto p=seat(item.p+n*(.2f*step));
+     if(abs(p.y-item.p.y)<.64f)found=fit(p);
+    }
+    if(!found)return;
+   }
    result.push_back(std::move(item));
   };
   for(auto&f:map.marks){
    if(f.layer!=Lamp&&f.layer!=Signal&&f.layer!=NamePlate)continue;
    auto p=seat(f.p);
    vec3 face=f.layer==Lamp?towardRoad(p,ways):vec3(cos(f.angle),0,sin(f.angle));
-   add({p,face,f.layer,f.type,f.name});
+   add({p,face,f.layer,f.type,f.name},true);
   }
   // The thin pedestrian grille can shear away one span at a time.
   // Heavy crash barriers (type 2) and concrete planters remain fixed.
@@ -160,14 +208,14 @@ struct Layout {
    if(f.k==4){
     vec3 p=f.p.front();
     if(f.sub==11&&f.p.size()==2&&!map.nearLayer(p,NamePlate,22.f))
-     add({db.floorPoint(p),unit(horiz(f.p[1]-p)),NamePlate,0,f.name});
+     add({seat(p),unit(horiz(f.p[1]-p)),NamePlate,0,f.name});
     if(f.sub==3&&!map.nearLayer(p,Lamp,7.f))add({seat(p),towardRoad(p,ways),Lamp});
     if(f.sub==6)add({seat(p),X,Bin});
     if((f.sub==1||f.sub==2||f.sub==12)&&f.p.size()==2&&
        !map.nearLayer(p,Crossing,8.f)&&!map.nearLayer(p,Signal,12.f)){
      auto d=unit(horiz(f.p[1]-p));
      for(float side:{-1.f,1.f}){
-      auto q=db.floorPoint(p+out(d)*(f.a*.5f+.45f)*side+d*side*1.93f);
+      auto q=seat(p+out(d)*(f.a*.5f+.45f)*side+d*side*1.93f);
       add({q,d*side,CrossingPost,f.sub});
      }
     }
@@ -180,21 +228,29 @@ struct Layout {
      float s=rng.yes(.5f)?-1:1;
      vec3 off=r*(f.a*.5f+.74f)*s;
      for(float t=8.f;t<l;t+=26.f){
-      vec3 q=db.floorPoint(a+d*t+off);
+      vec3 q=seat(a+d*t+off);
       add({q,-r*s,Lamp});
       if(rng.yes(.32f)){
        float h=rng.range(4.5f,7.f);
-       auto trunk=db.floorPoint(a+d*(t+3.1f)+off);
-       if(!inApproach(trunk,.32f)){
-        if(geometry)tree(geometry->get(q,48),trunk,f.id+int(t),h,false);
+       auto trunk=seat(a+d*(t+3.1f)+off);
+       nature::Tree t0(trunk,f.id+int(t),h);
+       if(!inApproach(trunk,.32f)&&!occupied(trunk,t0.radius)&&t0.fit()){
+        if(geometry){auto&m=geometry->get(q,48);t0.crown(m,3);t0.detail(m,false);}
         if(trees)trees->push_back(trunk);
        }
       }
      }
      if(f.sub<5&&rng.yes(.63f)){
       for(float t=3;t<l-4;t+=2.5f){
-       vec3 q=db.floorPoint(a+d*t+off*.956f),v=db.floorPoint(a+d*(t+2.5f)+off*.956f);
-       if(!inApproach((q+v)*.5f,1.3f))result.push_back(Post::railing(q,v,t+2.5f>=l-4));
+       vec3 q=seat(a+d*t+off*.956f),v=seat(a+d*(t+2.5f)+off*.956f);
+       if(inApproach((q+v)*.5f,1.3f))continue;
+       bool free=true;
+       for(int j=0;j<=6&&free;j++){
+        vec3 p=mix(q,v,j/6.f);
+        free=!lanes.conflicts(p,.16f)&&!trailConflict(p,.16f,false)
+          &&!scenery::blocked(p,.16f,1.1f);
+       }
+       if(free)result.push_back(Post::railing(q,v,t+2.5f>=l-4));
       }
      }
     }
@@ -410,6 +466,7 @@ struct Build:Layout{
   if(f.species==4)t.width=min(height*.59f,t.width);
   if(f.species==2)t.fork=p+Y*(height*.64f);
   if(f.species==1)t.tint*=vec3(.85f,.94f,.87f);
+  if(!t.fit(true))return;
   t.crown(m,2);
   if(quality>0)t.detail(close.get(p,15),quality>1&&map.counts[Tree]<108);
   if(raised(map.atPoint(p))){

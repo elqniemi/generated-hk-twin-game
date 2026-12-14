@@ -220,7 +220,10 @@ int main(){
   strike(lamp,1.16f,streets::Lamp,66);
   strike({1509.34f,0,4297.74f},1.16f,streets::NamePlate,16);
   strike({1542.24f,0,4377.46f},1.7883f,streets::Signal,16);
-  strike({1489.767f,0,4112.478f},1.16f,streets::CrossingPost,16);
+  // The crossing's inferred mast now fits on the raised footway.
+  vec3 crossing{1488.06506f,0,4113.06494f};
+  check(streets::raised(streets::Map::coverage(crossing)),"crossing post embedded in asphalt");
+  strike(crossing,1.16f,streets::CrossingPost,16);
   grouped();loose();slopes();railing();returnPass();wall();cafeDeparture();
   std::cout<<"Roadside damage passed\n";
  }catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}

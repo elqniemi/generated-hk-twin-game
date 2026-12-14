@@ -117,7 +117,7 @@ struct District {
    walls.push_back({post.p-post.halfSpan,post.p+post.halfSpan,post.radius(),
                     post.p.y-.18f,post.p.y+post.height(),true,&post});
   for(auto&m:survey.marks)
-   if(m.layer==streets::Tree&&!layout.inApproach(layout.seat(m.p),m.radius+.28f))
+   if(m.layer==streets::Tree&&layout.allowTree(m))
     fence(m.p,m.p,clamp(m.radius,.06f,.66f),4.f);
   survey.discardVectors();
  }

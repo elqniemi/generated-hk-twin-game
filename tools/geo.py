@@ -49,6 +49,16 @@ def ground(x,z,grid=None):
     if grid is None:grid=dem
     return float(grid[max(0,min(9600,round(5600+z/5))),max(0,min(12750,round(7000+x/5)))])
 dem=terrain()
+def terrain_page(heights):
+    """Interleave signed slope changes, then put the high bytes together."""
+    d=np.array(heights,dtype='<i2',copy=True)
+    if d.shape!=(32,32):
+        raise ValueError('Expected a 32 by 32 tile')
+    d[:,1:]-=d[:,:-1]
+    d[1:,:]-=d[:-1,:]
+    zigzag=((d<<1)^(d>>15)).view('<u2')
+    return b'D'+zigzag.astype('u1').tobytes()+(zigzag>>8).astype('u1').tobytes()
+
 def write_terrain(dem):
     tiles={}
     for i in range(-219,180):
@@ -58,8 +68,7 @@ def write_terrain(dem):
             if not np.any(s):continue
             u=np.zeros((32,32),dtype='<i2')
             u[max(0,-z):max(0,-z)+len(s),max(0,-x):max(0,-x)+s.shape[1]]=np.rint(s*10)
-            u[:,1:]=u[:,1:]-u[:,:-1]
-            tiles[i,j]=u.tobytes()
+            tiles[i,j]=terrain_page(u)
     pack('data/terrain.hk.tmp',tiles)
     Path('data/terrain.hk.tmp').replace('data/terrain.hk')
     write_horizon(dem)

@@ -9,6 +9,30 @@ namespace {
 void require(bool ok,const char*what){
  if(!ok)throw std::runtime_error(what);
 }
+void terrainCodec(){
+ array<int16_t,1024> target{},decoded{},deltas{};
+ string page(2049,0);
+ page[0]='D';
+ for(int i=0;i<1024;++i){
+  // Test sign changes and both 16-bit boundaries, including the first
+  // row and column where the missing predictor must be zero.
+  target[i]=int16_t(i==0?32767:i==1?-32768:int(hash32(i)&65535)-32768);
+  deltas[i]=int16_t(target[i]-(i%32?target[i-1]:0));
+  int change=int16_t(deltas[i]-(i>=32?deltas[i-32]:0));
+  unsigned value=change<0?(-change*2-1):change*2;
+  page[i+1]=char(value&255);page[i+1025]=char(value>>8);
+ }
+ Ground::decodeTerrain(page,decoded);
+ require(decoded==target,"two-dimensional terrain predictor");
+ Ground::decodeTerrain(string(reinterpret_cast<char*>(deltas.data()),2048),decoded);
+ require(decoded==target,"legacy horizontal terrain predictor");
+ Ground::decodeTerrain({},decoded);
+ require(decoded==array<int16_t,1024>{},"empty terrain must be at sea level");
+ page[0]='?';
+ bool bad=false;
+ try{Ground::decodeTerrain(page,decoded);}catch(const std::runtime_error&){bad=true;}
+ require(bad,"unknown terrain codec");
+}
 void boundaries(){
  PackFile file;
  file.assign("original");
@@ -76,5 +100,5 @@ int main(int argc,char**argv){
   }
   std::cout<<tiles<<" tiles, "<<sum<<" bytes, checksum "<<h<<", "<<elapsed(start)<<" ms\n";
  }
- if(!bench)boundaries();
+ if(!bench){boundaries();terrainCodec();}
 }

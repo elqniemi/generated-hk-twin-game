@@ -75,17 +75,30 @@ struct Ground {
   sources.clear();sources.resize(512);
   patches.clear();patches.resize(1024);
  }
+ // Each tile is decoded independently. The older layout held a complete
+ // row of horizontal differences. D pages also predict each difference
+ // from the previous row and separate the mostly zero upper bytes.
+ static void decodeTerrain(const string&base,array<int16_t,1024>&height){
+  if(base.empty()){height.fill(0);return;}
+  if(base.size()==2048)memcpy(height.data(),base.data(),base.size());
+  else if(base.size()==2049&&base[0]=='D'){
+   const auto*lo=reinterpret_cast<const u8*>(base.data()+1);
+   const auto*hi=lo+1024;
+   for(int i=0;i<1024;i++){
+    int q=lo[i]+256*hi[i];
+    int residual=(q>>1)^-(q&1);
+    height[i]=int16_t(residual+(i<32?0:height[i-32]));
+   }
+  }else throw std::runtime_error("Invalid terrain tile");
+  for(int z=0;z<1024;z+=32)
+   for(int x=z+1;x<z+32;x++)height[x]=int16_t(height[x]+height[x-1]);
+ }
  Source& raw(int x,int z){
   Key k{x>>5,z>>5};
   auto&page=sources[(k.first&31)+32*(k.second&15)];
   if(page.id!=k){
    auto base=terrain.decode(k),delta=grade.decode(k);
-   if(base.empty())page.height.fill(0);
-   else{
-    if(base.size()!=2048)throw std::runtime_error("Invalid terrain tile");
-    memcpy(page.height.data(),base.data(),base.size());
-    for(int i=1;i<1024;i++)if(i%32)page.height[i]+=page.height[i-1];
-   }
+   decodeTerrain(base,page.height);
    if(delta.empty())page.shift.fill(0);
    else{
     if(delta.size()!=1024)throw std::runtime_error("Invalid street fit");

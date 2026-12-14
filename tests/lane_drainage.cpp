@@ -80,18 +80,18 @@ bool clear(const Drainage::Plate&plate,vec2 a,vec2 b,vec2 c){
 // Two surveyed gullies in the photographed yellow line at D'Aguilar
 // Street. Test the actual triangles, including a stroke with no vertex
 // near the cover. The line must resume promptly beyond each frame.
-void markings(){
- Map map;map.load({-6,26});
+void markings(Key k,const vector<vec3>&targets,bool adjacent=false){
+ Map map;map.load(k);
  Groups roads,fixtures,nearby;
  Build render(map,roads,fixtures,nearby,2);
- auto ways=highways::load({-6,26});
+ auto ways=highways::load(k);
  Drainage iron(render,ways,nearby,{});
  for(auto&f:map.paths)if(f.layer==PaintLine||f.layer==YellowBox)render.line(f,iron);
- for(auto p:{vec3(-906.2f,0,4173.6f),vec3(-906.98f,0,4174.26f)}){
+ for(auto p:targets){
   auto plate=std::find_if(iron.plates.begin(),iron.plates.end(),[&](auto&f){
-   return f.kind==-1&&length(f.origin-flat(p))<.015f;
+   return f.kind==-1&&f.paintOnly==adjacent&&length(f.origin-flat(p))<.015f;
   });
-  require(plate!=iron.plates.end(),"missing D'Aguilar gully");
+  require(plate!=iron.plates.end(),"missing surveyed gully at "+to_string(p.x)+" "+to_string(p.z));
   float nearest=1e6f;
   for(auto&group:roads.parts){
    auto&m=group.second.m;
@@ -195,11 +195,16 @@ void exercise(City&city,Lane lane){
 // Sweep the public survey on demand. A tile owns its point covers
 // even when their bedding extends into the neighbouring polygon.
 void allTiles(){
+ // Build an independent list from each real owner, including all
+ // neighbours regardless of which stencils the renderer requested.
+ std::map<Key,vector<Drainage::Plate>> frames;
+ std::map<Key,vector<array<vec2,3>>> strokes;
  size_t tiles=0,castings=0,painted=0;
  for(auto&entry:survey().index){
   Key k=entry.first;
   Map map;map.load(k);
-  if(!map.counts[Channel]&&!map.counts[Drain])continue;
+  if(!map.counts[Channel]&&!map.counts[Drain]&&!map.counts[PaintLine]&&
+     !map.counts[YellowBox]&&!map.counts[Crossing]&&!map.counts[Arrow])continue;
   ++tiles;
   Groups roads,fixtures,close;
   Build layout(map,roads,fixtures,close,2);
@@ -207,6 +212,11 @@ void allTiles(){
   vector<Post> posts;
   layout.reserveApproaches();layout.posts(ways,posts);
   Drainage water(layout,ways,close,posts,&scenery::local(map.origin).mass);
+  for(auto&f:water.plates)if(!f.paintOnly&&(f.kind==-1||f.kind==-3)){
+   auto a=key(xyz(f.origin-4.f)),b=key(xyz(f.origin+4.f));
+   for(int x=a.first;x<=b.first;x++)for(int z=a.second;z<=b.second;z++)
+    if(Key{x,z}!=k)frames[{x,z}].push_back(f);
+  }
   for(auto&f:map.paths){
    if(f.layer==Land){
     auto idx=streetTriangles(f.p,f.ends);
@@ -236,6 +246,8 @@ void allTiles(){
     ++painted;
     auto a=flat(v.pos),b=flat(m.v[m.idx[i+1]].pos),c=flat(m.v[m.idx[i+2]].pos);
     auto lo=min(a,min(b,c)),hi=max(a,max(b,c));
+    auto u=lo-water.origin,w=hi-water.origin;
+    if(min(u.x,u.y)<.6f||max(w.x,w.y)>T-.6f)strokes[k].push_back({a,b,c});
     ++water.serial;
     water.visit(lo,hi,[&](const Drainage::Bin&bin){
      for(int j:bin.plates){
@@ -249,11 +261,24 @@ void allTiles(){
    }
   }
  }
- std::cout<<tiles<<" tiles, "<<castings<<" ironwork and "<<painted<<" marking triangles\n";
+ size_t borders=0;
+ for(auto&item:strokes)for(auto&f:frames[item.first])for(auto&abc:item.second){
+  auto a=abc[0],b=abc[1],c=abc[2];
+  auto lo=min(a,min(b,c)),hi=max(a,max(b,c));
+  if(f.hi.x<=lo.x||f.hi.y<=lo.y||f.lo.x>=hi.x||f.lo.y>=hi.y)continue;
+  ++borders;
+  if(!clear(f,a,b,c))throw std::runtime_error("paint across tile edge at "+to_string(f.origin.x)+" "+to_string(f.origin.y));
+ }
+ require(borders>500,"insufficient cross-tile frame coverage");
+ std::cout<<tiles<<" tiles, "<<borders<<" cross-tile checks, "<<castings<<" ironwork and "<<painted<<" marking triangles\n";
 }
 }
 int main(int argc,char**argv){
- db.init();clipping();markings();
+ db.init();clipping();
+ markings({-6,26},{{-906.2f,0,4173.6f},{-906.98f,0,4174.26f}});
+ // The line beside Sham Shui Po's tile edge is painted from the
+ // west. The gully at its end belongs to the tile to the east.
+ markings({-3,-9},{{-320.f,0,-1357.24f}},true);
  City city;city.rail.load();
  exercise(city,{"Mong Kok",{536.24f,0,-5.67f},{548.2f,0,58.11f}});
  exercise(city,{"Mong Kok east",{592.15f,0,-16.3f},{604.46f,0,47.32f}});

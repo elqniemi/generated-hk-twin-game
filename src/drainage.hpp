@@ -1,5 +1,6 @@
 #pragma once
 #include "pavement.hpp"
+#include "highways.hpp"
 #include "roadside.hpp"
 #include "scenery_field.hpp"
 
@@ -24,6 +25,7 @@ struct Drainage {
   vec2 origin,axis,lo,hi;
   float phase,kind;
   int tested=0,mask=-1;
+  bool paintOnly=false;
  };
  static constexpr int side=16;
  static constexpr float channelHalf=.217f;
@@ -130,16 +132,75 @@ struct Drainage {
    v.uv={dot(q,normal(f.axis)),dot(q,f.axis)+f.phase};
   }
  }
- template<class Layout>Drainage(const Layout&layout,const vector<Feature>&ways,Groups&details,
-                               const vector<Post>&posts,const vector<scenery::Building>*walls=nullptr)
- :origin(flat(layout.map.origin)),close(details){
-  auto&map=layout.map;
-  if(!map.counts[Channel]&&!map.counts[Drain])return;
+ void index(const Map&map){
   plates.reserve(map.counts[Channel]*3+map.counts[Drain]);
   for(auto&f:map.paths){
    if(f.layer==Channel)channel(f);
    if(f.layer==Land&&map.counts[Drain])indexEdges(f);
   }
+ }
+ template<class Layout>void cover(const Layout&layout,const vector<Feature>&ways,const Mark&obs){
+  vec2 p=flat(obs.p),d=nearby(obs.p,.78f,true);
+  if(!dot(d,d))d=nearby(obs.p,1.5f,false);
+  if(!dot(d,d))d=flat(out(layout.towardRoad(obs.p,ways)));
+  bool round=obs.type==1;
+  vec2 r=normal(d)*(round?.347f:.27f),l=d*(round?.347f:.307f);
+  float kind=round?-3.f:-1.f;
+  add(p,d,p-l,p+l,r,r,0,kind);
+ }
+ Drainage(vec2 corner,Groups&details):origin(corner),close(details){}
+ // A stroke in this tile may touch a casting owned by the adjacent one.
+ // Cache just the boundary frames and reconstruct their exact bearing
+ // from the owner's geometry. Never draw the neighbouring metal twice.
+ template<class Layout>void borderStencils(const Layout&layout){
+  auto&map=layout.map;
+  if(!map.counts[PaintLine]&&!map.counts[YellowBox]&&!map.counts[Crossing]&&!map.counts[Arrow])return;
+  auto owner=key(map.origin);
+  std::set<Key> needs;
+  auto touch=[&](vec3 p,float reach){
+   auto v=flat(p)-origin;
+   if(min(v.x,v.y)>reach&&max(v.x,v.y)<T-reach)return;
+   auto a=key(xyz(flat(p)-reach)),b=key(xyz(flat(p)+reach));
+   for(int x=a.first;x<=b.first;x++)for(int z=a.second;z<=b.second;z++)
+    if(Key{x,z}!=owner)needs.emplace(x,z);
+  };
+  // Allow for the wider double lines and for a 3.15 m arrow tip.
+  for(auto&f:map.paths)if(f.layer==PaintLine||f.layer==YellowBox||f.layer==Crossing)
+   for(auto p:f.p)touch(p,.85f);
+  for(auto&m:map.marks)if(m.layer==Arrow)touch(m.p,3.8f);
+  static std::map<Key,vector<Plate>> cache;
+  for(auto k:needs){
+   auto it=cache.find(k);
+   if(it==cache.end()){
+    if(cache.size()>=256)cache.clear();
+    vector<Plate> frames;
+    Map next;next.load(k,Map::Part::Vectors);
+    Drainage rim(flat(next.origin),close);
+    vector<Feature> ways;
+    for(auto&m:next.marks)if(m.layer==Drain){
+     auto v=flat(m.p)-rim.origin;
+     if(min(v.x,v.y)>3.8f&&max(v.x,v.y)<T-3.8f)continue;
+     if(frames.empty()){rim.index(next);ways=highways::load(k);}
+     rim.cover(layout,ways,m);
+     frames.push_back(rim.plates.back());
+    }
+    it=cache.emplace(k,std::move(frames)).first;
+   }
+   for(auto frame:it->second){
+    auto v=frame.origin-origin;
+    if(min(v.x,v.y)<-3.8f||max(v.x,v.y)>T+3.8f)continue;
+    frame.paintOnly=true;
+    visit(frame.lo,frame.hi,[&](Bin&bin){bin.plates.push_back(int(plates.size()));});
+    plates.push_back(frame);
+   }
+  }
+ }
+ template<class Layout>Drainage(const Layout&layout,const vector<Feature>&ways,Groups&details,
+                               const vector<Post>&posts,const vector<scenery::Building>*walls=nullptr)
+ :origin(flat(layout.map.origin)),close(details){
+  auto&map=layout.map;
+  if(!map.counts[Channel]&&!map.counts[Drain]){borderStencils(layout);return;}
+  index(map);
   // An existing lamp can occupy the edge of a channel. Keep the
   // surveyed positions and replace the slots at its foot with a collar.
   if(map.counts[Channel])for(auto&post:posts)if(post.kind==Lamp){
@@ -148,15 +209,7 @@ struct Drainage {
    auto r=normal(d)*.222f;
    add(p,d,p-d*.222f,p+d*.222f,r,r,0,-4);
   }
-  for(auto&obs:map.marks)if(obs.layer==Drain){
-   vec2 p=flat(obs.p),d=nearby(obs.p,.78f,true);
-   if(!dot(d,d))d=nearby(obs.p,1.5f,false);
-   if(!dot(d,d))d=flat(out(layout.towardRoad(obs.p,ways)));
-   bool round=obs.type==1;
-   vec2 r=normal(d)*(round?.347f:.27f),l=d*(round?.347f:.307f);
-   float kind=round?-3.f:-1.f;
-   add(p,d,p-l,p+l,r,r,0,kind);
-  }
+  for(auto&obs:map.marks)if(obs.layer==Drain)cover(layout,ways,obs);
   resolveOverlaps();
   if(walls)for(auto&wall:*walls)mask(wall);
   // Unclassified plots have no Land geometry to receive a decal.
@@ -182,6 +235,7 @@ struct Drainage {
      overlay(f.p[idx[j]],f.p[idx[j+1]],f.p[idx[j+2]],f.type,true);
    }
   }
+  borderStencils(layout);
  }
  // Four sides clipped by three half-planes leave at most seven corners.
  static int trim(const Plate&f,array<vec2,8>&ring,vec2 a,vec2 b,vec2 c){
@@ -375,7 +429,7 @@ struct Drainage {
   visit(lo,hi,[&](const Bin&bin){
    for(int j:bin.plates){
     auto&f=plates[j];
-    if(f.tested==serial||((!pedestrian||border)&&!f.kind))continue;
+    if(f.paintOnly||f.tested==serial||((!pedestrian||border)&&!f.kind))continue;
     f.tested=serial;
     if(f.hi.x<=lo.x||f.hi.y<=lo.y||f.lo.x>=hi.x||f.lo.y>=hi.y)continue;
     array<vec2,8> ring;

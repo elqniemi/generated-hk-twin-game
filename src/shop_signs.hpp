@@ -185,27 +185,44 @@ void outline(Mesh& m,vec3 p,vec3 r,float w,float h,float thickness,Paint color){
   m.rect(p+Y*(h-thickness)*s,r*(w-2*thickness),Y*thickness,color);
  }
 }
-void signText(Mesh& m,vec3 p,vec3 r,float w,float h,const string& name,Paint ink){
- auto line=split(name,'|');
- if(line.empty())return;
- // Mesh::text centres a square glyph over each advance. Account for the
- // overhang at both ends of a Latin line as well as the visible ink.
- auto fit=[&](const string& s,float height){
-  auto chars=utf8(s);
-  if(chars.empty())return 0.f;
-  float span=0,margin=0;
-  for(auto ch:chars){
-   auto it=db.glyphs.find(ch);
-   float step=it==db.glyphs.end()?.58f:it->second.width;
-   span+=step;
-   if(ch==chars.front()||ch==chars.back())margin=max(margin,1.f-step);
+// Projecting signs can draw the same bilingual label four times. Measure once,
+// then reuse the decoded lines for all copies. A line ends at the next '|'.
+struct SignLabel {
+ struct Line {
+  vector<u32> chars;
+  float width=0,margin=0;
+  void set(const string& s){
+   chars=utf8(s);width=margin=0;
+   for(auto ch:chars){
+    auto it=db.glyphs.find(ch);
+    float step=it==db.glyphs.end()?.58f:it->second.width;
+    width+=step;
+    // Each square glyph is centred over its advance. Account for the
+    // overhang at both ends of a Latin line as well as the visible ink.
+    if(ch==chars.front()||ch==chars.back())margin=max(margin,1.f-step);
+   }
   }
-  return min(height,w/max(.01f,span+margin));
- };
- if(line.size()==1||line[1].empty()){m.text(p,r,Y,fit(line[0],h*.97f),line[0],ink,w);return;}
- float a=fit(line[0],h*.68f),b=fit(line[1],h*.33f);
- m.text(p+Y*b*.5f,r,Y,a,line[0],ink,w);
- m.text(p-Y*a*.5f,r,Y,b,line[1],ink,w);
+  float fit(float w,float h)const{return chars.empty()?0.f:min(h,w/max(.01f,width+margin));}
+ } top,bottom;
+ explicit SignLabel(const string& name){
+  size_t end=name.find('|');
+  if(end==string::npos){top.set(name);return;}
+  top.set(name.substr(0,end));
+  size_t start=end+1;
+  bottom.set(name.substr(start,name.find('|',start)-start));
+ }
+ void draw(Mesh& m,vec3 p,vec3 r,float w,float h,Paint ink)const{
+  if(bottom.chars.empty()){
+   m.text(p,r,Y,top.fit(w,h*.97f),top.chars,top.width,ink,w);
+   return;
+  }
+  float a=top.fit(w,h*.68f),b=bottom.fit(w,h*.33f);
+  m.text(p+Y*b*.5f,r,Y,a,top.chars,top.width,ink,w);
+  m.text(p-Y*a*.5f,r,Y,b,bottom.chars,bottom.width,ink,w);
+ }
+};
+void signText(Mesh& m,vec3 p,vec3 r,float w,float h,const string& name,Paint ink){
+ SignLabel(name).draw(m,p,r,w,h,ink);
 }
 } // namespace retail
 
@@ -243,8 +260,9 @@ void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32
                   float headroom,float setback,bool aged,bool near,bool closed,bool large=false,
                   float reach=bladeReach){
  RNG rng(key);
- auto names=split(name,'|');if(names.empty()||headroom<1.17f)return;
- auto cs=utf8(names.front());
+ if(name.empty()||headroom<1.17f)return;
+ SignLabel label(name);
+ const auto&cs=label.top.chars;
  bool vertical=cs.size()>=2&&cs.size()<=7&&rng.yes(large?.92f:.76f)&&headroom>.56f*cs.size()+.41f;
  for(auto c:cs)if(c<0x3400||c>0x9fff||!db.glyphs.count(c))vertical=false;
  float w=vertical?rng.range(.71f,1.08f):rng.range(1.46f,2.77f);
@@ -320,8 +338,8 @@ void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32
     m.rect(pos+face*.022f,dir*size,Y*size,ink,uv,uv+db.glyphSize);
    }
   }else{
-   if(near)signText(m,base+face*.009f-Y*.018f-dir*.014f,dir,w-.28f,h-.21f,name,{0x211c18,LABEL});
-   signText(m,base+face*.023f,dir,w-.28f,h-.21f,name,ink);
+   if(near)label.draw(m,base+face*.009f-Y*.018f-dir*.014f,dir,w-.28f,h-.21f,{0x211c18,LABEL});
+   label.draw(m,base+face*.023f,dir,w-.28f,h-.21f,ink);
   }
  }
  if(near){

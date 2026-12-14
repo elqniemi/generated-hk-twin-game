@@ -134,6 +134,38 @@ struct Edge {
   }
  }
 };
+namespace frontage {
+// The shell builder already classifies every edge. Keep its immutable style
+// and one byte per edge in the near tile. Store indices so neither growing
+// the table nor moving a tile invalidates references into a building survey.
+struct Elevations {
+ enum class Band : u8 { Skip, Party, Wall, Shops };
+ struct Host {
+  u32 parcel,first;
+  vec2 lo,hi;
+  Architecture style;
+  bool near(vec3 eye,float range)const{
+   // Pad for float round-off in the exact segment test at large coordinates.
+   vec2 p=flat(eye),d=p-clamp(p,lo,hi);
+   return dot(d,d)<=(range+.0625f)*(range+.0625f);
+  }
+ };
+ vector<Host> rows;
+ vector<Band> hints;
+ Band* record(size_t parcel,const Feature&f,const Architecture&t){
+  if(f.sub==3||f.sub>=10||f.p.empty())return nullptr;
+  vec2 lo=flat(f.p.front()),hi=lo;
+  for(vec3 p:f.p){lo=min(lo,flat(p));hi=max(hi,flat(p));}
+  size_t first=hints.size();
+  rows.push_back({u32(parcel),u32(first),lo,hi,t});
+  hints.resize(first+f.p.size());
+  return hints.data()+first;
+ }
+ static Band band(const Edge&e){
+  return e.w<1.9f?Band::Skip:!e.cls?Band::Party:e.shop?Band::Shops:Band::Wall;
+ }
+};
+} // namespace frontage
 void landmark(Mesh&m,const Feature&f){
  vec3 p;vec3 r;float h=f.b-f.a;
  if(f.sub==10){p={-309.4f,f.a,4400.1f};r=unit(vec3(54,0,15));}
@@ -459,7 +491,7 @@ void corner(Mesh& m,vec3 a,vec3 b,vec3 r,float low,float top,const Architecture&
 } // namespace retail
 void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economical=false,
            const roofs::Profile*profile=nullptr,const Feature*survey=nullptr,
-           const roofs::Front*front=nullptr){
+           const roofs::Front*front=nullptr,frontage::Elevations::Band*hints=nullptr){
  if(f.sub>=10){landmark(m,f);return;}
  auto use=t.house?frontage::Workplace::Plain:frontage::workplace(f,t.publicUse,t.street);
  int letter=-1;
@@ -476,7 +508,9 @@ void shell(Mesh& m,const Feature& f,const Architecture& t,bool far,bool economic
   m.polygon(top,{},{0x979b99,SLAB});
  }
  for(size_t i=0;i<f.p.size();i++){
-  Edge e(f,i,t);if(e.w<.04f)continue;
+  Edge e(f,i,t);
+  if(hints)hints[i]=frontage::Elevations::band(e);
+  if(e.w<.04f)continue;
   vec3 a=e.b,b=e.a;
   float floorH=e.podium;
   float low=f.a>e.g+4.5f?f.a-.3f:min(f.a-.26f,min(db.ground(a),db.ground(b))-.72f);

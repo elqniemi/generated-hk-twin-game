@@ -347,6 +347,82 @@ void marquees(){
           <<drums<<" drums, "<<bulbs<<" bulb rails, "<<total/320<<" mean and "<<peak<<" peak triangles\n";
 }
 
+// Shell classification drives the close detail streamer. Exercise growth
+// of both vectors before looking any parcel up, including non-retail walls.
+void elevations(){
+ using Book=frontage::Elevations;
+ using Band=Book::Band;
+ int edges=0,parties=0,thin=0,shops=0;
+ for(Key k: {Key{3,-1},Key{3,-2},Key{-7,25},Key{1,-6}}){
+  auto blocks=db.blocks.load(k);
+  Book book;
+  for(size_t j=0;j<blocks.size();j++){
+   const auto&f=blocks[j];
+   Architecture t(f);
+   auto hints=book.record(j,f,t);
+   if(f.sub==3||f.sub>=10||f.p.empty()){
+    require(!hints,"unstreamed parcel retained");
+    continue;
+   }
+   Mesh m;
+   shell(m,f,t,false,false,nullptr,nullptr,nullptr,hints);
+  }
+  for(const auto&host:book.rows){
+   const auto&f=blocks.at(host.parcel);
+   Architecture type(f);
+   require(host.style.paint==type.paint&&host.style.skin==type.skin&&host.style.retail==type.retail,
+           "shifted wall style after vector growth");
+   for(size_t i=0;i<f.p.size();i++){
+    Edge e(f,int(i),type);
+    auto a=f.p[i],b=f.p[(i+1)%f.p.size()];
+    auto expected=dist(a,b)<1.9f?Band::Skip:!e.cls?Band::Party:e.shop?Band::Shops:Band::Wall;
+    require(book.hints.at(host.first+i)==expected,"streaming hint disagrees with surveyed edge");
+    for(float range:{44.f,85.f,112.f,139.f}){
+     require(host.near(a+X*range,range)&&host.near(b-Z*range,range),"dropped wall at range boundary");
+     require(!host.near(xyz(host.hi)+X*(range+1.f),range),"distant parcel passed broad phase");
+    }
+    ++edges;parties+=expected==Band::Party;thin+=expected==Band::Skip;shops+=expected==Band::Shops;
+   }
+  }
+ }
+ require(edges>500&&parties&&thin&&shops>50,"insufficient wall streaming coverage");
+}
+
+void lettering(){
+ // The fitted run shares its geometry between the reverse and obverse of a
+ // blade. Compare both against the ordinary text path, including fallback
+ // glyphs and an empty first or second line.
+ for(string name:{"大藥房","Wai Lee|W. L. GROUP","朝|A C","|ICED TEA","I|","K||Skip","🙂",""}){
+  retail::SignLabel label(name);
+  auto lines=split(name,'|');
+  for(vec3 dir:{X,-X}){
+   Mesh actual,expected;
+   constexpr float w=1.923f,h=.814f;
+   const vec3 p{551.21f,9.663f,-103.217f};
+   Paint ink(0xffdf96,LABEL,1.3f);
+   label.draw(actual,p,dir,w,h,ink);
+   auto fit=[&](const string&s,float height){
+    auto chars=utf8(s);
+    if(chars.empty())return 0.f;
+    float margin=0;
+    for(auto c:{chars.front(),chars.back()})
+     margin=max(margin,1.f-(db.glyphs.count(c)?db.glyphs.at(c).width:.58f));
+    return min(height,w/max(.01f,width(s)+margin));
+   };
+   if(lines.size()>1&&!lines[1].empty()){
+    float a=fit(lines[0],h*.68f),b=fit(lines[1],h*.33f);
+    expected.text(p+Y*b*.5f,dir,Y,a,lines[0],ink,w);
+    expected.text(p-Y*a*.5f,dir,Y,b,lines[1],ink,w);
+   }else if(!lines.empty())expected.text(p,dir,Y,fit(lines[0],h*.97f),lines[0],ink,w);
+   require(actual.idx==expected.idx&&actual.v.size()==expected.v.size(),"sign glyph count");
+   for(size_t i=0;i<actual.v.size();i++){
+    auto a=actual.v[i],b=expected.v[i];
+    require(a.pos==b.pos&&a.uv==b.uv&&a.normal==b.normal&&a.color==b.color&&a.emit==b.emit,"shifted glyph");
+   }
+  }
+ }
+}
+
 void signs(){
  using namespace retail;
  for(int j=0;j<96;j++){
@@ -469,7 +545,7 @@ void scan(){
 }
 int main(int argc,char** argv){
  try{
-  db.init();geography();cladding();wings();fittings();workplaces();roofPads();signs();marquees();
+  db.init();geography();cladding();wings();fittings();workplaces();roofPads();elevations();lettering();signs();marquees();
   registration(argc>1);
   if(argc>1)officeCircuits();
   if(argc>1&&string(argv[1])=="--scan")scan();

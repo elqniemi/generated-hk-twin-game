@@ -30,14 +30,16 @@ struct Cluster{
  bool closeDetail=false,flight=false;
  vector<Light> lights;
  void include(vec3 p){lo=min(lo,p);hi=max(hi,p);}
- void bake(){
+ // Consume a batch builder's mesh, retaining its staging buffers for reuse.
+ void bake(Mesh&source){
   lo=vec3(1e7);hi=vec3(-1e7);
-  for(auto&v:m.v)include(v.pos);
-  for(auto&b:m.boxes){vec3 d=(abs(b.r)+abs(b.u)+abs(b.n))*.5f;include(b.center-d);include(b.center+d);}
+  for(auto&v:source.v)include(v.pos);
+  for(auto&b:source.boxes){vec3 d=(abs(b.r)+abs(b.u)+abs(b.n))*.5f;include(b.center-d);include(b.center+d);}
   int bed=lo.y<.34f&&gpu.packets.kind==PacketList::Ground&&!MeshElements::keepBed?
-          MeshElements::splitBed(m):0;
-  lights.swap(m.lights);gpu.upload(m);gpu.bed=bed;m=Mesh();
+          MeshElements::splitBed(source):0;
+  lights.swap(source.lights);gpu.upload(source);gpu.bed=bed;source.clear();
  }
+ void bake(){bake(m);m=Mesh();}
  bool visible(const Camera&c,float range,float vert=1e5)const{
   vec3 p=clamp(c.eye,lo,hi);if(abs(p.y-c.eye.y)>vert||len2(p-c.eye)>range*range)return false;
   return c.intersects(lo,hi);

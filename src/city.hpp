@@ -43,6 +43,7 @@ struct Tile{
  unordered_map<size_t,vector<retail::Lot>> rentals;
  bool topsBuilt=false;
  unordered_map<size_t,roofs::Front> fronts;
+ frontage::Elevations elevations;
  const roofs::Front* facade(const Feature&f)const{
   if(fronts.empty())return nullptr;
   auto it=fronts.find(size_t(&f-buildings.data()));
@@ -80,11 +81,11 @@ struct Tile{
    bank.filter(roads);
   }
   if(lod>=2){paths=db.paths.load(k);loops=db.traffic.load(k);bridges.build(k);if(!std::getenv("HARBOUR_NO_SURVEY"))survey.load(k);}
+  if(lod==2)elevations.rows.reserve(buildings.size());
   for(auto&f:buildings){
    if(skyline.has(f.id))continue;
    if(level==0&&f.b-f.a<13)continue;
    if(level==2&&f.id==choi_hung::garage)continue;
-   Architecture t(f);
    auto&g=shells.get(at(f.p[0],0),lod>=2?38.f:96.f);
    if(surface::stationBase(f.id))surface::stationSoffit(g,f,lod);
    if(f.id==highways::longPing){
@@ -93,12 +94,15 @@ struct Tile{
     g.polygon(soffit,{},Paint(0x918e85,CONCRETE));
    }
    roofs::Profile profile(f,roofTags);
-   if((profile.rise>.09f||profile.house)&&f.sub<10){
-    auto&front=fronts.try_emplace(size_t(&f-buildings.data()),f,profile).first->second;
-    t=Architecture(front.wall);
-    front.style(t);
-    shell(g,front.wall,t,lod<2,quality==0,&profile,&f,&front);
-   }else shell(g,f,t,lod<2,quality==0,&profile);
+   size_t parcel=size_t(&f-buildings.data());
+   const roofs::Front*front=nullptr;
+   if((profile.rise>.09f||profile.house)&&f.sub<10)
+    front=&fronts.try_emplace(parcel,f,profile).first->second;
+   const auto&wall=front?front->wall:f;
+   Architecture t(wall);
+   if(front)front->style(t);
+   auto hints=lod==2?elevations.record(parcel,wall,t):nullptr;
+   shell(g,wall,t,lod<2,quality==0,&profile,&f,front,hints);
    if(f.sub<10&&profile.rise<.1f)profile.equipment(g);
   }
   if(lod>=1){
@@ -211,6 +215,15 @@ struct City{
  retail::Street stores;
  map<Key,std::unique_ptr<Tile>> tiles;
  map<pair<u32,int>,Facing> faces;
+ // One CPU staging mesh for the whole city. Bound retained capacity after
+ // each batch so a single long shopping arcade cannot pin its buffers.
+ Mesh facadeWork;
+ void trimFacadeWork(){
+  const auto&m=facadeWork;
+  size_t bytes=m.v.capacity()*sizeof(Vertex)+m.boxes.capacity()*sizeof(Instance)+
+               (m.idx.capacity()+m.transparent.capacity())*sizeof(u32)+m.lights.capacity()*sizeof(Light);
+  if(bytes>(quality>=2?2048u:512u)*1024u)facadeWork=Mesh();
+ }
  vector<std::unique_ptr<Metro>> stations;
  Distant distant;Horizon far;GPU sea;vec3 origin=vec3(1e6),focus=vec3(1e6);
  int quality=2;
@@ -223,7 +236,7 @@ struct City{
   auto at=std::lower_bound(stations.begin(),stations.end(),id,[](auto&s,int k){return s->id<k;});
   stations.insert(at,std::move(m));
  }
- void reset(){skyline.reset();tiles.clear();faces.clear();stores.clear();stations.clear();origin=focus=vec3(1e6);}
+ void reset(){skyline.reset();tiles.clear();faces.clear();facadeWork=Mesh();stores.clear();stations.clear();origin=focus=vec3(1e6);}
  static vec3 focusOf(vec3 p){return round(p/vec3(4,16,4))*vec3(4,16,4);}
  static constexpr float stationRadius=interchange::radius;
  static int tileLevel(float d,int quality){
@@ -279,20 +292,23 @@ struct City{
   }
   stores.collect(*this,eye,viewpoint);
   const float range=quality==3?139:quality==2?112:quality==1?85:44;
+  using Band=frontage::Elevations::Band;
   for(auto&[key,tile]:tiles)if(tile->lod==2&&dist(center(key),eye)<280){
-   for(auto&survey:tile->buildings){
+   for(const auto&host:tile->elevations.rows){
+    if(!host.near(eye,range))continue;
+    auto&survey=tile->buildings[host.parcel];
     auto front=tile->facade(survey);
     auto&f=front?front->wall:survey;
-    if(skyline.has(f.id)||f.b<eye.y-8||f.a>eye.y+40||f.sub>=10||f.sub==3)continue;
-    Architecture type(f);if(front)front->style(type);
+    if(f.b<eye.y-8||f.a>eye.y+40)continue;
+    const auto&type=host.style;
     for(int i=0;i<int(f.p.size());i++){
-     if(f.id==choi_hung::garage||times_square::front(f.id,i))continue;
+     auto band=tile->elevations.hints[host.first+i];
+     if(band==Band::Skip||times_square::front(f.id,i))continue;
      vec3 a=f.p[i],b=f.p[(i+1)%f.p.size()];
-     float d=dist(foot(eye,a,b),eye);if(d>range||dist(a,b)<1.9f)continue;
-     Edge e(f,i,type);
-     if(!e.cls&&d>36)continue;
+     float d=dist(foot(eye,a,b),eye);
+     if(d>range||(band==Band::Party&&d>36))continue;
      int lod=d<(quality==3?43.f:quality>1?37.f:quality==1?26.f:10.f)?2:d<(quality==3?80.f:quality>1?66.f:quality==1?48.f:22.f)?1:0;
-     if(lod==0&&!e.shop)continue;
+     if(lod==0&&band!=Band::Shops)continue;
      auto index=std::make_pair(f.id,i);auto it=faces.find(index);
      const auto&walkIns=stores.fronts(f.id,i);
      bool changed=it==faces.end()?!walkIns.empty():it->second.walkIns!=walkIns;
@@ -303,18 +319,20 @@ struct City{
      // Swap the room and its opening atomically even if this frame's
      // streaming budget for ordinary facade detail is exhausted.
      if(!full&&!changed&&made++>14){streaming=true;continue;}
+     Edge e(f,i,type);
      auto&face=faces[index];face.seen=revision;face.a=e.a;face.b=e.b;face.level=lod;
      face.walkIns=walkIns;
-     auto&m=face.geo.m;
+     auto&m=facadeWork;
      if(f.id==macchina::block&&i==0)e.shop=false;
      if(e.shop)shopRow(m,f,i,e,type,max(1,lod),walkIns);
      if(quality==3&&lod==2&&e.shop)ultraStreet(m,f,i,e,type,walkIns);
      if(front&&lod>=1)front->lower(m,i,e,type,true);
      if(lod>=1)detailBays(m,f,i,e,type,lod,quality==0);
-     face.geo.bake();
+     face.geo.bake(m);
     }
    }
   }
+  trimFacadeWork();
   for(auto it=faces.begin();it!=faces.end();){
    if(it->second.seen!=revision)it=faces.erase(it);
    else ++it;

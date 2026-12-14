@@ -39,6 +39,38 @@ A pair of steel trusses supports the case. Close views include anchor plates, fa
 
 [Material 107](../data/shaders/harbour_signs.glsl) shares the existing lettering atlas between the full and economical renderers. It filters the stroke coverage, glass core, rows of lamps and panel seams before glare and tone mapping. One light per double-sided case contributes to direct illumination and the street irradiance volume. Near and distant signs use the same letter positions, colours and light. The text layout is computed once for both faces, including the letter shadows. Even the cylindrical shells use the shared quad index buffer.
 
+## Street-level streaming
+
+[The shell generator](../src/facade.hpp) records the fitted wall style, footprint bounds and one byte per edge in the nearest tiles. The street pass rejects distant footprints first, then checks the exact distance to each candidate wall. It builds a full edge only when the detail level or walk-in shop opening actually needs a new mesh. This keeps the original tile and parcel order, opening swaps and clearance tests. Changing the seed or quality discards the tiles and their classifications together.
+
+[The street pass](../src/city.hpp) stages each upload in a shared CPU mesh. Its retained capacity is limited to 512 KiB at Fast and Balanced or 2 MiB at High and Ultra. Each wall owns its GPU buffers, visibility bounds and lights. A bilingual projecting sign measures its two lines once and uses the same advances for the letters and shadows on both sides.
+
+### Mong Kok streaming measurements
+
+A native replay sampled 224 ground-level camera positions over 452 m. It called `City::update` until the local streaming budget was clear at each position. The route began at Nathan Road, passed the 7-Eleven and returned along the market street. The two builds used the same mapped packs, Clang 19 at `-O2` and Mesa llvmpipe. Startup and image rendering were excluded. Timed runs measured CPU time on the calling thread, including wall uploads. Fast used visibility packets. The values below are medians over eight forward passes at Ultra and six at Fast, with the build order reversed halfway through.
+
+| Setting | Façade CPU time per route | Allocation calls | Cumulative bytes requested | Full edge builds in the street pass |
+| --- | ---: | ---: | ---: | ---: |
+| Ultra, before | 346.8 ms | 277,126 | 329.05 MiB | 191,172 |
+| Ultra, after | 216.8 ms | 142,799 | 4.94 MiB | 1,708 |
+| Fast, before | 119.8 ms | 84,620 | 105.21 MiB | 12,843 |
+| Fast, after | 71.7 ms | 41,100 | 30.96 MiB | 676 |
+
+The byte counts sum requests to C++ `operator new` during the façade pass. They measure allocation traffic. On the Ultra route, staging capacity peaked at 1.40 MiB and the tile classification vectors at 62.4 KiB. Frame rate also depends on the renderer and device.
+
+To repeat the camera path, interpolate the following east and south coordinates in metres. Take 52, 34, 68, 29 and 41 positions on successive segments, including the start and excluding the end. Use `db.floorPoint(p, 1.6f)` and prime the first position with a full update.
+
+```text
+447.160  -326.920
+467.650  -221.350
+480.903  -153.931
+508.377   -19.789
+565.400   -29.000
+549.310  -110.270
+```
+
+A separate replay compared hashes of the vertices, indices, transparent elements, instances and lights of every generated façade, together with the building, edge and detail level. Both directions matched on the default seed and seed 3941. On Ultra the forward pass generated 1,708 walls, 2,573,037 vertices, 4,193,619 indices, 291,577 instances and 5,013 lights in both builds. The `mesh_upload_gl` regression also reuses one builder across two clusters and then retires a wall, checking for stale lights, bounds and draw counts.
+
 ## Transit clearance
 
 The first frontage query builds a spatial index from the same measured public thresholds and access links used by the station renderer. It reserves the stair or walkway, landing and forecourt, including height, before the corresponding station tile has to be visible. The stop flags reserve a conservative envelope for a pole, bench or shelter because the street renderer chooses orientation from nearby roads. Ground-level covered approaches and stair or escalator segments come from the existing public passages pack. No pointers to streamed meshes are retained.

@@ -161,8 +161,9 @@ struct Shopfront {
   if(!seven){
    float textW=a-2*offset-.25f,textH=b*(inlay?.85f:.94f);
    vec3 center=pos(offset,y,z+.051f);
-   if(near)signText(m,center-r*.013f-Y*.021f-n*.021f,r,textW,textH,name,{0x211c18,LABEL});
-   signText(m,center,r,textW,textH,name,{color.ink,LABEL,glow});
+   SignLabel label(name);
+   if(near)label.draw(m,center-r*.013f-Y*.021f-n*.021f,r,textW,textH,{0x211c18,LABEL});
+   label.draw(m,center,r,textW,textH,{color.ink,LABEL,glow});
   }
   // Keep the bracket height fixed as the close-only luminaires stream in.
   bool lamps=!seven&&!restricted&&!plain&&!closed&&rng.yes(.36f);

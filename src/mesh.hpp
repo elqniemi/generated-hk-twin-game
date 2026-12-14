@@ -108,12 +108,17 @@ struct Mesh{
  }
  void text(vec3 center,vec3 dir,vec3 up,float size,const string&s,Paint c,float maxw=1e5f,int align=0){
   if(s.empty())return;
-  float full=width(s);if(full<.001f)return;
+  float full=width(s);
+  text(center,dir,up,size,utf8(s),full,c,maxw,align);
+ }
+ // Reuse a fitted line for both faces of a lightbox and their relief shadows.
+ void text(vec3 center,vec3 dir,vec3 up,float size,const vector<u32>&chars,float full,Paint c,float maxw,int align=0){
+  if(full<.001f)return;
   float scale=min(size,maxw/full);
   // Preserve the shape of the lettering on a very long sign.
   vec3 r=dir*scale,h=up*min(size,scale*1.19f);
   vec3 p=center-r*full*(.5f+.5f*align);
-  for(auto ch:utf8(s)){
+  for(auto ch:chars){
    auto it=db.glyphs.find(ch);auto g=it!=db.glyphs.end()?it->second:db.glyphs.at('?');
    if(ch!=32)rect(p+r*(g.width*.5f),r,h,c,g.uv,g.uv+db.glyphSize);
    p+=r*g.width;

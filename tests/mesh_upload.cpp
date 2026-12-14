@@ -1,4 +1,4 @@
-#include "render.hpp"
+#include "metro.hpp"
 
 namespace {
 void require(bool ok,const char*reason){
@@ -38,6 +38,34 @@ void layouts(){
  std::swap(m.idx[1],m.idx[2]);checkLayout(m,MeshElements::Short);
 }
 
+// Street fronts share one CPU builder while each cluster retains its own
+// bounds, lights, draw counts and graphics buffers.
+void sharedBuilder(){
+ Mesh work;
+ Cluster left,right;
+ work.rect(Y*2.f,X,Y,0xffffff);
+ work.pane(Y*2.f,X,Y,0xffffff);
+ work.block(Y*2.f,2,2,2,0xffffff);
+ work.light(Y*3.f,X,7);
+ auto capacity=work.v.capacity();
+ left.bake(work);
+ require(work.v.empty()&&work.idx.empty()&&work.transparent.empty()&&work.boxes.empty()&&work.lights.empty(),
+         "stale staging mesh");
+ require(work.v.capacity()==capacity&&left.gpu.indices==6&&left.gpu.panes==6&&left.gpu.cubes==1,
+         "lost wall staging capacity or draw range");
+ work.rect(X*4.f,X,Y,0xffffff);
+ work.light(X*4.f,Z,2);
+ right.bake(work);
+ require(left.lo==vec3(-1,1,-1)&&left.hi==vec3(1,3,1)&&right.lo.x==3.5f&&right.hi.x==4.5f,
+         "wall bounds crossed uploads");
+ require(left.lights.size()==1&&left.lights[0].color==X&&right.lights.size()==1&&right.lights[0].color==Z,
+         "light ownership crossed uploads");
+ left.bake(work);
+ require(!left.gpu.indices&&!left.gpu.panes&&!left.gpu.cubes&&left.lights.empty()&&work.lights.empty()&&
+         right.lights.size()==1&&right.gpu.indices==6,"empty elevation did not retire previous detail");
+ require(glGetError()==GL_NO_ERROR,"shared builder GL error");
+}
+
 // Read back bound element lists after uploads and clipping. The same
 // dynamic buffer can change representation on any frame, including a
 // glass-only frame or one containing no geometry at all.
@@ -49,6 +77,7 @@ void graphics(){
  require(win!=nullptr,"no GL window");glfwMakeContextCurrent(win);
  glewExperimental=true;require(glewInit()==GLEW_OK,"GLEW init");
  while(glGetError()!=GL_NO_ERROR){}
+ sharedBuilder();
  {
   GPU gpu,other;
   Mesh m;

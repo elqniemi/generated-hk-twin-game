@@ -1,5 +1,6 @@
 #pragma once
 #include "metro.hpp"
+#include "citizen_stride.hpp"
 
 // Indexed bind geometry, two weights per vertex. Motion is sampled once per
 // joint, not once per triangle. The pack layout is shared with tools/citizens.py.
@@ -14,6 +15,7 @@ struct Cycle {
  array<vector<Pose>,Clips> motion;
  vector<Pose> service;
  array<array<Piece,Parts>,3> mesh;
+ array<array<anatomy::Sole,2>,3> soles;
  int frames=0; // also checked by the interior renderer
  // Analytic rest-space shape keys. Keep the nose, cheeks and jaw
  // independent of body build. Eyelids use a separate short-lived key.
@@ -49,6 +51,8 @@ struct Cycle {
    if(!part.indices.empty())reader.bytes(part.indices.data(),part.indices.size()*2);
    for(u16 index:part.indices)if(index>=part.samples.size())throw std::runtime_error("Invalid citizen vertex");
   }
+  for(int lod=0;lod<3;lod++)for(int k:{0,1})
+   soles[lod][k].fit(mesh[lod][Body].samples,k?18:11);
   frames=int(motion[Walk].size());
  }
  struct Look {
@@ -106,7 +110,8 @@ struct Cycle {
   return pose;
  }
  void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,
-           bool working=false,const Pose*custom=nullptr,u32 shirt=0xd34f32)const{
+           bool working=false,const Pose*custom=nullptr,u32 shirt=0xd34f32,
+           const anatomy::Ground*pavement=nullptr,float weight=1.f)const{
   Look look(id,female);
   if(working){
    look.color[Top]=rgb(0x19191b);look.color[Pants]=rgb(0x262428);
@@ -125,6 +130,7 @@ struct Cycle {
    look.pack=look.jacket=look.tie=look.collar=look.mirror=false;
    look.shortSleeves=true;look.color[Top]=rgb(shirt);look.color[Pants]=rgb(0x263344);
   }
+  if(clip==Rain)anatomy::shelter(pose,female,t,id);
   vec3 pivot(0,female?1.553f:1.657f,female?.04f:.05f);
   vec3 fix=pose[4]*vec4(pivot,1);
   vec3 across=pose[4][0],forward=pose[4][2];
@@ -166,6 +172,9 @@ struct Cycle {
     pose[shin][3].y+=knee*adjust/(knee-.072f);
    }
   }
+  anatomy::Contact contacts[2];
+  bool planted=pavement&&weight>.001f&&clip<Idle;
+  if(planted)anatomy::plant(pose,soles[lod],female,scale,p,*pavement,weight,contacts);
   Pose world;
   for(int j=0;j<Bones;j++)world[j]=scale*pose[j];
   auto part=[&](int section){
@@ -216,6 +225,7 @@ struct Cycle {
   if(phone)part(Phone);
   if(clip==Hold)part(Lap);
   if(working&&!service.empty())implements(m,p,world);
+  if(planted)for(auto&shoe:contacts)shoe.shade(m);
  }
  // Accessory bones 19 and 21 carry the cup and tilting milk pitcher.
  // Use the same signed transform when a character is left-handed.
@@ -268,12 +278,15 @@ struct Crowd {
   }
  }
  static int level(float distance){return distance<4.8f?0:distance<13.f?1:2;}
- void walker(Mesh&m,vec3 p,vec3 d,float distance,float t,u32 id,bool wet)const{
+ void walker(Mesh&m,vec3 p,vec3 d,float distance,float t,u32 id,bool wet,
+             const anatomy::Ground*pavement=nullptr)const{
   RNG rng(id+719);
   bool female=rng.yes(.5f);
   int kind=rng.i(10);
   auto clip=wet&&rng.yes(.72f)?Cycle::Rain:kind<2?Cycle::Carry:kind<4?Cycle::Read:Cycle::Walk;
-  people[female].draw(m,p,{out(d),Y,d},2*t,id,female,level(distance),clip);
+  if(pavement)d=unit(horiz(d),Z);
+  float support=pavement?1.f-smoothstep(8.81f,12.71f,distance):0.f;
+  people[female].draw(m,p,{out(d),Y,d},2*t,id,female,level(distance),clip,0,false,nullptr,0,pavement,support);
  }
  void idle(Mesh&m,vec3 p,vec3 d,float distance,float seconds,u32 id,bool allowPhone=true)const{
   RNG rng(id+719);

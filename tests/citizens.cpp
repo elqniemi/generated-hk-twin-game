@@ -90,6 +90,57 @@ void motion(const Crowd&crowd){
   }
  }
 }
+void footing(const Crowd&crowd){
+ Mesh m;
+ int probes=0;
+ anatomy::Ground slope=[&](vec3 p){++probes;return p.z*.193f-p.x*.076f;};
+ for(int k:{0,1})for(int lod:{0,1}){
+  auto&rig=crowd.people[k];
+  auto&body=rig.mesh[lod][Cycle::Body].samples;
+  for(int foot:{11,18}){
+   size_t toe=0;
+   while(toe<body.size()&&(body[toe].a!=foot||body[toe].w>0||body[toe].p.y>.031f))toe++;
+   require(toe<body.size(),"no rendered shoe contact");
+   vec3 planted{};
+   for(int f=4;f<=11;f++){
+    float t=(f+(foot==11?0:16))/32.f;
+    auto p=1.30f*t*Z;
+    p.y=slope(p)+.013f;
+    m.clear();probes=0;
+    rig.draw(m,p,mat3(1),t,347+k,k,lod,Cycle::Walk,0,false,nullptr,0,&slope);
+    require(probes==8,"pavement sample budget");
+    valid(m);
+    float gap=1e6f;
+    for(size_t j=0;j<body.size();j++)if(body[j].a==foot&&body[j].w==0){
+     vec3 shoe=m.v[j].pos;
+     gap=min(gap,shoe.y-slope(shoe));
+    }
+    require(gap>-.01f&&gap<.017f,"planted shoe unsupported on slope");
+    if(f==4)planted=m.v[toe].pos;
+    else require(distance(m.v[toe].pos,planted)<.004f,"shoe slipping along slope");
+   }
+  }
+  // Tilting the canopy must preserve its relation to the closed hand.
+  for(auto pose:rig.motion[Cycle::Rain]){
+   auto wrist=anatomy::arm(k,1.f).tip;
+   auto gap=[&](){return distance(pose[20][3],pose[7]*vec4(wrist,1));};
+   float original=gap();
+   anatomy::shelter(pose,k,.37f,413);
+   require(abs(gap()-original)<.0002f,"umbrella separated from hand");
+  }
+  anatomy::Ground curb=[](vec3 p){return p.z>.44f?.145f:0.f;};
+  for(int i=0;i<32;i++){
+   vec3 p=Z*(1.3f*i/32.f);p.y=curb(p)+.013f;
+   m.clear();
+   rig.draw(m,p,mat3(1),i/32.f,319+k,k,lod,Cycle::Rain,0,false,nullptr,0,&curb);
+   valid(m);
+   for(auto&v:m.v)require(v.pos.y>-.025f&&v.pos.y<2.66f,"bad step height");
+  }
+ }
+ probes=0;m.clear();
+ crowd.walker(m,{},Z,17.1f,.1f,98345,true,&slope);
+ require(!probes,"offscreen ground sampling");
+}
 void identities(Crowd&crowd){
  Mesh a,b;
  auto walk=[&](Mesh&m,float t){m.clear();crowd.walker(m,{9,1,7},-Z,2,t,12345,false);};
@@ -243,19 +294,20 @@ void profile(const Crowd&crowd){
  using namespace std::chrono;
  Mesh m;
  auto c=camera({.43f,1.64f,-1.76f},-Z);
- for(int scene=0;scene<3;scene++){
+ anatomy::Ground slope=[](vec3 p){return .127f*p.x-.082f*p.z;};
+ for(int scene=0;scene<4;scene++){
   auto draw=[&](float t){
    m.clear();
    if(scene==2)return crowd.passengers(m,mat4(1),c,t,852);
    int n=scene?24:6;
-   for(int i=0;i<n;i++)crowd.walker(m,vec3(0),-Z,scene?i*1.95f+1:2,t,i,!scene);
+   for(int i=0;i<n;i++)crowd.walker(m,vec3(0),-Z,scene?i*1.95f+1:2,t,i,!scene,scene==3?&slope:nullptr);
    return n;
   };
   int n=draw(0);
   auto start=steady_clock::now();
   for(int i=0;i<150;i++)draw(i*.033f);
   double ms=duration<double,std::milli>(steady_clock::now()-start).count()/150;
-  std::cout<<(scene==2?"car":scene?"street":"rain")<<" "<<n<<" people, "<<m.v.size()
+  std::cout<<(scene==3?"slope":scene==2?"car":scene?"street":"rain")<<" "<<n<<" people, "<<m.v.size()
            <<" vertices, "<<m.idx.size()/3<<" opaque triangles, "<<ms<<" ms CPU\n";
  }
 }
@@ -263,7 +315,7 @@ void profile(const Crowd&crowd){
 int main(int argc,char**argv){
  try{
   Crowd crowd;crowd.load();
-  motion(crowd);identities(crowd);trains(crowd);
+  motion(crowd);footing(crowd);identities(crowd);trains(crowd);
   db.init();require(platform(crowd,db.ids.at("MOK"),false)>0,"empty MOK platform");
   for(int i=1;i<argc;i++){
    if(string(argv[i])=="--profile")profile(crowd);

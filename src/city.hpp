@@ -481,7 +481,10 @@ struct City{
    }
    bool overlap=false;for(auto q:drawn)if(dist(w.p,q)<.86f)overlap=true;
    if(overlap)continue;
-   if(!w.idle)w.outfit=Crowd::Outfit(w.id,w.wet);
+   if(!w.idle){
+    bool sheltered=w.wet&&w.p.y<16.f&&ferry::arcade::underRoof(w.p);
+    w.outfit=Crowd::Outfit(w.id,w.wet&&!sheltered);
+   }
    people[drawn.size()]=w;
    drawn.push_back(w.p);nearestPerson=min(nearestPerson,w.dist);
   }

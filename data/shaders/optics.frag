@@ -12,14 +12,41 @@ uniform vec3 deltaEye;
 uniform vec3 cabin;
 uniform mat4 vehicle;
 uniform float paneRain;
-float windowPosition(vec3 offset,out vec2 pane,out float metre){
+uniform vec3 sweep,windshield,curve;
+// Same six-facet crown as the actual screen and the two articulated
+// blades. A rain bead grows back according to the last forward *or*
+// return stroke at this exact point rather than fading the whole window.
+float screenDepth(vec2 at){
+ float q=clamp(3.*(at.x/windshield.y+1.),0.,6.);
+ float a=floor(q)/3.-1.,b=a+1./3.;
+ float shape=mix(1.-a*a,1.-b*b,fract(q));
+ float v=clamp((at.y-windshield.x)/windshield.z,0.,1.);
+ return curve.x+curve.y*(at.y-windshield.x)+curve.z*(1.-.75132*v)*shape;
+}
+float sweptWater(vec2 point){
+ vec2 v=vec2(abs(point.x)-.024,point.y-windshield.x-.008);
+ float r=length(v)/sweep.y,angle=atan(v.y,v.x+.00001);
+ float coverage=smoothstep(.115,.131,r)*(1.-smoothstep(.988,1.006,r))*
+                smoothstep(.111,.127,angle)*(1.-smoothstep(1.411,1.435,angle));
+ float t=acos(clamp(1.-(angle-.117)/.655,-1.,1.))*.15915494;
+ float since=min(fract(sweep.x-t),fract(sweep.x+t));
+ float refill=smoothstep(.107,.938,since)*.78+.045;
+ return mix(1.,refill,coverage);
+}
+float windowPosition(vec3 offset,out vec2 pane,out float metre,out float clearGlass){
  vec3 d=mat3(vehicle)*offset;
  vec3 eyeLocal=vehicle[3].xyz;
  vec2 t=(cabin.xz-sign(d.xz)*eyeLocal.xz)/max(abs(d.xz),vec2(.0001));
+ if(sweep.z>.5&&d.z>.01&&t.y<1.53*t.x){
+  for(int j=0;j<3;j++)
+   t.y=(screenDepth(eyeLocal.xy+d.xy*t.y)-eyeLocal.z)/d.z;
+ }
  float hit=min(t.x,t.y);
  vec3 at=eyeLocal+d*hit;
  pane=vec2(t.x<t.y?at.z:-at.x,-at.y);
  metre=hit*length(d);
+ clearGlass=1.;
+ if(sweep.z>.5&&t.y<t.x&&d.z>.0)clearGlass=sweptWater(at.xy);
  return hit<.985&&at.y>.31&&at.y<cabin.y-.09?1.:0.;
 }
 
@@ -81,8 +108,9 @@ vec3 expose(vec3 centre,vec2 p){
  vec2 coord=vec2(0.);
  float distanceToPane=0.,outside=1.;
  if(cabin.x>.0){
-  outside=windowPosition(ray,coord,distanceToPane);
-  if(outside>.5)centre=passengerGlass(centre,p,coord,distanceToPane);
+  float drops;
+  outside=windowPosition(ray,coord,distanceToPane,drops);
+  if(outside>.5)centre=mix(centre,passengerGlass(centre,p,coord,distanceToPane),drops);
  }
  if(shutter<=.0)return centre;
  vec4 before=previousVP*vec4(ray+deltaEye*outside,1.);

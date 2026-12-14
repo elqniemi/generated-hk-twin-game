@@ -230,6 +230,25 @@ void sound(){
  audio.mix(dst.data(),24000);
  require(*std::max_element(dst.begin(),dst.end())>.031f,"passenger bus engine");
 }
+void wipe(){
+ using surface::Kind;
+ for(auto k:{Kind::Tram,Kind::LightRail,Kind::Minibus,Kind::DoubleDecker}){
+  auto w=surface::Windscreen::of(k);
+  require(w.phase(13,0)==0&&w.angle(0)==w.angle(1),"dry wiper rest");
+  float top=0,bottom=1e6f;
+  for(int sample=0;sample<=360;++sample)for(float s:{-1.f,1.f}){
+   auto a=w.angle(sample/360.f);
+   auto tip=w.point(s,a,w.reach);
+   require(abs(tip.x)<w.span&&tip.y<w.sill+w.height&&tip.y>w.sill,"wiper over trim");
+   require(abs(tip.z-w.surface(tip.x,tip.y)-.015f)<1e-5f,"wiper lip depth");
+   top=max(top,tip.y);bottom=min(bottom,tip.y);
+  }
+  require(top-bottom>.61f&&top>surface::dimensions(k).cabHeight,"short wipe");
+  Mesh m;
+  w.blades(m,{},Z,6.42f,1.f);
+  require(m.boxes.size()==16,"missing blade segments");
+ }
+}
 void grouped(){
  Run a("bus-2-1"),b("bus-2-1");
  for(int j=0;j<32;j++){
@@ -241,7 +260,7 @@ void grouped(){
 }
 int main(int argc,char**argv){
  try{
-  db.init();surface::load();
+  db.init();surface::load();wipe();
   if(argc>1&&string(argv[1])=="--all"){
    int drivable=0;
    for(auto&line:surface::routes)if(line.kind!=surface::Kind::Ferry){drive(line.id);traverse(line.id);drivable++;}

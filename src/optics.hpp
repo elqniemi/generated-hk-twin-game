@@ -36,7 +36,7 @@ struct Optics {
  // not. Map relative world positions back to the local saloon once.
  struct Cabin {
   mat4 local{1};
-  vec3 bounds{};
+  vec3 bounds{},sweep{},windshield{},curve{};
   bool active()const{return bounds.x>0;}
   void place(vec3 side,vec3 up,vec3 heading,vec3 eye,float w,float l,float top){
    local=mat4(transpose(mat3(side,up,heading)));
@@ -65,9 +65,9 @@ struct Optics {
   else wet=mix(wet,rain,1.f-exp((previous-now)*(rain>wet?1.9f:1.55f)));
   previous=now;
  }
- void prepare(int mode,int w,int h){
+ void prepare(int mode,int w,int h,bool rainOnGlass=false){
   auto&filter=filters[mode];
-  if(!cameraMode::optical(mode)&&!filter.softness&&filter.degrees<=0){
+  if(!cameraMode::optical(mode)&&!filter.softness&&filter.degrees<=0&&!rainOnGlass){
    previousMode=-1;
    if(target){
     glDeleteFramebuffers(1,&target);glDeleteTextures(1,&image);
@@ -110,6 +110,9 @@ struct Optics {
   }
   if(cabin.active()){
    lens.set("vehicle",cabin.local);
+   lens.set("sweep",cabin.sweep);
+   lens.set("windshield",cabin.windshield);
+   lens.set("curve",cabin.curve);
    lens.set("paneRain",r.quality<2?0.f:r.climate().rain);
   }
   if(angle>0){

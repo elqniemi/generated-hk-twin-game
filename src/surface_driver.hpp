@@ -1,6 +1,7 @@
 #pragma once
 #include "surface_landing.hpp"
 #include "surface_cab.hpp"
+#include "windscreen.hpp"
 #include "driving_motion.hpp"
 #include "interface.hpp"
 
@@ -372,11 +373,23 @@ struct SurfaceDriver {
    cam.fov=view==1?76:69;
   }
  }
+ void glass(Renderer&r)const{
+  if(!active||view!=1)return;
+  auto side=unit(out(dir)),up=unit(cross(side,dir));
+  auto k=line().kind;
+  auto windshield=surface::Windscreen::of(k);
+  auto&c=r.optics.cabin;
+  c.place(side,up,dir,r.cam.eye-p,size().halfWidth-.012f,windshield.front,size().height);
+  c.windshield={windshield.sill,windshield.span,windshield.height};
+  c.curve={windshield.front,windshield.slope,windshield.crown};
+  c.sweep={windshield.phase(r.visualTime(),r.climate().rain),windshield.reach,1.f};
+ }
  void draw(Renderer&r,const City&){
   if(!active||view==2)return;
   mesh.clear();
   surface::vehicle(mesh,line(),p,dir,travel,0,r.quality,smoothstep(0.f,1.f,doors),braking,view==1,steer);
   if(view==1)surface::controls(mesh,line().kind,p,dir,speed,steer,power,doors);
+  surface::Windscreen::of(line().kind).blades(mesh,p,dir,r.visualTime(),r.climate().rain);
   gpu.upload(mesh,GL_STREAM_DRAW);r.global();r.draw(gpu);
  }
  void hud(Interface&ui)const{

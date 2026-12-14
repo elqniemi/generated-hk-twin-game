@@ -235,7 +235,7 @@ struct Explore{
   city.surfaceFleet={surfaceRide.route,surfaceDriver.active?surfaceDriver.route:-1,
                      surfaceRide.start,surfaceDriver.p,surfaceDriver.dir,surfaceStop()};
   if(surfaceDriver.active){
-   surfaceDriver.camera(r.cam);
+   surfaceDriver.camera(r.cam);surfaceDriver.glass(r);
   }else if(surfaceRide.active){
    surfaceRide.camera(r.cam,player,bob);
    surfaceRide.cabin(r.optics.cabin,r.cam);

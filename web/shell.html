@@ -108,7 +108,7 @@ if(resume){
  try{history.replaceState(null,'',url)}catch(_){}
 }
 var activePlace=query.get('place')||'mong-kok';
-var places={'mong-kok':'Mong Kok',seven:'7-Eleven',ozone:'Ozone · ICC',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui',lkf:'Lan Kwai Fong','times-square':'Times Square','temple-street':'Temple Street','choi-hung':'Choi Hung Estate'};
+var places={'mong-kok':'Mong Kok',seven:'7-Eleven',ozone:'Ozone · ICC','mid-levels':'Mid-Levels Escalator',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui',lkf:'Lan Kwai Fong','times-square':'Times Square','temple-street':'Temple Street','choi-hung':'Choi Hung Estate'};
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
 const requestedDrive=activePlace==='macchina'&&query.has('enter')&&/^(cross|east|west)-[ns]$/.test(query.get('drive'))?query.get('drive'):'';
 const driveNames={cross:'Cross-Harbour Tunnel',east:'Eastern Harbour Crossing',west:'Western Harbour Crossing'};
@@ -155,6 +155,10 @@ function sailingFromLink(query){
  if(Number.isFinite(start)&&start>0&&start<=limit)args.push('--surface-time',String(start));
  if(view==='1'||view==='2')args.push('--car-view',view);
  return {id,title,args};
+}
+function escalatorStart(query){
+ const value=query.get('escalator');
+ return ['auto','up','down','off'].includes(value)?['--escalator',value]:[];
 }
 function startClock(query){
  // A shared shot can align traffic, signs and a boat already at a pier.
@@ -445,6 +449,7 @@ function start(choose){
  if(!choose&&!surfaceStart&&query.get('via')==='mtr')args.push('--via-mtr');
  if(!choose&&!surfaceStart&&query.get('directions')&&query.get('via')==='surface')args.push('--via-surface');
  if(['bodycam','film80','camcorder'].includes(query.get('lens')))args.push('--'+query.get('lens'));
+ args.push(...escalatorStart(query));
  if(query.has('walk'))args.push('--walk');
  if(query.get('doors')==='use')args.push('--manual-doors');
  if(query.has('softness')&&/^\d{1,3}$/.test(query.get('softness'))&&Number(query.get('softness'))<=100)args.push('--softness',query.get('softness'));

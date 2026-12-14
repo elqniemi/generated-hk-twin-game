@@ -22,6 +22,10 @@ assert.deepEqual(view('at=468.92413,4.16669,420.03110,-.18379,.12'),
 for(const q of ['','ground=1,2,3','ground=0,0,--places,1','at=1,2.4,3,4,','ground=Infinity,1,1,1',
  'ground=0,-28900,0,.7','at=0,0,0,1,91','ground=1,2,0,0&place=cecil','ground=0,0,0,0&find=seven'])
  assert.equal(view(q),null,q)
+const escalator=q=>Array.from(launcher('escalatorStart',{})(new URLSearchParams(q)))
+for(const mode of ['auto','up','down','off'])
+ assert.deepEqual(escalator('escalator='+mode),['--escalator',mode])
+for(const q of ['','escalator=DOWN','escalator=--find','escalator=faster'])assert.deepEqual(escalator(q),[])
 const clock=q=>Array.from(launcher('startClock',{})(new URLSearchParams(q)))
 assert.deepEqual(clock('time=68.38'),['--time','68.38'])
 assert.deepEqual(clock('time=0'),['--time','0'])

@@ -115,6 +115,18 @@ void webFrame(void*p){
   if(EM_ASM_INT({const p=Module['lockReleased'];Module['lockReleased']=0;return p|0;})&&game.ui.panel==PLAY)
    game.panel(MENU);
   game.render();
+  static int previousService=-1;
+  int moving=game.player.mode==-3&&hillside::underfoot(game.player.p)?game.player.conveyor.number:0;
+  int service=moving*16+int(game.escalator.mode)*4+hillside::direction+1;
+  if(service!=previousService){
+   previousService=service;
+   EM_ASM({
+    const state=document.body.dataset;
+    state.escalator='down off up'.split(' ')[$0&3];
+    state.schedule='auto up down off'.split(' ')[($0>>2)&3];
+    state.conveyor=String($0>>4);
+   },service);
+  }
   static int opticsState=-1;
   int optics=game.lens+int(game.walking)*4+int(game.r.hdr)*8+game.r.weather*16+int(game.automaticDoors)*128;
   auto&filter=game.r.optics.filters[game.lens];

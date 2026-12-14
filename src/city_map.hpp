@@ -55,6 +55,8 @@ struct CityMap{
  }
  static D address(const Directory&dir,Directory::Result r){
   auto&b=dir.rows.at(r.idx);auto*p=dir.label(r);
+  if(p&&p->kind==Directory::Escalator)
+   return {D::Building,hillside::start(),p->title(),b.name(),"Moving walkway",r.idx,r.match,to_string(b.id)};
   if(b.id==ozone::tower)return {D::Building,ozone::street(),b.name(),b.secondary(),"Level 118",r.idx,-1,to_string(b.id)};
   auto title=p?indoor::english(p->name):b.name();
   return {D::Building,db.floorPoint(b.p),title,p?b.name():b.secondary(),

@@ -91,6 +91,10 @@ int main(int argc,char**argv){
   std::cout<<q<<" -> "<<d.results.size()<<" results, first "<<row->id<<" "<<row->name()<<" ("<<row->rooms<<")\n";
   return *row;
  };
+ for(auto query:{"mid levels","Central-Mid-Levels Escalator","escalator","半山扶梯"}){
+  lookup(query);expect(d.escalator(),"missing Central–Mid-Levels connection");
+ }
+ lookup("Central Market");expect(!d.escalator(),"market entrance replaced by walkway");
  expect(lookup("mAcChInA").cafe&&d.results.size()==1,"cafe");
  auto coffee=d.results[0].idx;
  expect(lookup("#"+to_string(coffee+1)).cafe,"unique ID");

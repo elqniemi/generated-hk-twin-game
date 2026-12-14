@@ -25,7 +25,7 @@ struct Directory {
    return at!=string::npos?title.substr(0,at):indoor::useName(use)+"   ·   "+to_string(id);
   }
  };
- enum Source {Room,Tenant,Frontage,Alternative};
+ enum Source {Room,Tenant,Frontage,Alternative,Escalator};
  struct Label{
   string name;
   Source kind;
@@ -34,6 +34,7 @@ struct Directory {
   vec3 p;
   string title()const{
    auto s=indoor::english(name);
+   if(kind==Escalator)return "Central–Mid-Levels Escalator";
    if(kind==Alternative)return s;
    return (kind==Frontage?string("Street"):indoor::floorName(floor))+"   ·   "+s;
   }
@@ -64,6 +65,7 @@ struct Directory {
   return r.match<0?nullptr:&labels.at(r.idx).at(r.match);
  }
  const Label* selected()const{return results.empty()?nullptr:label(results.at(selection));}
+ bool escalator()const{return selected()&&selected()->kind==Escalator;}
  // Split out the cold path so ordinary play never pays for a global scan.
  void load(const Pack&indoorData){
   if(!rows.empty())return;
@@ -118,6 +120,12 @@ struct Directory {
      if(!v.words.empty())names+="\n"+v.words;
      v.words=std::move(names);
     }
+    // Attach the public connection to Central Market without renumbering
+    // building discovery IDs or replacing the market's independent entry.
+    if(f.id==1103123720u){
+     for(auto alias:{"中環至半山自動扶梯系統|Central-Mid-Levels Escalator","中環半山扶手電梯|Mid-Levels","半山扶梯|Escalator"})
+      add(alias,Escalator,0,0,hillside::start(1));
+    }
     if(f.id==ozone::tower){
      // Keep the original footprint, serial number and bilingual aliases.
      v.words+="\nOZONE\nICC\nINTERNATIONALCOMMERCECENTRE\nINTERNATIONALCOMMERCECENTER\nRITZCARLTON\nTHERITZCARLTONHONGKONG\n環球貿易廣場\n香港麗思卡爾頓酒店\n";
@@ -164,7 +172,7 @@ struct Directory {
   // shop. Prefer the actual frontage over a duplicate tenant record,
   // preserving the general indoor-first order for non-retail queries.
   bool grocery=retail::grocer(retail::upperAscii(query))||q=="CIRCLEK"||q=="MART";
-  auto priority=[&](Source s){return grocery&&s==Frontage?-1:int(s);};
+  auto priority=[&](Source s){return s==Escalator?-3:grocery&&s==Frontage?-1:int(s);};
   for(size_t i=0;i<rows.size();i++){
    auto&v=rows[i];int rank=0,match=-1;
    if(digits&&v.id==number)rank=-1;

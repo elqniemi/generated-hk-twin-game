@@ -7,6 +7,7 @@
 struct Options {
  bool cityMap=false,viaMTR=false,viaSurface=false,floorPlan=false,itinerary=false,autoScale=false;
  string locate,waypoint,driveRoute,driveLead,surfaceId;
+ hillside::Timetable::Mode escalator=hillside::Timetable::Local;
  int surfaceStop=1,surfaceTo=0;float surfaceTime=0;
  Action surfaceAction=OPENSURFACE;
  std::optional<vec2> pin;
@@ -44,6 +45,7 @@ struct Options {
    else if(opt=="--benchmark"||opt=="--benchmark-walk"){
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
    }
+   else if(opt=="--escalator")escalator=hillside::Timetable::parse(value());
    else if(opt=="--shutter")shutter=clamp(number(),0.f,360.f);
    else if(opt=="--softness")softness=clamp(stoi(value()),0,100);
    else if(opt=="--quality")quality=clamp(stoi(value()),0,3);
@@ -135,7 +137,8 @@ const char* usage=R"(Harbour   香港
   --places           Open the illustrated destination browser
   --place CODE       macchina, mong-kok, braemar, lugard, harbour, mikiki, dragon,
                      office, home, peak, cecil, summit, train, court, wheel, clock,
-                     lkf, times-square, temple-street, choi-hung, seven, ozone
+                     lkf, times-square, temple-street, choi-hung, seven, ozone, mid-levels
+  --escalator MODE    Mid-Levels service, auto (Hong Kong clock), up, down or off
   --enter [--floor N]   Enter the building in front of the current position
   --room TYPE        Start inside a room on this floor, e.g. bedroom, kitchen
   --station MOK [--line TWL --platform 2 --branch TWL] [--street]
@@ -187,6 +190,7 @@ struct Harbour: Explore {
  void start(double loading){
   if(!options.batch())profile.open();
   r.temporal.enabled=options.temporal;
+  escalator.select(options.escalator,false);
   for(auto&filter:r.optics.filters){
    if(options.shutter>=0)filter.degrees=options.shutter;
    if(options.softness>=0)filter.softness=options.softness;
@@ -202,6 +206,7 @@ struct Harbour: Explore {
    if(it!=places.end())visitPlace(*it);
    else if(options.place==sevenEleven.code)visitPlace(sevenEleven);
    else if(options.place=="ozone")visitOzone(options.street);
+   else if(options.place=="mid-levels")visitEscalator();
    else throw std::runtime_error("Unknown place "+options.place);
    if(options.atmosphere)r.weather=options.weather;
   }
@@ -534,6 +539,12 @@ struct Harbour: Explore {
    case SOFTNESS:r.optics.filters[lens].nextSoftness();break;
    case CAMSHUTTER:r.optics.filters[lens].nextAngle();break;
    case SHOPDOORS:automaticDoors=!automaticDoors;break;
+   case HILLSIDE:{
+    bool aboard=player.mode==-3&&hillside::underfoot(player.p);
+    escalator.select(hillside::Timetable::Mode((int(escalator.mode)+1)%4),aboard);
+    if(aboard)ui.notify("Mid-Levels    /    Switch at next landing");
+    break;
+   }
    case BOB:bob=bob>=1.5f?0:min(1.5f,bob+.25f);break;
    case DRONE:drone();if(player.flying)lens=0;panel(PLAY);break;
    case FIELD:field(ui.option);break;

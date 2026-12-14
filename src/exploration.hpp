@@ -10,6 +10,7 @@
 #include "surface_ride.hpp"
 #include "profile.hpp"
 #include "render_scale.hpp"
+#include "hillside_clock.hpp"
 
 // Simulation and interactions are independent of input and rendering. Test
 // runs can drive the same state transitions as a player with a keyboard.
@@ -37,6 +38,7 @@ struct Explore{
  Sound sound;
  Renderer r;
  RenderScale scaling;
+ hillside::Timetable escalator;
  ServiceRef chosen;
  int arrival=-1;vec3 approachPoint{};
  int lens=0;
@@ -99,6 +101,13 @@ struct Explore{
  void home(){
   reset();player.place(pavementStart(mongKokStreet),mongKokStreet.yaw);
   player.pitch=mongKokStreet.pitch;rail.clock=r.time=68.38f;publishTraffic();
+ }
+ void visitEscalator(){
+  reset();
+  escalator.select(escalator.mode,false);
+  player.place(hillside::start(),hillside::yaw(),-3);
+  player.pitch=hillside::direction<0?-.255f:.045f;
+  ui.notify(string("Mid-Levels    /    ")+escalator.label()+"    ·    Esc to change");
  }
  bool lowerLift()const{
   return player.mode==-1&&!player.flying&&ozone::atStreetLift(player.p);
@@ -165,6 +174,7 @@ struct Explore{
   auto&dir=ui.directory;auto*row=dir.current();if(!row)return false;
   auto&v=*row;
   if(v.id==ozone::tower){visitOzone(outside);return true;}
+  if(dir.escalator()){visitEscalator();return true;}
   auto blocks=db.blocks.load(v.tile);
   if(v.part>=blocks.size()||blocks[v.part].id!=v.id)return false;
   auto&f=blocks[v.part];
@@ -725,6 +735,7 @@ struct Explore{
  }
  void tick(Controls in,float dt){
   in.walk=walking;
+  escalator.update(dt,player.p,player.mode);
   float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
   if(surfaceRide.active&&!crossing.active())speed=surfaceRide.rate();
   float phase=player.phase;
@@ -813,6 +824,9 @@ struct Explore{
    auto&line=surfaceRide.line();
    sub=string(surface::mode(line.kind))+"    /    "+line.code+"    ·    "+integer(int(surfaceRide.state.speed*3.6f+.5f))+" km/h";
    prompt=surfaceRide.prompt();
+  }else if(auto*m=player.mode==-3&&!player.flying?hillside::underfoot(player.p):nullptr){
+   sub=string("Mid-Levels    /    ")+to_string(m->number)+(m->travelator()?"T":"E")+"   ·   "+hillside::Timetable::status(m->sign());
+   prompt=m->sign()?"Stand to ride    ·    W to walk":"Esc    Mid-Levels service";
   }else if(!drive.active&&!player.flying&&!rooms.active()&&!riding()&&ozone::inside(player.p)){
    sub=string("Ozone    /    Level 118    ·    ")+(ozone::terrace(player.p)?"Terrace":"The Ritz-Carlton");
    prompt=ozone::atLift(player.p)?"E    Take lift to West Kowloon":city.ozoneBar.guest.prompt(player,r.time);
@@ -887,7 +901,7 @@ struct Explore{
    r.openAtlas();ui.action=ui.atlas.draw(ui,rail,player.yaw,ui.now,ui.directory,drive.active,&r);
   }else if(ui.panel==FLOORPLAN){
    ui.action=ui.indoorMap.draw(ui,rail,player.yaw,ui.now);
-  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,r.optics.filters[lens],surfaceDriver.active,surfaceRide.active);
+  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,r.optics.filters[lens],surfaceDriver.active,surfaceRide.active,escalator.label());
   else ui.hud(city,player,r,guide,prompt,sub,rooms,entering()?arrival:-1);
   if(ui.panel==PLAY&&!ui.hidden){
    if(drive.active)ui.dash(drive);

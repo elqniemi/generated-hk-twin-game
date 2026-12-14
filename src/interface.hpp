@@ -74,7 +74,7 @@ struct Canvas{
 };
 #include "directory_map.hpp"
 enum Panel{PLAY,MAP,MENU,PLACES,FINDER,ATLAS,FLOORPLAN,SURFACE};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,SOFTNESS,CAMSHUTTER,SHOPDOORS,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,SOFTNESS,CAMSHUTTER,SHOPDOORS,HILLSIDE,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
 #include "compass.hpp"
 #include "floor_map.hpp"
 #include "walking_hud.hpp"
@@ -497,19 +497,19 @@ struct Interface:Canvas{
   float base=y+hh-196;
   string title=v.name(),zh="";
   auto pos=v.title.find('|');if(pos!=string::npos)zh=v.title.substr(0,pos);
-  string type=v.id==ozone::tower?"Sky bar":v.cafe?"Café":indoor::useName(v.use);
+  string type=d.escalator()?"Walkway":v.id==ozone::tower?"Sky bar":v.cafe?"Café":indoor::useName(v.use);
   text(left+20,base,25,title,paper,cw-194);
   text(left+cw-20,base,15,type,amber,145,1);
   string addr=indoor::english(v.address);
   if(addr==title)addr="";
   text(left+20,base+30,16,zh+(zh.empty()||addr.empty()?"":"   /   ")+addr,muted,cw-44);
   text(left+20,base+61,15,"Building "+to_string(v.id)+"   ·   #"+to_string(d.results[d.selection].idx+1),paper,cw*.50f);
-  string plan=v.id==ozone::tower?"Level 118 · Terrace":v.cafe?"Photo reconstruction":v.rooms?integer(v.rooms)+" mapped rooms":"Generated rooms";
+  string plan=d.escalator()?"19 moving sections":v.id==ozone::tower?"Level 118 · Terrace":v.cafe?"Photo reconstruction":v.rooms?integer(v.rooms)+" mapped rooms":"Generated rooms";
   text(left+cw-20,base+61,15,plan,v.cafe||v.rooms?mint:muted,cw*.44f,1);
   const auto&station=db.stations.at(db.nearest(v.p));
   auto*match=d.selected();
   if(match&&match->kind!=Directory::Alternative){
-   auto location=match->kind==Directory::Frontage?"Shopfront":match->kind==Directory::Room?"Mapped room":"Tenant";
+   auto location=d.escalator()?"Walkway":match->kind==Directory::Frontage?"Shopfront":match->kind==Directory::Room?"Mapped room":"Tenant";
    text(left+20,base+96,16,string(location)+"   /   "+match->title(),mint,cw-44);
   }else{
    icon(left+31,base+96,10);text(left+51,base+96,16,station.en+"   "+station.zh+"    ·    "+neighbourhood.distanceText(dist(v.p,station.street)),muted,cw-83);
@@ -517,7 +517,7 @@ struct Interface:Canvas{
   float bw=(cw-64)/3;
   if(button(left+20,base+125,bw,44,"Set waypoint"))action=DIRPIN;
   if(button(left+32+bw,base+125,bw,44,"Street"))action=FINDSTREET;
-  if(button(left+44+2*bw,base+125,bw,44,"Go inside",true))action=FINDENTRY;
+  if(button(left+44+2*bw,base+125,bw,44,d.escalator()?"Ride":"Go inside",true))action=FINDENTRY;
  }
  void placeScreen(){
   rect(0,0,w,h,0x0b1621);
@@ -552,7 +552,7 @@ struct Interface:Canvas{
   text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
   text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
- void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,cameraMode::Filter filter,bool operatorView=false,bool passenger=false){
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,cameraMode::Filter filter,bool operatorView=false,bool passenger=false,string escalator={}){
   rect(0,0,w,h,0x06121c,.76f);
   float x=w*.5f-391,y=h*.5f-294;
   round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
@@ -615,7 +615,8 @@ struct Interface:Canvas{
   if(button(x+125,y+481,117,32,automaticDoors?"Doors  Auto":"Doors  Use"))action=SHOPDOORS;
   if(button(x+248,y+481,52,32,"MTR"))action=OPENMAP;
   if(button(x+306,y+481,63,32,"Places"))action=OPENPLACES;
-  text(x+29,y+541,13,"© OpenStreetMap contributors  /  Lands Department, HKSAR  /  MTR Corporation  /  Wheels",muted,722);
+  if(button(x+491,y+529,254,38,"Mid-Levels   "+escalator))action=HILLSIDE;
+  text(x+29,y+541,13,"© OpenStreetMap contributors  /  Lands Department, HKSAR  /  MTR Corporation  /  Wheels",muted,450);
   text(x+29,y+562,13,"Generated scenery and service timings. For exploration only.",muted);
  }
  int option=0;bool soundToggle=false;

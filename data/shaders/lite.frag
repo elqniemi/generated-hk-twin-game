@@ -168,7 +168,8 @@ void main(){
  }else if(M==52){
   a*=.758+.35*texture(surfaces,vec3(P.xz*.864,11.)).r;
  }else if(M<16||M==31||M==49||(M>=53&&M<=57)){
-  int layer=M==31?1:M==49?6:M>=53?M-37:M;
+  bool rigid=M==57&&E< -23.5;
+  int layer=rigid?23:M==31?1:M==49?6:M>=53?M-37:M;
   vec3 b=texture(surfaces,vec3(uv,float(layer))).rgb;
   a*=1.36*b;
   if(M==7)a=C*(.754+.19*b.g-.265*border(uv*21.,.027));
@@ -190,6 +191,11 @@ void main(){
    float puddle=smoothstep(.727,.917,coverage+gutter-.23*runoff)*wet;
    a*=(1.-.245*wet-.14*puddle)*(.78+.46*scan);
    shine=wet*(.073+.394*puddle);
+  }
+  if(rigid){
+   emit=0.;
+   float rough=.82;
+   concreteLane(uv,P,dist,n,a,rough,shine);
   }
  }else if(M==107){
   neonGlass(letters,uv,E,a,emit);

@@ -291,3 +291,38 @@ void drainFinish(vec3 point,vec2 st,float shape,float dist,inout vec3 n,
  rough=mix(.462-.181*wet,.879,max(dark,outer));
  shine=(.104+.425*wet)*(1.-dark)*(1.-.72*outer);
 }
+
+// Rigid-paving survey. Longitudinal UVs follow the lane, including on
+// a grade. Keep saw cuts straight and leave worn edges on either side.
+void concreteLane(vec2 uv,vec3 p,float dist,inout vec3 normal,
+                  inout vec3 colour,inout float rough,inout float shine){
+ vec2 m=uv/.22;
+ float pitch=3.65;
+ float panel=floor(m.x/pitch);
+ float seam=(fract(m.x/pitch+.5)-.5)*pitch;
+ float detail=1.-smoothstep(12.,38.,dist);
+ float pixel=max(.0004,.56*fwidth(m.x));
+ float joint=(1.-smoothstep(.006-pixel,.006+pixel,abs(seam)))*min(1.,.012/pixel);
+ float pour=hash(vec2(panel,seed*.45));
+ float grime=texture(surfaces,vec3(uv*1.74,12.)).r;
+ float pigment=1.003+.115*(pour-.5)+.57*(grime-.44);
+ colour*=vec3(1.055,1.027,1.)*pigment;
+ colour*=1.-joint*.581;
+ shine*=.74-.65*joint;
+ rough=mix(rough,.817,joint);
+ if(quality<1||detail<=0.)return;
+ // A broom is drawn across the panel before the pour cures. Mips
+ // filter the shallow ribs when seen edge-on rather than shimmering.
+ vec2 brush=m*vec2(2.07,.041)+pour*5.7;
+ brush.x+=.014*sin(m.y*5.4+panel);
+ float ridge=texture(surfaces,vec3(brush,12.)).g-.43;
+ float chip=texture(surfaces,vec3(m*.89,15.)).g;
+ float width=.021+.065*smoothstep(.57,.81,chip);
+ float shoulder=1.-smoothstep(width-pixel,width+pixel,abs(seam));
+ float edge=detail*max(0.,shoulder-joint);
+ colour*=1.+ridge*detail*.289+edge*(.23*grime-.194);
+ rough=clamp(rough+.056*edge+.41*ridge*detail,.237,.96);
+ vec3 u=cross(dFdy(p),normal)*dFdx(m.x)+cross(normal,dFdx(p))*dFdy(m.x);
+ vec3 tangent=u*inversesqrt(max(1.e-14,dot(u,u)));
+ normal=normalize(normal+tangent*(ridge*.23*detail-sign(seam)*edge*.103));
+}

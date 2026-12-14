@@ -326,6 +326,7 @@ void main(){
  vec2 st=uv;
  bool exterior=inside==0;
  bool road=M==0||M==11||M==56||M==57;
+ bool rigid=M==57&&E< -23.5;
  bool floorMat=M==6||M==5;
  bool sidewalk=M==1||M==31||(exterior&&M==12&&n.y>.81)||(M>=53&&M<=55);
  if(M>=48&&M<=51){
@@ -509,7 +510,7 @@ void main(){
   rough=.68-.25*wet;
   shine=.18*wet;
  }else if(M<16||M==31||(M>=53&&M<=57)){
-  int layer=M==31?1:M>=53?M-37:M;
+  int layer=rigid?23:M==31?1:M>=53?M-37:M;
   vec2 stepX=dFdx(st),stepY=dFdy(st);
   float footprint=(road||sidewalk)?.778:1.;
   vec3 tex=textureGrad(surfaces,vec3(st,float(layer)),stepX*footprint,stepY*footprint).rgb;
@@ -533,7 +534,7 @@ void main(){
   if(inside==1)fitoutMaterial(M,uv,v,C,tex,E,n,albedo,rough,shine);
   if(road||sidewalk){
    vec2 q=P.xz+seed*.8;
-   if(road){
+   if(road&&!rigid){
     // Break the repeating tile with a second, rotated scan at a different
     // physical scale and broad variation in aggregate colour.
     vec2 other=mat2(.844,.536,-.536,.844)*(q*.311);
@@ -555,7 +556,7 @@ void main(){
    float puddle=smoothstep(.724,.932,water+(channel?.29:0.))*wet*wet;
    float spall=texture(surfaces,vec3(P.xz*1.164,12.)).r;
    albedo*=(.73+.306*noise(q*.139)+.263*spall);
-   if(road){
+   if(road&&!rigid){
     float dust=texture(surfaces,vec3(q*.453,13.)).g;
     float bitumen=smoothstep(.435,.6,dust)*smoothstep(.42,.694,carrier);
     albedo=mix(albedo,albedo*vec3(.617,.592,.578),.77*bitumen);
@@ -569,7 +570,7 @@ void main(){
    float grit=0.;
    if(quality>0&&relief>.0){
     vec2 chips=mat2(.844,.536,-.536,.844)*(P.xz*.696);
-    vec3 scan=vec3(chips,road?0.:12.);
+    vec3 scan=vec3(chips,rigid?15.:road?0.:12.);
     vec2 dx=dFdx(chips),dy=dFdy(chips);
     float high=textureGrad(surfaces,scan,dx*.79,dy*.79).g;
     float low=textureGrad(surfaces,scan,dx*5.4,dy*5.4).g;
@@ -581,7 +582,7 @@ void main(){
     // Damp grit and the mortar between blocks interrupt the clear coat.
     float joint=road?0.:1.-smoothstep(.081,.315,tex.g);
     puddle*=1.-min(.82,.62*pits+.83*joint);
-    if(road&&quality>=2){
+    if(road&&!rigid&&quality>=2){
      // An irregular repaired seam with a softer strip of binder on
      // either side. Use the projected footprint for sub-pixel coverage.
      float warp=noise(q*4.3)*.075+noise(q*16.3)*.028;
@@ -601,6 +602,10 @@ void main(){
    shine=film*wet+(.31+.255*carrier)*puddle;
    shine*=clamp(1.+grit*1.13,.53,1.11);
    if(abs(N.y)>.675)n=normalize(mix(n,normalize(N)*sign(N.y),.8*puddle));
+   if(rigid){
+    emit=0.;
+    concreteLane(uv,P,dist,n,albedo,rough,shine);
+   }
   }
   if(M==10||M==31){
    vec3 image=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);

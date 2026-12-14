@@ -7,7 +7,8 @@ flat in int M;
 uniform bool transformed;
 out vec4 frag;
 uniform sampler2DArray surfaces;
-uniform sampler2D letters,shop,windows,poster,landmark,landscape;
+uniform sampler2D letters,windows,landmark,landscape;
+uniform sampler2DArray frontage;
 uniform float inner;
 uniform int inside,numLights,numHoles;
 uniform vec4 lights[24],power[24];
@@ -133,7 +134,7 @@ void main(){
  }else if(M==19){
   if(texture(letters,uv).r<.46)discard;
  }else if(M==20||M==22){
-  a*=M==20?texture(shop,uv).rgb:texture(poster,uv).rgb;emit=.34;
+  a*=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;emit=.34;
  }else if(M==21){
   a*=texture(windows,uv).rgb;
   emit+=.106+.47*max(0.,a.r-a.b);

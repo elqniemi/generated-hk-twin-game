@@ -26,14 +26,14 @@ struct Mirrors {
  bool allocate(Renderer&r,int rows){
   release();height=rows;width=rows*3;
   glGenFramebuffers(1,&target);glBindFramebuffer(GL_FRAMEBUFFER,target);
-  glGenTextures(1,&colour);glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,colour);
-  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,width,height,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
-  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-  glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,colour,0);
-  glBindTexture(GL_TEXTURE_2D,r.tex[5]);
+  glGenTextures(1,&colour);glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D_ARRAY,colour);
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,width,height,1,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  glFramebufferTextureLayer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,colour,0,0);
+  glBindTexture(GL_TEXTURE_2D_ARRAY,r.tex[3]);
   glGenRenderbuffers(1,&depth);glBindRenderbuffer(GL_RENDERBUFFER,depth);
   glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
   glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth);
@@ -120,8 +120,8 @@ struct Mirrors {
    refresh(r,s,map,city);
   // POSTER is the baked surface material in both world shaders. Restore
   // its atlas before the main transparent pass and the following frame.
-  glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_2D,colour);
-  r.model(basis);r.draw(face);glBindTexture(GL_TEXTURE_2D,r.tex[5]);
+  glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D_ARRAY,colour);
+  r.model(basis);r.draw(face);glBindTexture(GL_TEXTURE_2D_ARRAY,r.tex[3]);
  }
 };
 } // namespace driving_detail

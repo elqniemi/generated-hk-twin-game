@@ -14,7 +14,8 @@ float streetGlow(vec2 p){
  float z=texture(lampField,vec3(c,2.)).r;
  return mix(mix(x,y,fb),z,fc);
 }
-uniform sampler2D letters,shop,windows,poster,landmark,landscape;
+uniform sampler2D letters,windows,landmark,landscape;
+uniform sampler2DArray frontage;
 uniform float inner;
 uniform int inside,numLights,numHoles;
 uniform vec4 lights[24],power[24];
@@ -474,7 +475,7 @@ void main(){
   float a=texture(letters,uv).r;
   if(a<.46)discard;
  }else if(M==20||M==22){
-  vec3 tex=M==20?texture(shop,uv).rgb:texture(poster,uv).rgb;
+  vec3 tex=texture(frontage,vec3(uv,M==20?1.:0.)).rgb;
   albedo*=tex;rough=.31;
  }else if(M==21||M==23){
   facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough);

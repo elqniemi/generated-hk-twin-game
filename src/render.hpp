@@ -19,7 +19,7 @@ struct Shader{
   id=glCreateProgram();
   for(auto file:{vs,fs}){
 #ifdef __EMSCRIPTEN__
-   string source="#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;precision highp sampler2DShadow;\n";
+   string source="#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;precision highp sampler3D;precision highp sampler2DShadow;\n";
 #else
    string source="#version 330 core\n";
 #endif
@@ -85,6 +85,38 @@ struct Renderer{
  int flushedTriangles=0;
  bool streetField=false;
  int maxTexture=4096;
+ bool floatScene=true;
+ float anisotropy=1;
+ int filterQuality=-1;
+ void capabilities(){
+  // Half floats are filterable in core WebGL 2, but rendering into
+  // them needs a colour-buffer extension. The RGBA8 path stays viable.
+#ifdef __EMSCRIPTEN__
+  floatScene=EM_ASM_INT({
+   const gl=Module.ctx;
+   return (gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'))?1:0;
+  });
+  bool filter=EM_ASM_INT({return Module.ctx.getExtension('EXT_texture_filter_anisotropic')?1:0;});
+#else
+  bool filter=GLEW_EXT_texture_filter_anisotropic;
+#endif
+  if(filter)glGetFloatv(0x84ff,&anisotropy); // MAX_TEXTURE_MAX_ANISOTROPY_EXT
+  if(std::getenv("HARBOUR_NO_HDR"))floatScene=false;
+  if(std::getenv("HARBOUR_NO_ANISO"))anisotropy=1;
+ }
+ void filterMaterials(){
+  if(filterQuality==quality||anisotropy<=1)return;
+  filterQuality=quality;
+  // Normal maps fade earlier than albedo. Spend the longest kernels
+  // on the colour texture where a grazing footprint loses most detail.
+  for(int unit:{0,1,2,3,4}){
+   if(unit==1&&fast)continue;
+   GLenum target=unit==2||unit==4?GL_TEXTURE_2D:GL_TEXTURE_2D_ARRAY;
+   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(target,tex[unit]);
+   float budget=quality==3?12.f:quality==2?8.f:quality==1?4.f:2.f;
+   glTexParameterf(target,0x84fe,min(anisotropy,unit==0?budget:min(4.f,budget)));
+  }
+ }
  Sunlight sunlight;
  District district;
  Temporal temporal;
@@ -148,9 +180,28 @@ struct Renderer{
   }
   glGenerateMipmap(GL_TEXTURE_2D_ARRAY);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
  }
+ // One array for the two equal-sized photographic atlases frees a
+ // fragment sampler for indirect light on a 16-unit WebGL 2 context.
+ void loadFrontage(){
+  int level=TextureBudget::materialLevel(quality);
+  constexpr int extent=1254;
+  glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[3]);
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,extent>>level,extent>>level,2,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+  for(int layer=0;layer<2;layer++){
+   const char*name=layer?"data/shops.jpg":"data/posters.jpg";
+   int width,height,n;
+   auto p=stbi_load(name,&width,&height,&n,3);
+   if(!p||width!=extent||height!=extent){stbi_image_free(p);throw std::runtime_error(name);}
+   TextureBudget::downsample(p,width,height,3,level);
+   glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,0,layer,width,height,1,GL_RGB,GL_UNSIGNED_BYTE,p);
+   stbi_image_free(p);
+  }
+  glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+ }
  void configureMaterial(){
   world.use();inst=world.loc("instanced");world.set("surfaces",0);world.set("details",1);world.set("letters",2);
-  world.set("shop",3);world.set("windows",4);world.set("poster",5);world.set("landscape",14);world.set("district",10);world.set("basin",6);world.set("landmark",11);world.set("dome",12);
+  world.set("frontage",3);world.set("windows",4);world.set("landscape",14);world.set("district",10);world.set("basin",6);world.set("landmark",11);world.set("dome",12);
   world.set("lampField",7);world.set("stationMask",8);world.set("natureAtlas",9);world.set("solarDepth",13);world.set("zenithDepth",15);
  }
  // The depth buffer uses a 2D target on unit 7 only during compositing.
@@ -185,7 +236,7 @@ struct Renderer{
    if(!TextureBudget::browser||!fast)loadArray(1,512,"n");
    break;
   case 3:
-   loadTexture(3,"shops.jpg");loadTexture(4,"windows.jpg");loadTexture(5,"posters.jpg");
+   loadFrontage();loadTexture(4,"windows.jpg");
    loadTexture(9,"nature.jpg");break;
   case 4:
    loadTexture(8,"relief.jpg");loadTexture(14,"land.jpg");
@@ -200,7 +251,7 @@ struct Renderer{
 #ifndef __EMSCRIPTEN__
    PacketList::llvmpipe=renderer&&std::strstr(renderer,"llvmpipe");
 #endif
-   glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);
+   capabilities();glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);
    if(maxTexture<2048)throw std::runtime_error("The graphics device cannot allocate 2048 px textures");
    fast=quality==0;
    // Start the expensive program early, while the CPU decodes images.
@@ -227,13 +278,7 @@ struct Renderer{
  void init(){for(int step=0;step<setupSteps;step++)setup(step);}
  void resize(int ww,int hh){
   sw=ww;sh=hh;int nx=max(16,int(sw*ratio)),ny=max(16,int(sh*ratio));
-  // Preserve highlights until the final camera pass. Use the universally
-  // supported RGBA8 path on WebGL and the lowest-cost native setting.
-#ifdef __EMSCRIPTEN__
-  bool floating=false;
-#else
-  bool floating=quality>0;
-#endif
+  bool floating=floatScene&&quality>0;
   if(nx==w&&ny==h&&floating==hdr)return;
   hdr=floating;
   w=nx;h=ny;glBindFramebuffer(GL_FRAMEBUFFER,fbo);
@@ -246,7 +291,14 @@ struct Renderer{
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
    glFramebufferTexture2D(GL_FRAMEBUFFER,i?GL_DEPTH_ATTACHMENT:GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
   }
-  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("Framebuffer incomplete");
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){
+   if(!hdr)throw std::runtime_error("Framebuffer incomplete");
+   // Some drivers expose the extension but reject the depth/colour
+   // pairing. Retry once and keep the result for subsequent resizes.
+   floatScene=false;resize(ww,hh);return;
+  }
+  temporal.reset();
+  std::cerr<<"Scene "<<w<<" x "<<h<<(hdr?" RGBA16F":" RGBA8")<<"\n";
   glBindFramebuffer(GL_FRAMEBUFFER,0);
  }
  void uniforms(Shader&s){
@@ -275,6 +327,7 @@ struct Renderer{
    }
    configureMaterial();
   }
+  filterMaterials();
   mark("start");
   if(weather!=skyIndex){
    skyIndex=weather;loadTexture(12,"sky"+to_string(weather)+".jpg");

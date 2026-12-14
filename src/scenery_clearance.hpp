@@ -3,6 +3,29 @@
 #include "lane_clearance.hpp"
 
 namespace scenery {
+// A podium can be a separate parcel underneath several surveyed towers.
+// A candidate on the podium must clear every portion above its own level,
+// including a taller part with the same survey ID. Shrink the mounting pad
+// before discarding it. Mapped rooftop hardware never enters this query.
+inline float roofSpaceAt(const Field&field,vec3 p,float radius,float height){
+ auto free=[&](float r){
+  if(field.built(p,r+.096f,height))return false;
+  return !field.test(p,r+.096f,[&](const Span&s,vec3 q,float){return s.crosses(p,height,q);});
+ };
+ if(free(radius))return radius;
+ constexpr float minimum=2.15f;
+ if(radius<=minimum||!free(minimum))return 0;
+ float lo=minimum,hi=radius;
+ for(int j=0;j<4;j++){
+  float mid=(lo+hi)*.5f;
+  if(free(mid))lo=mid;else hi=mid;
+ }
+ return lo;
+}
+inline float roofSpace(vec3 p,float radius,float height){
+ return roofSpaceAt(local(p),p,radius,height);
+}
+
 // Never move a survey point. Reject the trunk only when its occupied
 // volume intersects a walking line, a deck, a fixture or a swept vehicle.
 // Inferred planting must additionally clear the entire paved shoulder.

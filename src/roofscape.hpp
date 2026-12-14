@@ -1,6 +1,8 @@
 #pragma once
 #include "mesh.hpp"
 #include "facade_districts.hpp"
+#include "roof_tanks.hpp"
+#include "foliage.hpp"
 
 // Roof details are local to the parcel. The plan shape and the maximum
 // surveyed elevation are retained even on pitched and curved surfaces.
@@ -198,7 +200,13 @@ inline float clearance(const vector<vec3>&polygon,vec3 p){
 struct Plant{
  vec3 r,d;
  vector<Pad> pads;
- explicit Plant(const Feature&f){
+ static float headroom(const Feature&f,size_t index){
+  // The main core may carry an aerial above the service room. Other
+  // pads only need space for cooling, water, planting or collectors.
+  return !index&&f.b-f.a>10.f?9.1f:3.1f;
+ }
+ using Allowance=float(*)(vec3,float,float);
+ explicit Plant(const Feature&f,Allowance allowance=nullptr){
   vec3 low=f.p[0],high=f.p[0],a=f.p.back();
   float longest=0;
   r=X;
@@ -220,70 +228,57 @@ struct Plant{
   for(auto&candidate:possible){
    bool free=true;
    for(auto&a:pads)if(dist(a.p,candidate.p)<a.space+candidate.space+.23f)free=false;
-   if(free)pads.push_back(candidate);
+   if(!free)continue;
+   if(allowance)candidate.space=allowance(candidate.p,candidate.space,headroom(f,pads.size()));
+   if(candidate.space>=2.15f)pads.push_back(candidate);
    if(pads.size()>=4)break;
   }
  }
- void liftRoom(Mesh&m,Pad pad,vec3 tint,bool close)const{
+ Deck liftRoom(Mesh&m,Pad pad,vec3 tint,bool close)const{
   auto p=pad.p;
   float w=min(5.52f,pad.space*1.38f),z=min(4.44f,pad.space*1.14f),h=2.74f;
   m.box(p+Y*h*.5f,r,w,h,z,{tint,CONCRETE});
   m.box(p+Y*(h+.092f),r,w+.154f,.184f,z+.144f,{0x888d8a,SLAB});
   vec3 door=p+d*(z*.5f+.051f)-r*(w*.175f);
-  m.box(door+Y*1.046f,r,1.08f,2.11f,.137f,{0x424e50,METAL});
-  m.box(door+Y*2.166f+d*.187f,r,1.51f,.094f,.58f,{0xa5aaa0,CONCRETE});
+  m.box(door+Y*1.055f,r,1.08f,2.11f,.137f,{0x424e50,METAL});
+  m.box(door+Y*2.166f+d*.187f,r,1.51f,.094f,min(.58f,pad.space*.215f),{0xa5aaa0,CONCRETE});
   vec3 vent=p-d*(z*.5f+.062f)+Y*1.72f;
   m.box(vent,r,w*.65f,.91f,.156f,{0x494e4e,METAL});
-  if(!close)return;
-  for(int i=0;i<7;i++)m.box(vent-Y*(.334f-i*.108f)-d*.116f,r,w*.67f,.055f,.138f,{0x929d9d,METAL});
+  Deck roof{p+Y*(h+.184f),vec2(w,z)*.5f};
+  if(!close)return roof;
+  for(int i=0;i<7;i++)m.rect(vent-Y*(.334f-i*.108f)-d*.116f,r*(w*.67f),Y*.055f,{0x929d9d,METAL});
   vec3 foot=p+r*(w*.5f+.139f);
   for(float sign:{-1.f,1.f})m.bar(foot+d*sign*.23f,foot+d*sign*.23f+Y*3.13f,.043f,.043f,{0x495554,METAL});
   for(int i=0;i<10;i++)m.box(foot+Y*(.196f+i*.29f),d,.51f,.033f,.052f,{0x7d8c91,METAL});
+  return roof;
  }
- void tank(Mesh&m,Pad pad,bool close)const{
-  auto p=pad.p;
-  float size=min(pad.space*.55f,1.58f),h=size*1.67f;
-  Paint alloy(0x9ca7a9,METAL),dark(0x535f64,METAL);
-  for(float t:{-.67f,.67f})m.box(p+d*size*t+Y*.23f,r,size*1.84f,.47f,.33f,0x69716e);
-  vec3 base=p+Y*.42f,cap=base+Y*h;
-  m.tube(base,cap,size,size,alloy,close?16:10);
-  m.tube(cap,cap+Y*.19f,size,.27f*size,alloy,close?16:10);
-  if(!close)return;
-  for(float t:{.046f,.28f,.51f,.74f,.97f}){
-   auto q=base+Y*(h*t);
-   m.tube(q,q+Y*.054f,size+.026f,size+.026f,dark,16,false);
-  }
-  vec3 neck=cap+r*(size+.167f)+Y*.42f;
-  m.bar(p+r*(size+.167f),neck,.069f,.069f,alloy);
-  m.bar(neck,cap+Y*.42f,.069f,.069f,alloy);
-  m.bar(cap,cap+Y*.43f,.079f,.079f,dark);
- }
- void condenser(Mesh&m,Pad pad,bool close)const{
+ void condenser(Mesh&m,Pad pad,bool close,u32 id=0)const{
   vec3 c=pad.p;
   int units=clamp(int(pad.space*.78f),1,4);
-  Paint casing(0x949e9e,METAL),iron(0x333e40,METAL);
-  m.box(c+Y*.12f,r,units*1.92f,.27f,2.58f,0x706f69);
+  constexpr u32 finishes[]={0x949e9e,0x9b9f8c,0x757f81,0xaab1ac};
+  Paint casing(finishes[id%4],METAL),iron(0x333e40,METAL);
+  m.box(c+Y*.135f,r,units*1.92f,.27f,2.58f,0x706f69);
   for(int i=0;i<units;i++){
    vec3 p=c+r*((i-(units-1)*.5f)*1.92f);
    m.box(p+Y*.985f,r,1.65f,1.51f,2.23f,casing);
    for(float sign:{-1.f,1.f}){
     m.box(p+Y*.977f+d*sign*1.126f,r,1.48f,1.17f,.062f,iron);
-    if(close)for(int j=0;j<5;j++)m.box(p+Y*(.5f+.221f*j)+d*(1.17f*sign),r,1.53f,.065f,.052f,casing);
+    if(close)for(int j=0;j<5;j++)m.rect(p+Y*(.5f+.221f*j)+d*(1.17f*sign),r*1.53f,Y*.065f,casing);
    }
    for(float side:{-.51f,.51f}){
     vec3 hub=p+d*side+Y*1.756f;
-    m.circle(hub,r*.426f,d*.426f,0x272d2c,12);
+    m.circle(hub,r*.426f,-d*.426f,0x272d2c,12);
     if(!close)continue;
     for(int k=0;k<6;k++){
-     vec3 axis=forward(k*PI/3+.31f*i);
-     m.box(hub+axis*.218f+Y*.026f,axis,.34f,.019f,.103f,{0x4b5657,METAL});
+     vec3 axis=forward(k*PI/3+.31f*i+.05f*(id&15));
+     m.rect(hub+axis*.218f+Y*.026f,axis*.34f,-out(axis)*.103f+Y*.028f,{0x4b5657,METAL});
     }
-    m.circle(hub+Y*.061f,r*.117f,d*.117f,0x738387,8);
+    m.circle(hub+Y*.061f,r*.117f,-d*.117f,0x738387,8);
    }
   }
   auto q=c-d*1.18f+Y*.77f;
   m.box(q-d*.166f,r,units*1.87f,.52f,.52f,casing);
-  m.box(q-d*.624f-Y*.267f,r,.55f,1.02f,.531f,casing);
+  m.box(q-d*.624f-Y*.26f,r,.55f,1.02f,.531f,casing);
  }
  // Alternative equipment on the same inscribed pads used by the tanks.
  // Keep the frame corners, overhangs and rails within the available circle.
@@ -333,7 +328,8 @@ struct Plant{
    if(close)for(int j=0;j<11;j++){
     auto stem=trough+r*(w*(j-5)*.064f)+Y*.496f;
     auto tip=stem+Y*(.27f+.095f*(j%3))+d*(j%2?.24f:-.23f);
-    m.tri(stem-r*.203f,stem+r*.216f,tip,j%3?0x718644:0x467252);
+    vec3 tint=j%3?vec3(.86f,.91f,.64f):vec3(.62f,.724f,.66f);
+    nature::shoot(m,stem,r*.578f,tip-stem,4+j%3,tint);
    }
   }
   // Open slats shade the planters and cast a patterned shadow from above.
@@ -360,22 +356,24 @@ struct Plant{
   for(size_t i=0;i<pads.size();i++){
    auto pad=pads[i];
    if(i==0&&f.b-f.a>10){
-    liftRoom(m,pad,tint,close);
+    auto bay=liftRoom(m,pad,tint,close);
     if(office&&(exterior.screen==townscape::Lantern||exterior.screen==townscape::Frame)){
-     roofScreen(m,{pad.p+Y*2.925f,pad.space},mix(tint,vec3(.86f),.36f),close);
+     roofScreen(m,{bay.p,pad.space},mix(tint,vec3(.86f),.36f),close);
      continue;
     }
-    if(!office&&rng.yes(.62f))tank(m,{pad.p+Y*2.93f,min(2.36f,pad.space)},close);
+    bool tank=!office&&rng.yes(.62f);
+    u32 id=hash32(f.id^0x9c5e061bu);
     if(office||rng.yes(.39f)){
-     vec3 root=pad.p+r*1.13f+Y*2.88f,top=root+Y*rng.range(3.2f,6.1f);
-     m.bar(root,top,.072f,.072f,{0x707c7d,METAL});
-     if(close)for(int k=0;k<5;k++)m.box(top-Y*(k*.272f+.12f),r,.85f-.11f*k,.037f,.045f,{0x6a7579,METAL});
+     auto root=bay.reserveAerial(r);
+     aerial(m,root,r,rng.range(3.2f,6.1f),id>>7,close);
     }
+    if(tank)Storage(bay,id).draw(m,r,close);
    }else if(!office&&pad.space>=3.14f&&exterior.skin==townscape::Loggia&&fittings.yes(.68f))
     terrace(m,pad,mix(tint,exterior.accent,.49f),close);
    else if(pad.space>=2.61f&&fittings.yes(office?.25f:.31f))collector(m,pad,close);
-   else if(!office&&rng.yes(.51f))tank(m,pad,close);
-   else condenser(m,pad,close);
+   else if(!office&&rng.yes(.51f))
+    Storage(Deck::inscribed(pad.p,pad.space),hash32(f.id^u32(i+17))).draw(m,r,close);
+   else condenser(m,pad,close,hash32(f.id^u32(i+43)));
   }
  }
 };

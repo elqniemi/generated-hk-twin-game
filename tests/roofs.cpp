@@ -21,8 +21,61 @@ static void validate(const Mesh&m){
  }
  for(auto j:m.idx)check(j<m.v.size(),"invalid roof triangle");
 }
+template<class Inspect> static void corners(const Mesh&m,Inspect inside){
+ validate(m);
+ for(const auto&v:m.v)inside(v.pos);
+ for(auto&b:m.boxes)for(float x:{-.5f,.5f})for(float y:{-.5f,.5f})for(float z:{-.5f,.5f})
+  inside(b.center+b.r*x+b.u*y+b.n*z);
+}
+static void appliances(){
+ auto sample=db.blocks.load({3,-1}).at(0);
+ roofs::Plant plant(sample);
+ int shapes=0,checks=0;
+ for(int k=0;k<=34;k++)for(bool close:{true,false}){
+  float radius=mix(2.15f,7.7f,float(k)/34.f);
+  auto r=forward(k*1.13f),d=out(r);
+  plant.r=r;plant.d=d;
+  roofs::Pad pad{{223.56f,85.47f,-148.13f},radius};
+  auto inPad=[&](vec3 p){
+   check(dist(p,pad.p)<radius&&p.y>=pad.p.y-.001f&&p.y<=pad.p.y+9.1f,"roof fixture escaped pad");
+  };
+  Mesh base;
+  auto lift=plant.liftRoom(base,pad,vec3(.69f),close);
+  plant.condenser(base,pad,close,k);
+  plant.collector(base,pad,close);
+  plant.roofScreen(base,{lift.p,radius},vec3(.6f),close);
+  if(radius>=3.14f)plant.terrace(base,pad,vec3(.73f),close);
+  corners(base,inPad);
+  for(auto deck:{lift,roofs::Deck::inscribed(pad.p,radius)})for(bool mast:{true,false}){
+   auto bay=deck;
+   if(mast){
+    auto p=bay.reserveAerial(r);
+    Mesh antenna;
+    roofs::aerial(antenna,p,r,6.1f,k,close);
+    corners(antenna,[&](vec3 p){
+     inPad(p);
+     check(dot(p-bay.p,r)<-bay.half.x,"aerial penetrates water tank");
+     check(abs(dot(p-deck.p,r))<deck.half.x&&abs(dot(p-deck.p,d))<deck.half.y,"aerial overhang");
+    });
+   }
+   for(int j=0;j<4;j++){
+    Mesh tank;roofs::Storage vessel(bay,k*4+j);
+    vessel.draw(tank,r,close);
+    shapes|=1<<vessel.layout;
+    corners(tank,[&](vec3 p){
+     inPad(p);
+     check(abs(dot(p-bay.p,r))<bay.half.x&&abs(dot(p-bay.p,d))<bay.half.y&&
+           p.y>=bay.p.y-.001f&&p.y<bay.p.y+3.1f,"water plant overhang");
+    });
+    checks++;
+   }
+  }
+ }
+ check(shapes==7,"missing reservoir silhouettes");
+ std::cout<<checks<<" equipment fits on rotated roof decks\n";
+}
 int main(){
- db.init();
+ db.init();appliances();
  Pack roofs;roofs.open("roofs");
  size_t n=0,coverage=0,panels=0,pads=0,homes=0,numbers=0,forms=0,plants=0,errors=0;
  double worst=0;

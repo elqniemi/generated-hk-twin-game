@@ -47,7 +47,7 @@ struct Tile{
    if(f.id==choi_hung::garage||skyline.has(f.id)||f.sub>=10||f.sub==3||f.b-f.a<6.4f)continue;
    roofs::Profile profile(f,tags);
    if(profile.rise>.09f||!profile.fixtures.empty())continue;
-   roofs::Plant plant(f);
+   roofs::Plant plant(f,scenery::roofSpace);
    if(plant.pads.empty())continue;
    Architecture t(f);
    auto&g=rooftop.get(at(f.p[0],round(f.b/28.f)*3.f),57.f);

@@ -21,6 +21,11 @@ void volumes(){
  require(!field.built({-78,6,47},.12f,5),"filled the notch of a concave building");
  require(field.built({-75.2f,6,47},.24f,5),"missed grazing footprint");
  require(!field.built({-75.2f,6,47},.24f,5,418),"owner exemption lost");
+ auto room=[&](vec3 p,float radius,float h){return scenery::roofSpaceAt(field,p,radius,h);};
+ require(room({-80,45,82},3.f,3.1f)==3.f&&room({-80,45,82},3.f,9.1f)==0.f,"aerial penetrates deck");
+ float tight=room({-80,45,87},6.f,9.1f);
+ require(tight>2.91f&&tight<=3.21f,"missed opportunity for a smaller pad");
+ require(room({-74,18,44},3.f,9.f)==3.f&&room({-74,8,44},3.f,9.f)==0.f,"tower on a lower podium");
 }
 
 void projections(){
@@ -117,6 +122,47 @@ void trailCentres(){
 
 // An independent pass over actual retained positions. Check all measured
 // tree records with --all, or a deterministic sample in the ordinary suite.
+void roofHardware(bool all){
+ size_t roofs=0,original=0,conflicts=0,retained=0,smaller=0;
+ auto sample=[&](Key key){
+  auto tags=roofs::annotations(key);
+  for(auto&f:highways::streetBlocks(key)){
+   if(f.sub==3||f.sub>=10||f.b-f.a<6.4f||f.p.size()<3)continue;
+   roofs::Profile profile(f,tags);
+   if(profile.rise>.09f||!profile.fixtures.empty())continue;
+   roofs::Plant survey(f);
+   if(survey.pads.empty())continue;
+   roofs++;
+   for(size_t j=0;j<survey.pads.size();j++){
+    auto pad=survey.pads[j];
+    original++;
+    if(scenery::roofSpace(pad.p,pad.space,roofs::Plant::headroom(f,j))<pad.space)conflicts++;
+   }
+   roofs::Plant fitted(f,scenery::roofSpace);
+   for(size_t j=0;j<fitted.pads.size();j++){
+    auto pad=fitted.pads[j];
+    retained++;
+    float h=roofs::Plant::headroom(f,j);
+    const auto&field=scenery::local(pad.p);
+    require(!field.built(pad.p,pad.space,h),"roof plant intersects another tower");
+    require(pad.space>=2.15f&&roofs::clearance(f.p,pad.p)>pad.space,"roof plant overhangs perimeter");
+    smaller+=pad.space<min(7.7f,roofs::clearance(f.p,pad.p)-.24f)-.005f;
+    for(auto&s:field.spans){
+     auto q=foot(pad.p,s.a,s.b);
+     require(dist(q,pad.p)>=s.half+pad.space||!s.crosses(pad.p,h,q),"blocked route or fixture on roof");
+    }
+   }
+  }
+ };
+ if(all){
+  for(int x=-18;x<=18;x++)for(int z=-20;z<=35;z++)sample({x,z});
+ }else for(auto k:{Key{-15,22},{3,-1},{1,25},{-2,26},{-3,26},{12,26},{-2,-9}})sample(k);
+ std::cout<<roofs<<" surveyed roofs, "<<conflicts<<" / "<<original<<" candidate mounts obstructed, "
+          <<retained<<" clear pads, "<<smaller<<" reduced to fit\n";
+ require(roofs>35&&retained>45,"insufficient roof coverage");
+ if(all)require(conflicts>200&&smaller>100,"roof obstacle coverage");
+}
+
 void trees(bool all){
  size_t count=0,retained=0,pruned=0,paths=0,built=0;
  auto plant=[&](vec3 p,float h,float rad,float w,u32 id){
@@ -160,5 +206,6 @@ void trees(bool all){
 
 int main(int argc,char**argv){
  db.init();
- volumes();projections();remote();trailCentres();trees(argc>1&&string(argv[1])=="--all");
+ bool all=argc>1&&string(argv[1])=="--all";
+ volumes();projections();remote();trailCentres();roofHardware(all);trees(all);
 }

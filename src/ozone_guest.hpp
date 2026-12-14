@@ -8,6 +8,15 @@ struct Guest {
  vec3 standing{},target{};
  int drink=0;
  float servedX=0;
+ static constexpr float ready=3.41f;
+ static float home(int i){return middle+(i?3.427f:-3.427f);}
+ float startX[2]={home(0),home(1)};
+ bool preparing(int i)const{return (servedX>middle)==bool(i);}
+ float station(int i,float seconds)const{
+  float t=seconds-orderTime;
+  float x=mix(startX[i],preparing(i)?servedX:home(i),smoothstep(.028f,1.678f,t));
+  return mix(x,home(i),smoothstep(3.77f,5.749f,t));
+ }
  bool ordered=false;
  const char*name()const{
   constexpr const char* drinks[]={"Yuzu tonic","Lychee frost","Jade cooler"};
@@ -63,10 +72,11 @@ struct Guest {
   if(!inside(w.p)||w.flying)return {};
   if(!bar(w))return sit(w)?(seated?"Ozone    /    Seated":"Back on foot"):"";
   if(!ordered){
-   servedX=clamp(local(w.p).x,barLeft+.78f,barRight-.78f);
+   for(int i:{0,1})startX[i]=station(i,seconds);
+   servedX=servicePosition(local(w.p).x);
    orderTime=seconds;ordered=true;return string(name())+"    /    Preparing";
   }
-  if(seconds-orderTime<3.41f)return string(name())+"    /    Preparing";
+  if(seconds-orderTime<ready)return string(name())+"    /    Preparing";
   if(abs(local(w.p).x-servedX)>1.65f)return "Your drink is at the bar";
   string result=string(name())+"    /    Enjoy the view";
   drink=(drink+1)%3;ordered=false;
@@ -77,7 +87,7 @@ struct Guest {
   string result;
   if(bar(w)){
    if(!ordered)result=string("E    Order ")+name();
-   else if(seconds-orderTime<3.41f)result=string("Preparing ")+name();
+   else if(seconds-orderTime<ready)result=string("Preparing ")+name();
    else if(abs(local(w.p).x-servedX)>1.65f)result="Your drink is at the bar";
    else result=string("E    Take ")+name();
   }

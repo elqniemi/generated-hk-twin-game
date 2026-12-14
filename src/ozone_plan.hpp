@@ -13,8 +13,8 @@ constexpr float liftX=10.46f,liftZ=7.91f;
 inline vec3 point(float x,float h,float z){return origin+east*x+Y*h+south*z;}
 inline vec3 axis(vec2 a){return east*a.x+south*a.y;}
 inline vec2 local(vec3 p){return {dot(p-origin,east),dot(p-origin,south)};}
-inline vec3 arrival(){return point(6.88f,0,17.92f);}
-inline float yaw(){return yawOf(axis({-.803f,.597f}));}
+inline vec3 arrival(){return point(4.03f,0,18.041f);}
+inline float yaw(){return yawOf(axis({-.991f,-.161f}));}
 inline vec3 lookout(){return point(.13f,0,35.86f);}
 inline float viewYaw(){return yawOf(unit(horiz(vec3(-535,0,3851)-origin)));}
 inline vec3 lift(){return point(liftX,0,liftZ+.19f);}
@@ -50,6 +50,19 @@ constexpr Sofa sofas[]={
 constexpr vec2 columns[]={{-12.14f,18.783f},{5.45f,16.257f}};
 constexpr float barLeft=-11.31f,barRight=3.37f,barFront=15.342f;
 constexpr int stools=15;
+constexpr float middle=(barLeft+barRight)*.5f;
+constexpr float equipmentPitch=2.829f;
+inline float workspace(int i){return middle+equipmentPitch*i;}
+inline float servicePosition(float x){
+ // These lanes run between the shaker mats. Keep the delivery path away
+ // from the glassware, candle holders and occupied guests' coasters.
+ float at=barLeft,distance=1e5f;
+ for(int i=-2;i<=2;i++)for(float side:{-.854f,.847f}){
+  float place=workspace(i)+side;
+  if(abs(x-place)<distance){at=place;distance=abs(x-place);}
+ }
+ return at;
+}
 inline vec2 stool(int i){return {barLeft+.692f+i*.948f,barFront+.558f};}
 inline bool occupied(int i){return i==2||i==7||i==12||i==stools+3||i==stools+17||i==stools+30;}
 
@@ -63,6 +76,8 @@ inline bool clear(vec3 p){
  }else if(abs(q.x)>width-shoulder||q.y>rim-shoulder||abs(q.x)+q.y>corner-shoulder*1.415f)return false;
  if(abs(q.y-front)<.273f&&abs(q.x)>1.41f&&abs(abs(q.x)-11.96f)>1.127f)return false;
  if(q.x>barLeft-shoulder&&q.x<barRight+shoulder&&q.y<barFront+shoulder)return false;
+ // The continuous foot rail closes the narrow wedges behind the stools.
+ if(q.x>stool(0).x&&q.x<stool(stools-1).x&&q.y<stool(0).y)return false;
  if(q.x>4.387f&&q.x<7.713f&&q.y<13.229f)return false;
  for(auto v:columns)if(length(q-v)<.948f)return false;
  for(int i=0;i<stools;i++)if(length(q-stool(i))<(occupied(i)?.584f:.493f))return false;

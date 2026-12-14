@@ -1,32 +1,44 @@
 #pragma once
 #include "ozone_guest.hpp"
-#include "citizens.hpp"
-#include "render.hpp"
+#include "ozone_shell.hpp"
+#include "ozone_bar.hpp"
+#include "ozone_seating.hpp"
+#include "ozone_light.hpp"
+#include "ozone_people.hpp"
 
 namespace ozone {
+inline Mesh build(int quality){
+ Mesh m;
+ design::shell(m,quality);
+ design::cabinet(m,quality);design::island(m,quality);design::deck(m,quality);
+ design::lounge(m,quality);
+ return m;
+}
 struct Venue {
  Guest guest;
- GPU scene;
- bool built=false;
- void render(Renderer&r,const Crowd&){
-  if(!inside(r.cam.eye))return;
-  if(!built){
-   Mesh m;
-   m.box(point(0,-.165f,(back+front)*.5f),east,width*2,.329f,front-back,{0x342d37,SLAB});
-   m.box(point(liftX,-.165f,(liftZ+back)*.5f),east,3.722f,.329f,back-liftZ,{0x342d37,SLAB});
-   vector<vec3> outline;
-   for(vec2 q:{vec2(-width,front),vec2(width,front),vec2(width,corner-width),
-               vec2(corner-rim,rim),vec2(rim-corner,rim),vec2(-width,corner-width)})
-    outline.push_back(point(q.x,0,q.y));
-   m.polygon(outline,{},{0x635751,SLAB});
-   for(size_t i=1;i<outline.size();i++){
-    auto a=outline[i],b=outline[(i+1)%outline.size()];
-    m.pane((a+b)*.5f+Y*1.82f,b-a,Y*3.64f,{0x71899c,47});
-    m.rod(a+Y*1.1f,b+Y*1.1f,.041f,{0xa49679,METAL});
+ LoungeLight light;
+ GPU scene,people,entrance;
+ int quality=-1;
+ u32 built=0;
+ void render(Renderer&r,const Crowd&crowd){
+  if(!inside(r.cam.eye)){
+   if(quality>=0){
+    quality=-1;scene.release();people.release();light.release();
    }
-   scene.upload(m);built=true;
+   if(dist(r.cam.eye,origin)>146.f||r.cam.eye.y>92.f)return;
+   if(distance(r.cam.eye,street())>74.f)return;
+   if(!entrance.vao)entrance.upload(design::lobby());
+   r.draw(entrance);
+   return;
   }
-  r.draw(scene);
+  if(quality!=r.quality||built!=seed){
+   auto mesh=build(r.quality);scene.upload(mesh);
+   light.init(mesh.lights,r.quality);quality=r.quality;built=seed;
+  }
+  Mesh figures;
+  visitors(figures,crowd,guest,xyz(local(r.cam.eye),r.cam.eye.y-level),r.time,r.quality);
+  people.upload(figures,GL_STREAM_DRAW);
+  light.render(r,scene,people);
  }
 };
 } // namespace ozone

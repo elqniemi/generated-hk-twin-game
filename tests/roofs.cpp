@@ -27,6 +27,33 @@ template<class Inspect> static void corners(const Mesh&m,Inspect inside){
  for(auto&b:m.boxes)for(float x:{-.5f,.5f})for(float y:{-.5f,.5f})for(float z:{-.5f,.5f})
   inside(b.center+b.r*x+b.u*y+b.n*z);
 }
+static void drainage(){
+ auto f=db.blocks.load({3,-1}).at(0);
+ f.b=78.6f;
+ for(int j=1;j<=64;j++){
+  float width=3.64f+j*.613f,depth=width*.561f;
+  auto r=forward(j*1.478f),d=out(r),p=vec3(436.72f,4,-177.57f);
+  f.p={p,p+r*width,p+r*width+d*depth,p+d*depth};
+  for(int winding=0;winding<2;winding++){
+   roofs::Eave edge(f.p);
+   roofs::Profile profile(f,{});
+   Mesh deck,outlets;
+   profile.cover(deck,f);edge.scuppers(outlets,f.b);
+   check(deck.v.size()==4&&abs(edge.span-width)<.0002f,"roof edge registration");
+   for(auto&v:deck.v){
+    auto expected=at(edge.p,f.b)+edge.r*v.uv.x+edge.d*v.uv.y;
+    check(distance(v.pos,expected)<.0004f&&v.uv.y>=-.0003f,"deck finish crossed surveyed eave");
+    check(abs(16.f+v.emit+width)<.0002f,"missing low eave length");
+   }
+   check(int(outlets.v.size())==8*edge.inlets(),"missing physical scupper");
+   for(int k=0;k<edge.inlets();k++){
+    auto q=edge.local((outlets.v[8*k].pos+outlets.v[8*k+2].pos)*.5f);
+    check(abs(q.x-(k+.5f)*width/edge.inlets())<.0004f&&abs(q.y-.102f)<.0004f,"floating roof drain");
+   }
+   std::reverse(f.p.begin(),f.p.end());
+  }
+ }
+}
 static void appliances(){
  auto sample=db.blocks.load({3,-1}).at(0);
  roofs::Plant plant(sample);
@@ -75,7 +102,7 @@ static void appliances(){
  std::cout<<checks<<" equipment fits on rotated roof decks\n";
 }
 int main(){
- db.init();appliances();
+ db.init();drainage();appliances();
  Pack roofs;roofs.open("roofs");
  size_t n=0,coverage=0,panels=0,pads=0,homes=0,numbers=0,forms=0,plants=0,errors=0;
  double worst=0;

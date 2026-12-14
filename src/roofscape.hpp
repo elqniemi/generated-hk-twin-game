@@ -13,6 +13,38 @@ inline vector<Feature> annotations(Key key){
  if(archive.file.empty())archive.open("roofs");
  return archive.load(key);
 }
+// Use the longest surveyed edge as a low eave on unknown flat roofs. U
+// follows that edge, V increases towards the inside of either ring winding.
+// The shader and the small physical scuppers share metre coordinates.
+struct Eave {
+ vec3 p{},r=X,d=Z;
+ float span=0;
+ explicit Eave(const vector<vec3>& points){
+  if(points.size()<2)return;
+  auto a=points.back();
+  float area=0,longest=0;
+  for(auto b:points){
+   auto delta=horiz(b-a);
+   vec2 u=flat(a-points[0]),v=flat(b-points[0]);
+   area+=u.x*v.y-u.y*v.x;
+   float l=len2(delta);
+   if(l>longest){longest=l;p=at(a,0);r=delta;}
+   a=b;
+  }
+  span=sqrt(longest);
+  r=unit(r);d=out(r)*(area<0?-1.f:1.f);
+ }
+ vec2 local(vec3 pos)const{return {dot(pos-p,r),dot(pos-p,d)};}
+ int inlets()const{return span<4.2f?0:clamp(int(floor(span/9.f+.5f)),1,10);}
+ void scuppers(Mesh&m,float level)const{
+  int count=inlets();
+  for(int j=0;j<count;j++){
+   auto foot=at(p,level)+r*(span*(j+.5f)/count)+d*.102f;
+   m.rect(foot+Y*.091f,r*.377f,Y*.176f,{0x283134,METAL});
+   m.rect(foot+d*.012f+Y*.182f,r*.421f,Y*.036f,{0x727c7e,METAL});
+  }
+ }
+};
 struct Profile {
  const Feature *tag=nullptr;
  vector<const Feature*> fixtures;
@@ -84,7 +116,16 @@ struct Profile {
   vector<vec3> outline=f.p;
   for(auto&v:outline)v.y=f.b;
   Paint paint=material(f);
-  if(rise<.1f){m.polygon(outline,{},paint);return;}
+  if(rise<.1f){
+   Eave edge(outline);
+   // Reserve -1..-9 for surveyed roof finishes. An inferred deck also
+   // carries the low edge's length, independent of atlas mip level.
+   if(!surface)paint.e=-16.f-edge.span;
+   size_t start=m.v.size();
+   m.polygon(outline,{},paint);
+   for(size_t j=start;j<m.v.size();j++)m.v[j].uv=edge.local(m.v[j].pos);
+   return;
+  }
   auto faces=planes();
   vector<vector<array<float,2>>> ring(1);
   for(auto p:outline)ring[0].push_back({p.x,p.z});
@@ -198,6 +239,7 @@ inline float clearance(const vector<vec3>&polygon,vec3 p){
  return inside?sqrt(d):0.f;
 }
 struct Plant{
+ Eave eave;
  vec3 r,d;
  vector<Pad> pads;
  static float headroom(const Feature&f,size_t index){
@@ -206,16 +248,10 @@ struct Plant{
   return !index&&f.b-f.a>10.f?9.1f:3.1f;
  }
  using Allowance=float(*)(vec3,float,float);
- explicit Plant(const Feature&f,Allowance allowance=nullptr){
-  vec3 low=f.p[0],high=f.p[0],a=f.p.back();
-  float longest=0;
-  r=X;
-  for(vec3 b:f.p){
-   low=min(low,b);high=max(high,b);
-   float length=dist(a,b);if(length>longest){r=unit(horiz(b-a));longest=length;}
-   a=b;
-  }
-  d=out(r);
+ explicit Plant(const Feature&f,Allowance allowance=nullptr):eave(f.p),r(eave.r),d(out(r)){
+  if(f.p.size()<3)return;
+  vec3 low=f.p[0],high=f.p[0];
+  for(vec3 b:f.p){low=min(low,b);high=max(high,b);}
   if(min(high.x-low.x,high.z-low.z)<4.4f)return;
   vector<Pad> possible;
   int cells=f.p.size()<7?3:5;
@@ -246,6 +282,20 @@ struct Plant{
   m.box(vent,r,w*.65f,.91f,.156f,{0x494e4e,METAL});
   Deck roof{p+Y*(h+.184f),vec2(w,z)*.5f};
   if(!close)return roof;
+  // Folded metal door, louvred kick panel, shallow light and a separate
+  // weatherproof distribution box. Surface details share the outer plane.
+  auto face=door+d*.079f;
+  m.rect(face+Y*1.043f,r*.947f,Y*1.988f,{mix(tint,vec3(.31f,.389f,.423f),.71f),METAL});
+  m.rect(face+d*.012f+Y*.427f,r*.716f,Y*.37f,{0x394244,SHUTTER},{0,0},{.53f,.36f});
+  m.rect(face+d*.013f+Y*.109f,r*.945f,Y*.126f,{0x788385,METAL});
+  m.box(face+r*.335f+d*.052f+Y*1.016f,r,.158f,.043f,.078f,{0xb7b5a4,METAL});
+  m.rect(door+d*.188f+Y*2.114f,r*.413f,d*.163f,{0xffe6bc,PLAIN,.43f});
+  auto box=p+r*(w*.219f)+d*(z*.5f+.061f)+Y*1.313f;
+  m.rect(box-d*.034f,r*.056f,Y*2.615f,{0x635f55,METAL});
+  m.box(box,r,.429f,.56f,.141f,{0x636965,METAL});
+  m.rect(box+d*.083f,r*.388f,Y*.493f,{0x8e958e,METAL});
+  m.rect(box+d*.092f+Y*.112f,r*.207f,Y*.076f,{0xcbb387,PLAIN});
+  m.rect(roof.p+Y*.008f,r*(w+.15f),-d*(z+.141f),{0x838981,finish,-16.f},{0,0},{w+.15f,z+.141f});
   for(int i=0;i<7;i++)m.rect(vent-Y*(.334f-i*.108f)-d*.116f,r*(w*.67f),Y*.055f,{0x929d9d,METAL});
   vec3 foot=p+r*(w*.5f+.139f);
   for(float sign:{-1.f,1.f})m.bar(foot+d*sign*.23f,foot+d*sign*.23f+Y*3.13f,.043f,.043f,{0x495554,METAL});
@@ -344,6 +394,7 @@ struct Plant{
   RNG rng(f.id^0x7a693074U);
   auto exterior=townscape::Finish(f);
   RNG fittings(f.id^0xcf45871u);
+  if(close)eave.scuppers(m,f.b);
   auto a=at(f.p.back(),f.b);
   for(auto q:f.p){
    auto b=at(q,f.b);

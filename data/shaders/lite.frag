@@ -107,8 +107,15 @@ void main(){
   if(M==45&&uv.y<255.){a=C*.72;emit=.017;}
   if(M==45&&abs(n.y)>.9){a=roofOrtho(P.xz,C*.82,landscape);emit=.02;}
  }else if(M==63){
-  if(E>-.5)a=roofOrtho(P.xz,C*.88,landscape);
-  else a=C*(.761+.36*texture(surfaces,vec3(P.xz*.19,3.)).r);
+  if(E>-.5||E<-15.5){
+   a=roofOrtho(P.xz,C*.88,landscape);
+   if(E<-15.5&&dist<97.){
+    vec2 px=fwidth(uv);
+    float joint=max(facadeStrip(uv.x,2.951,.022,px.x),facadeStrip(uv.y,2.351,.022,px.y));
+    float low=step(4.2,-E-16.)*(1.-smoothstep(.064,.63,abs(uv.y-.25)));
+    a*=1.-(.22*joint+.18*low)*(1.-smoothstep(42.,97.,dist));
+   }
+  }else a=C*(.761+.36*texture(surfaces,vec3(P.xz*.19,3.)).r);
   emit=0.;
  }else if(M==46){
   a=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);

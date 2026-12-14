@@ -757,6 +757,66 @@ void skylineSurface(vec2 st,vec3 p,vec3 n,vec3 v,vec3 tint,float tag,
  surface*=mix(vec3(.59,.679,.785),vec3(1.),day)*(.948+.099*variant)*(1.-.41*street);
 }
 
+// Local metres from the low eave. The roof survey supplies a hard height
+// datum. Show the sub-centimetre pitch, laps and drain fall in the shading
+// normal so joints follow the structure without changing that height.
+void roofDeck(sampler2DArray surfaces,sampler2DArray details,vec3 p,vec2 coord,
+              vec3 tint,float span,float weight,inout vec3 n,inout vec3 coat,
+              inout float rough,inout float shine){
+ vec2 dx=dFdx(coord),dy=dFdy(coord);
+ vec2 px=max(abs(dx)+abs(dy),vec2(.0001));
+ float det=dx.x*dy.y-dx.y*dy.x;
+ vec3 dp=dFdx(p),dq=dFdy(p);
+ float factor=sign(det)/max(abs(det),.0000001);
+ vec3 u=(dp*dy.y-dq*dx.y)*factor,v=(dq*dx.x-dp*dy.x)*factor;
+ vec2 key=floor(tint.xy*255.+.5);
+ float style=hash(key+seed);
+ // Stagger the short laps of a waterproof membrane. Other decks use
+ // precast pavers or large bays joined by dark elastic sealant.
+ bool roll=style<.41;
+ vec2 pitch=roll?vec2(1.09,7.88):style<.623?vec2(.574,.574):vec2(2.951,2.351);
+ float width=roll?.038:style<.623?.011:.022;
+ vec2 uv=coord+key*.037;
+ if(roll)uv.y+=mod(floor(uv.x/pitch.x),2.)*(pitch.y*.5);
+ float seamX=facadeStrip(uv.x,pitch.x,width,px.x);
+ float seamY=facadeStrip(uv.y,pitch.y,width,px.y);
+ float line=max(seamX,seamY);
+ float rim=facadeStrip(uv.x-width,pitch.x,.016,px.x);
+ float stamp=(hash(floor(uv/pitch))-.5)*(1.-smoothstep(.187,.6,max(px.x,px.y)));
+ vec3 tex=textureGrad(details,vec3(coord*.411,3.),dx*.411,dy*.411).rgb;
+ float patina=textureGrad(surfaces,vec3(coord*.193+key,13.),dx*.193,dy*.193).g;
+ float grit=textureGrad(surfaces,vec3(coord*.698,12.),dx*.611,dy*.611).g;
+ float low=textureGrad(surfaces,vec3(coord*.698,12.),dx*3.48,dy*3.48).g;
+ float sand=clamp(2.46*(grit-low),-.243,.231);
+ vec3 colour=coat*(.851+.216*patina+stamp*.122+rim*.166+line*(roll?-.203:-.371)+sand);
+ if(roll)colour*=vec3(.817,.879,.906);
+ float edge=0.,drain=0.;
+ if(span>=4.2){
+  float ends=smoothstep(.13,.41,min(coord.x,span-coord.x));
+  edge=ends*(1.-smoothstep(.0,.963,abs(coord.y-.258)));
+  float channel=ends*(1.-smoothstep(.079-px.y,.106+px.y,abs(coord.y-.254)));
+  float run=span/clamp(floor(span/9.+.5),1.,10.);
+  // Each fall line ends at an actual mouth set into the inner parapet.
+  vec2 at=vec2(mod(coord.x,run)-.5*run,coord.y-.235);
+  float aa=max(px.x,px.y);
+  float plate=trimBox(at,vec2(.212,.157),aa);
+  drain=trimBox(at,vec2(.179,.124),aa);
+  float grille=facadeStrip(at.x,.041,.016,px.x);
+  colour*=1.+channel*(.089-.513*patina)-edge*(.132+.086*patina);
+  colour=mix(colour,vec3(.218,.247,.256),plate);
+  colour=mix(colour,vec3(.087,.113,.12)+.351*grille,drain);
+ }
+ // Low spots collect rain. Keep the grate open and the lap ridges proud.
+ float level=.347*patina+.316*noise(coord*.686)+.287*noise(coord*.197+key)+.261*edge;
+ float pond=smoothstep(.495,.714,level)*wet*wet*(1.-drain)*(1.-.52*line);
+ vec2 bump=(tex.xy-.5)*.394+vec2(.273,-.24)*sand+vec2(.063*(rim-seamX),-.021-.071*seamY);
+ n=normalize(n+(u*bump.x+v*bump.y)*(1.-.92*pond)*weight);
+ float gloss=mix(.73-.21*wet,.149,pond);
+ rough=mix(.74-.32*wet,gloss,weight);
+ shine=.23*wet+.51*pond*weight;
+ coat=mix(coat,colour*(1.-.132*wet-.163*pond),weight);
+}
+
 // Magnification of a wall photograph cannot supply new material detail.
 // Preserve the image at its native scale, then restore local contrast and
 // add metric cast-stone grain where the original is neutral and low-contrast.

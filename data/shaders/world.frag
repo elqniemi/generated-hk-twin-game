@@ -340,7 +340,8 @@ void main(){
    emit=.017;
   }
  }else if(M==63){
-  int surface=int(-E+.5);
+  bool aligned=E<-15.5;
+  int surface=aligned?0:int(-E+.5);
   emit=0.;
   bool tile=surface==4||surface==9;
   bool alloy=surface==1||surface==6;
@@ -366,6 +367,8 @@ void main(){
   }else if(surface==3){
    coating=mix(coating,sky(reflect(-v,n)),.54)*(1.-.44*seam(uv*vec2(1.2,.53),.063));
    shine=.77;rough=.22;
+  }else if(aligned&&quality>0&&detail>.002){
+   roofDeck(surfaces,details,P,uv,C,max(0.,-E-16.),detail,n,coating,rough,shine);
   }else{
    coating*=1.-.13*seam(P.xz/4.2,.008)*detail;
    rough=.74-.32*wet;shine=.23*wet;

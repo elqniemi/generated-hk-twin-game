@@ -20,7 +20,7 @@ struct Light{
  // Horizontal half-axis of a luminous opening, or the unit vector
  // pointing across the street for a directional luminaire.
  vec2 halfSpan{};
- bool downlight=false;
+ u32 downlight=0; // Keep the packed mesh deterministic, including its last four bytes.
  float span()const{return downlight?0.f:length(halfSpan);}
  // Projected sideways throw of a shielded lamp. The mounting arm
  // biases the light away from the pole and towards the carriageway.

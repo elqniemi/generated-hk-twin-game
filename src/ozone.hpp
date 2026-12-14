@@ -14,6 +14,14 @@ inline Mesh build(int quality){
  design::lounge(m,quality);
  return m;
 }
+inline void lobbyLights(vector<Light>&lights,vec3 eye){
+ if(dist(eye,origin)>98.f||eye.y>32.f)return;
+ auto p=threshold(),n=-forward(streetYaw()),r=rightOf(n);
+ if(distance(p,eye)>35.f)return;
+ lights.push_back({p+n*.91f+Y*2.984f,{.966f,.579f,.31f},5.7f,flat(r)*1.48f});
+ for(float side:{-1.f,1.f})lights.push_back({p+n*.317f+r*(side*3.13f)+Y*2.471f,
+                             {.366f,.259f,.187f},3.72f,flat(r)*.953f});
+}
 struct Venue {
  Guest guest;
  LoungeLight light;

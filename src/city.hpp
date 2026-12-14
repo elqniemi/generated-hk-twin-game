@@ -577,6 +577,7 @@ struct City{
   }
   if(!debris.idx.empty()||!debris.boxes.empty())draws.push_back(&debrisGPU);
   lights.insert(lights.end(),carsMesh.lights.begin(),carsMesh.lights.end());
+  ozone::lobbyLights(lights,c.eye);
   rail.carClearance(holes);
   tunnels.openings(c.eye,holes);
   std::sort(holes.begin(),holes.end(),[&](auto&a,auto&b){

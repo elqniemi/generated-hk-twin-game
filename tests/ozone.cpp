@@ -18,6 +18,15 @@ void transfers(Explore&game){
   found=true;
  }
  check(found,"ICC survey missing");
+ auto n=-forward(o::streetYaw()),r=rightOf(n);
+ auto step=[&](float x,float z){w.p=o::threshold()+r*x+n*z;return game.lowerLift();};
+ check(!step(0,-.34f)&&!step(2.62f,1.22f)&&!step(0,4.11f),"call sensor extends through wall or across path");
+ check(step(1.476f,.41f),"lift unavailable at its call button");
+ vector<Light> lights;
+ o::lobbyLights(lights,w.p+Y*1.63f);
+ check(lights.size()==3&&lights.front().span()>1.4f,"missing entrance canopy sources");
+ o::lobbyLights(lights,o::lookout());
+ check(lights.size()==3,"carried the street canopy into the rooftop light list");
  game.interact();
  check(o::inside(w.p)&&o::clear(w.p)&&!o::terrace(w.p),"obstructed lounge arrival");
  check(game.r.weather==0,"missing harbour blue hour");

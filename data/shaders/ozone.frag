@@ -72,23 +72,43 @@ void main(){
  float rough=.64,metal=0.,coat=.0,emit=max(E,0.);
  float outside=smoothstep(23.75,26.24,P.z);
  float nv=abs(dot(n,v)),f=fresnel(nv);
- if(M==120||M==121||M==129){
+ float seam=0.,damp=0.;
+ bool marble=M==120||M==133;
+ if(marble||M==121||M==129||M==132){
   vec2 mineral=calcite(q);
   vec3 aggregate=texture(surfaces,vec3(q*.86,5.)).rgb;
   float grain=dot(aggregate,vec3(.33))-.48;
-  if(M==120){
+  if(marble){
+   if(M==133){
+    float px=max(.00001,fwidth(uv.x));
+    seam=clamp(min(.0094,.0047+.5*px-uv.x)/px,0.,1.);
+   }
    rough=.113+.097*mineral.y+.124*grain;
    colour*=.89+.081*mineral.y+.231*grain;
    colour+=vec3(.104,.09,.089)*mineral.x;
    coat=.41;
   }else if(M==121){
    rough=.238+.164*grain;
-   colour*=1.028-.115*mineral.y-.377*mineral.x+.214*grain;
+   colour*=1.028-.115*mineral.y-.377*mineral.x+.037*grain;
    coat=.211;
   }else{
    rough=.549+grain*.291;
    colour*=.795+.34*aggregate+.056*mineral.y;
    coat=.177*wet;
+   if(M==132){
+    // Filter the joints analytically so long grazing lines never break
+    // into black dashes under the sky lights.
+    vec2 grid=(P.xz-vec2(-16.023,24.16))/vec2(1.78,.889);
+    vec2 dp=max(fwidth(grid),vec2(.0001));
+    vec2 edge=abs(fract(grid+.5)-.5);
+    vec2 width=vec2(.0036,.0072);
+    vec2 line=clamp(min(2.*width,width+.5*dp-edge)/dp,vec2(0.),vec2(1.));
+    seam=max(line.x,line.y);
+    colour*=.85+.261*hash(floor(grid));
+    damp=wet*smoothstep(.15,.923,noise(q*.548)+.218*noise(q*3.73));
+    rough=mix(rough,.258,damp);
+    coat=.13+.171*damp;
+   }
   }
  }else if(M==122||M==123||M==18){
   float grain=noise(q*vec2(583.,77.));
@@ -142,19 +162,24 @@ void main(){
  if(coat+metal>.002){
   vec3 ray=reflect(-v,n);
   vec3 spec=environment(ray,rough);
-  if(M==120&&baking==0){
+  if((marble||M==132)&&baking==0){
    // A reflection camera below the floor reproduces changing parallax
    // of the furnishings, guests and moving bar staff at the correct angle.
    vec2 st=gl_FragCoord.xy/viewport;
-   float mip=clamp(rough*5.74+.05*length(eye-P),.27,3.66);
+   float mip=clamp(rough*1.93+.014*length(eye-P),.21,2.52);
+   if(M==132){
+    mip+=.72+.633*noise(q*.753);
+    st+=vec2(noise(q*4.83),noise(q*4.81+.722))*.0053-.00265;
+   }
    vec3 floorSample=textureLod(floorView,st,mip).rgb;
    spec=mix(spec,floorSample,1.-smoothstep(.61,.96,rough));
-   result+=spec*(.22+.122*(1.-nv)+.467*f);
+   float response=marble?.261+.129*(1.-nv)+.486*f:(.124+.185*f)*damp;
+   result+=spec*response;
   }else{
    result=mix(result,spec*(colour*.873+.257),metal*.817);
    result+=spec*(.053*metal+coat*(.224+.788*f))*(1.-.28*rough);
   }
-  if(M!=120&&M!=124){
+  if(!marble&&M!=124){
    float power=44.+854.*(1.-rough)*(1.-rough);
    vec3 d=vec3(clamp(P.x,-11.,3.2),3.49,14.44)-P;
    vec3 highlight=glint(d,ray,power)*vec3(1.,.839,.615)/(1.+dot(d,d)*.133);
@@ -163,6 +188,8 @@ void main(){
    result+=highlight*(metal+coat+.061)*(1.33-rough);
   }
  }
+ if(M==133)result=mix(result,vec3(.69,.468,.282)*(.34+.68*light),seam*.879);
+ if(M==132)result*=1.-.633*seam;
  result+=colour*emit;
  frag=vec4(clamp(result,vec3(0.),vec3(12.)),0.);
 }

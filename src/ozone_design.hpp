@@ -7,7 +7,7 @@ using ultra_street::Bench;
 using ultra_street::Ring;
 // These material indices are private to the lounge shader. Steel, labels,
 // laminated glass and transparent contact marks use the shared indices.
-enum Surface {Black=120,Onyx,Brass,Chrome,Mirror,Hide,Velvet,Crystal,Flame,Basalt,Wood,Wash};
+enum Surface {Black=120,Onyx,Brass,Chrome,Mirror,Hide,Velvet,Crystal,Flame,Basalt,Wood,Wash,Deck,Inlay};
 inline const Paint gold{0xc19051,Brass},bronze{0x6c4830,Brass},steel{0xd7d3c3,Chrome},
                    black{0x211c28,Black},pearl{0xe7dfe1,Onyx},ebony{0x211c22,Hide};
 inline void shade(Mesh&m,vec3 p,vec3 across,vec3 deep,bool square=false){
@@ -115,10 +115,16 @@ inline void ceiling(Mesh&m,int quality){
   }
  });
  for(float z:{11.41f,17.41f,20.724f,23.91f}){
-  m.block({0,3.398f,z},2*width,.089f,.071f,bronze);
-  m.block({0,3.351f,z},2*width,.023f,.039f,{z<12?0xffde9cu:0x4583ffu,PLAIN,z<12?1.12f:1.886f});
+  if(z<12||z>23)m.block({0,3.398f,z},2*width,.089f,.071f,bronze);
+  if(z<12||z>23)m.block({0,3.351f,z},2*width,.023f,.039f,{z<12?0xffde9cu:0x4583ffu,PLAIN,z<12?1.12f:1.886f});
   for(float x=-14.9f;x<=15.1f;x+=2.99f){
-   m.rod({x,3.411f,z},{x,4.213f,z},.014f,gold,6);
+   if(z<12||z>23)m.rod({x,3.411f,z},{x,4.213f,z},.014f,gold,6);
+   else{
+    vec3 hub=vec3{x,3.636f,z};
+    m.rod(hub,hub+Y*.569f,.008f,bronze,5);
+    m.tube(hub,hub+Y*.071f,.054f,.069f,black,7);
+    m.circle(hub-Y*.004f,X*.046f,Z*.046f,{0x799aff,PLAIN,2.1f},9);
+   }
    bool warm=z<12;
    m.light({x,3.142f,z},warm?vec3(.69f,.391f,.209f):vec3(.098f,.244f,.793f),warm?3.21f:3.64f);
   }

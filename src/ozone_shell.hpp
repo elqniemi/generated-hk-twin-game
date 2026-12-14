@@ -44,10 +44,65 @@ inline void entrance(const Bench&b,bool lower){
  b.label(-1.475f,1.601f,.093f,.314f,.054f,lower?"SKY  BAR":"LIFT",0xffdbc9,.713f);
  b.box(0,.018f,.062f,2.299f,.043f,.189f,edge);
 }
+inline void lobbyWall(const Bench&b,float side){
+ auto&m=b.m;
+ Paint slate{0x2a2530,STONE},brass{0xb58a52,METAL},edge{0x715031,METAL};
+ Paint light{0xffd294,PLAIN,1.67f};
+ float x=3.116f*side;
+ b.box(x,1.623f,-.046f,2.52f,3.763f,.134f,slate);
+ b.box(x,.112f,.039f,2.521f,.199f,.089f,edge);
+ b.box(x,3.287f,.035f,2.515f,.217f,.083f,edge);
+ for(int j=0;j<=15;j++){
+  float u=(1.887f+j*.163f)*side;
+  b.box(u,1.701f,.047f,.027f,2.946f,.052f,j%4?edge:brass);
+ }
+ b.box(x,1.652f,.071f,1.971f,2.563f,.032f,brass);
+ b.box(x,1.652f,.085f,1.932f,2.519f,.034f,{0x181921,METAL});
+ // The small salon plaques borrow the irregular cell pattern on the
+ // soffit upstairs. There are no photographs or external logos.
+ for(int upper:{0,1}){
+  float y=upper?2.135f:.432f;
+  cells({x-.956f,y},{x+.956f,y+.714f},6,2,2366u+upper,[&](const Cell&c){
+   c.pairs([&](vec2 a,vec2 v){
+    if(a.x>v.x)return;
+    m.bar(b.at(a.x,a.y,.109f),b.at(v.x,v.y,.109f),.009f,.011f,edge);
+   });
+   auto q=b.at(c.center.x,c.center.y,.113f);
+   float d=.015f+.01f*(c.id%3);
+   m.rect(q,(b.r+Y)*d,(b.r-Y)*d,{0xe4b877,PLAIN,.476f});
+  });
+ }
+ b.box(x,1.628f,.11f,1.854f,.914f,.009f,slate);
+ b.label(x,1.887f,.119f,1.681f,.197f,side<0?"THE RITZ-CARLTON":"L E V E L   1 1 8",0xe6c6a9,.871f);
+ b.label(x,1.663f,.119f,1.587f,.127f,side<0?"香港麗思卡爾頓酒店":"高空酒吧   /   觀景露台",0xfee8c9,.786f);
+ b.box(x,1.509f,.114f,1.264f,.014f,.016f,brass);
+ b.label(x,1.353f,.12f,1.384f,.081f,side<0?"W E S T    K O W L O O N":"B A R    /    T E R R A C E",0xf3ddc2,.752f);
+ b.box(4.271f*side,1.699f,.052f,.119f,3.271f,.078f,brass);
+ b.box(4.263f*side,1.698f,.098f,.034f,3.269f,.018f,light);
+}
 inline Mesh lobby(){
  Mesh m;
- vec3 n=forward(streetYaw());
- entrance(Bench(m,street()+n*3.337f,rightOf(-n)),true);
+ Bench b(m,threshold(),rightOf(-forward(streetYaw())));
+ entrance(b,true);
+ for(float side:{-1.f,1.f})lobbyWall(b,side);
+ Paint brass{0xb68753,METAL},dark{0x24212a,METAL};
+ b.box(0,3.522f,.596f,8.936f,.214f,1.413f,dark);
+ b.box(0,3.531f,1.306f,8.956f,.135f,.032f,brass);
+ b.box(0,3.398f,1.271f,8.931f,.034f,.064f,{0x5079ff,PLAIN,1.737f});
+ b.box(0,3.393f,.36f,8.831f,.04f,.037f,{0xffd9a1,PLAIN,1.681f});
+ for(int j=0;j<52;j++)b.box((j-25.5f)*.169f,3.401f,.824f,.015f,.046f,.844f,brass);
+ for(float x:{-3.041f,-1.426f,0.f,1.426f,3.041f}){
+  vec3 q=b.at(x,3.355f,.837f);
+  m.tube(q,q+Y*.094f,.114f,.127f,dark,12);
+  m.circle(q-Y*.002f,b.r*.091f,b.n*.091f,brass,12);
+  m.circle(q-Y*.005f,b.r*.073f,b.n*.073f,{0xffe6c2,PLAIN,2.45f},12);
+ }
+ // Fit the bronze threshold grille to the public walking surface.
+ for(int j=0;j<13;j++){
+  float z=.176f+.036f*j;
+  auto p=[&](float x,float a){return db.floorPoint(b.at(x,0,a),.202f);};
+  m.quad(p(-1.134f,z),p(1.134f,z),p(1.134f,z+.036f),p(-1.134f,z+.036f),j%2?dark:brass);
+ }
  return m;
 }
 inline void hall(Mesh&m){
@@ -91,7 +146,7 @@ inline void screen(Mesh&m,vec3 a,vec3 b,float h,bool outside){
   vec3 post=joint+Y*(h*.5f);
   if(!outside||!i)m.box(post,r,outside?.053f:.064f,h,.079f,finish);
   else m.box(post,r,.012f,h,.018f,{0x798692,METAL});
-  m.pane(center+Y*(h*.5f),r*(pitch-.012f),Y*(h-.144f),{outside?0x536378u:0x394556u,47});
+  m.pane(center+Y*(h*.5f),r*(pitch-.012f),Y*(h-.144f),{outside?0x243442u:0x394556u,47,outside?2.f:1.f});
   if(outside){
    for(float y:{.19f,1.044f}){
     for(float side:{-1.f,1.f}){
@@ -119,31 +174,29 @@ inline void outer(Mesh&m){
  auto outline=terraceOutline();
  vector<vec3> plane;
  for(vec2 q:outline)plane.push_back(xyz(q));
- m.polygon(plane,{},{0x524953,Basalt});
+ m.polygon(plane,{},{0x6a6265,Deck});
  for(size_t i=1;i<plane.size();i++){
   vec3 a=plane[i],b=plane[(i+1)%plane.size()];
   screen(m,a,b,4.291f,true);
   m.box((a+b)*.5f-Y*.368f,unit(b-a),length(b-a),.762f,.241f,{0x3b4149,PLATE});
   for(float t=.144f;t<1;t+=.28f)m.light(mix(a,b,t)+Y*.374f,{.261f,.129f,.068f},1.813f);
  }
- // Flush stone drainage bands run parallel to the cut faces. Both ends
- // are clipped to the chamfer, even at the last narrow panel.
- for(float z=front+.89f;z<rim-.26f;z+=.889f){
-  float half=min(width,corner-z)-.072f;
-  horizontal(m,{0,z},.002f,2*half,.021f,{0x19151c,Basalt});
- }
- for(float x=-16.023f;x<width-.354f;x+=1.78f){
-  float end=min(rim,corner-abs(x))-.076f;
-  horizontal(m,{x,.5f*(end+front)},.002f,.017f,end-front,{0x201c22,Basalt});
- }
+
 }
 inline void shell(Mesh&m,int quality){
  horizontal(m,{0,.5f*(back+front)},-.007f,width*2,front-back,gold);
  horizontal(m,{liftX,.5f*(liftZ+back)},0,3.722f,back-liftZ,black);
  cells({-width,back},{width,front},24,11,1663231u,[&](const Cell&c){
   RNG r(c.id);
-  auto tint=Paint(black.c*r.range(.813f,1.123f),Black);
-  profile(m,c,{},X,Z,Y,{{-.004f,.995f,gold},{0,.988f,gold},{0,0,tint}});
+  auto tint=Paint(black.c*r.range(.813f,1.123f),Inlay);
+  // Distance to the cut edge is affine on each triangle. A fragment
+  // footprint can integrate the actual 8 mm brass joint at any angle.
+  c.pairs([&](vec2 a,vec2 b){
+   float altitude=abs(dot(vec2(b.y-a.y,a.x-b.x),a-c.center))/length(b-a);
+   u32 j=m.v.size();
+   m.vertex(xyz(a),Y,{0,0},tint);m.vertex(xyz(b),Y,{0,0},tint);
+   m.vertex(xyz(c.center),Y,{altitude,0},tint);m.idx.insert(m.idx.end(),{j,j+1,j+2});
+  });
  });
  ceiling(m,quality);
  for(auto c:columns)pillar(m,c,quality);

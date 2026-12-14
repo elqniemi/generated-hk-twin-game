@@ -92,7 +92,7 @@ struct Explore{
   player.pitch=.089f;rail.clock=r.time=68.38f;publishTraffic();
  }
  bool lowerLift()const{
-  return player.mode==-1&&!player.flying&&dist(player.p,ozone::origin)<68.f&&distance(player.p,ozone::street())<3.12f;
+  return player.mode==-1&&!player.flying&&ozone::atStreetLift(player.p);
  }
  void visitOzone(bool street=false,bool transfer=false){
   city.ozoneBar.guest.rise(player);

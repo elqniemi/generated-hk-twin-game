@@ -23,6 +23,13 @@ inline bool atLift(vec3 p){return abs(p.y-level)<1.9f&&dist(p,lift())<2.25f;}
 // connection represents the hotel's transfer through the sky lobby.
 inline vec3 street(){return db.floorPoint({-498.72f,0,1749.92f},.179f);}
 inline float streetYaw(){return 1.457f;}
+inline vec3 threshold(){return street()+forward(streetYaw())*3.337f;}
+inline bool atStreetLift(vec3 p){
+ if(dist(p,origin)>68.f)return false;
+ auto v=p-threshold(),inward=forward(streetYaw());
+ float depth=-dot(v,inward);
+ return abs(v.y)<.671f&&depth>.04f&&depth<3.726f&&abs(dot(v,rightOf(inward)))<2.324f;
+}
 inline bool inside(vec3 p){
  if(p.y<level-.318f||p.y>level+6.84f)return false;
  auto v=local(p);

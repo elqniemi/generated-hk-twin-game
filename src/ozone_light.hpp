@@ -114,7 +114,7 @@ struct LoungeLight {
  // Reflect about y=0 before applying the view matrix. Furniture and
  // figures move across a polished floor without a second city submission.
  void planar(Renderer&r,const GPU&scene,const GPU&people,vec3 eye,const mat4&vp){
-  float scale=r.quality==3?.56f:r.quality==2?.415f:.293f;
+  float scale=r.quality==3?.672f:r.quality==2?.512f:.331f;
   int width=max(16,int(r.w*scale)),height=max(16,int(r.h*scale));
   glActiveTexture(GL_TEXTURE7);
   if(!floor||w!=width||h!=height){

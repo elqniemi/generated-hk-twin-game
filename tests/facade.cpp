@@ -265,7 +265,7 @@ void serviceDetails(){
  };
  // These notices are read at walking distance. Do not silently substitute
  // '?' for a Traditional Chinese glyph when regenerating the local atlas.
- for(auto code:utf8("貨物出入請勿泊車消防入水喉今日休息大廈通告送貨時間水錶私人地方通告告示電器維修裝修工程專業清潔冷氣安裝紙皮回收"))
+ for(auto code:utf8("貨物出入請勿泊車消防入水掣今日休息大廈通告送貨時間水錶私人地方通告告示電器維修裝修工程專業清潔冷氣安裝紙皮回收"))
   require(db.glyphs.count(code),"missing lane lettering");
  for(u32 id=0;id<96;id++)for(float w:{1.427f,2.748f,7.316f}){
   Mesh first,second;

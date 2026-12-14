@@ -80,7 +80,7 @@ struct Fittings : ultra_street::Bench {
    float px=x+s*(w-.051f)*.25f,d=(w-.064f)*.5f;
    m.rect(at(px,y,.072f),r*d,Y*.427f,{0xe9ebdb,PLASTER},{.14f,.22f},{.376f,.382f});
    label(px,y+.084f,.075f,d-.067f,.058f,"F.S. INLET",0x452920,0);
-   label(px,y+.007f,.075f,d-.061f,.063f,"消防入水喉",0x762d23,0);
+   label(px,y+.007f,.075f,d-.061f,.063f,"消防入水掣",0x762d23,0);
    face(px,y-.106f,.075f,.094f,.043f,steel);
    face(px,y-.103f,.077f,.072f,.028f,seam);
    face(px,y-.09f,.079f,.074f,.008f,edge);

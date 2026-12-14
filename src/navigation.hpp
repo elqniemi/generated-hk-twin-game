@@ -316,6 +316,9 @@ struct Walker{
   }return false;
  }
  bool supports(City&city,vec3 q,float&y,int&next,float&stance){
+  if(mode==-1){
+   if(ozone::inside(p)){next=-1;y=ozone::level;return ozone::clear(q);}
+  }
   float ground=city.surfaceHeight(q);float current=p.y;
   if(mode==-1&&!surface::trackMap().support(p,q,ground))return false;
   if(mode==-1&&lkf::blocked(q)&&!lkf::blocked(p))return false;

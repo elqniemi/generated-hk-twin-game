@@ -22,6 +22,7 @@
 #include "times_square.hpp"
 #include "temple_street.hpp"
 #include "surface_world.hpp"
+#include "ozone.hpp"
 #include "street_light.hpp"
 #include "shop_street.hpp"
 #include "pedestrian_clearance.hpp"
@@ -625,5 +626,12 @@ struct City{
   }
   for(auto g:portals)r.draw(*g);
   tunnels.draw(r);
+  if(!below){
+   ozoneBar.render(r,crowd);
+   if(ozone::inside(c.eye)){
+    r.streetRain=ozone::terrace(c.eye);
+    r.covered=!r.streetRain;
+   }
+  }
  }
 };

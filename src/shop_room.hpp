@@ -220,7 +220,7 @@ struct RoomMesh {
   box(x,head+.046f,-.062f,.243f,.063f,.051f,edge);
   box(x+.084f,head+.042f,-.09f,.016f,.011f,.006f,{0x65ce77,PLAIN,1.127f});
   if(h>head+.11f){
-   m.pane(p(x,(h+head+.09f)*.5f,.016f),v.r*v.gap,Y*(h-head-.09f),{0x8caaad,47});
+   m.pane(p(x,(h+head+.09f)*.5f,.016f),v.r*v.gap,Y*(h-head-.09f),{0x8caaad,47,-1});
    box(x,h-.082f,.186f,v.gap*.63f,.143f,.084f,{0x006a48,PLAIN,.317f});
    m.text(p(x,h-.082f,.233f),-v.r,Y,.105f,"出口  EXIT",{0xebf9e3,LABEL,.95f},v.gap*.54f);
    m.text(p(x,h-.082f,.139f),v.r,Y,.103f,v.seven?"24 HOURS":"WELCOME",{0xdbf8de,LABEL,.838f},v.gap*.523f);
@@ -234,7 +234,7 @@ struct RoomMesh {
    box(x+s*(v.gap*.5f+.026f),h*.5f,.006f,.049f,h,.063f,metal);
    box(x0,-.116f,.003f,side,.446f,.098f,{0x766e61,STONE});
    box(x0,.124f,.004f,side,.079f,.081f,metal);
-   m.pane(p(x0,(h+.15f)*.5f,.011f),v.r*(side-.041f),Y*(h-.15f),{0x91aaac,47});
+   m.pane(p(x0,(h+.15f)*.5f,.011f),v.r*(side-.041f),Y*(h-.15f),{0x91aaac,47,-1});
    safety(x0,side-.114f,-.008f);
    if(v.trade==Grocery||v.food())box(x0,.378f,-.008f,side-.112f,.046f,.008f,belt);
    if(v.seven){
@@ -269,7 +269,7 @@ struct RoomMesh {
   for(float s:{-1.f,1.f}){
    if(single&&s!=single)continue;
    float x=v.door+s*w*((single?0.f:.5f)+opening);
-   m.pane(p(x,y,z),v.r*(w-.027f),Y*(h-.084f),{0x90b2ad,47});
+   m.pane(p(x,y,z),v.r*(w-.027f),Y*(h-.084f),{0x90b2ad,47,-1});
    for(float side:{-1.f,1.f}){
     box(x+side*(w-.027f)*.5f,y,z,.026f,h,.045f,metal);
     box(x+side*(w-.005f)*.5f,y,z,.007f,h,.037f,edge);

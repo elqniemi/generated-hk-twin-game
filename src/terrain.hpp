@@ -277,7 +277,7 @@ void streetlight(Mesh&m,vec3 p,vec3 n,bool on,float height=6.3f){
  m.bar(p+Y*(height-.48f),a,.065f,.069f,chrome);
  m.box(a,r,.34f,.16f,.92f,chrome);
  m.box(a-Y*.098f,r,.266f,.052f,.79f,on?Paint(0xffe6ad,PLAIN,1.55f):chrome);
- if(on)m.light(a-Y*.28f,vec3(2.1,1.55,.93),12);
+ if(on)m.streetLamp(a-Y*.28f,vec3(2.1,1.55,.93),15.5f,n);
 }
 void roadSign(Mesh&m,vec3 p,vec3 r,const string&name){
  if(name.empty())return;

@@ -7,7 +7,9 @@ from argparse import ArgumentParser
 import base64
 import json
 from pathlib import Path
+import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qsl
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,11 +153,29 @@ def native_scenes():
     return '\n'.join(data)+'\n'
 
 
+def encode(image, name, gallery=GALLERY):
+    """Make two WebPs directly from one lossless framebuffer capture."""
+    converter = shutil.which('magick') or shutil.which('convert')
+    if not converter:
+        raise RuntimeError('ImageMagick with WebP support is required for new guide pictures')
+    gallery.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=gallery) as tmp:
+        large = Path(tmp)/(name+'.webp')
+        small = Path(tmp)/(name+'-thumb.webp')
+        subprocess.run([converter,image,'-strip','-define','webp:method=5',
+                        '-define','webp:use-sharp-yuv=true','-quality','90','-write',large,
+                        '-resize','288x162','-quality','83',small],check=True)
+        for picture in (large,small):
+            if picture.read_bytes()[8:12] != b'WEBP':
+                raise ValueError(f'Cannot encode {name} as WebP')
+            picture.replace(gallery/picture.name)
+
+
 def capture(binary, selected, missing_only):
     GALLERY.mkdir(parents=True, exist_ok=True)
     for name, category, title, zh, label, query, note in SCENES:
-        image = GALLERY/(name+'.jpg')
-        if selected and name not in selected or missing_only and image.is_file():
+        existing = all((GALLERY/(name+s)).is_file() for s in ('.webp','-thumb.webp'))
+        if selected and name not in selected or missing_only and existing:
             continue
         print('Capturing', title, flush=True)
         # Show the middle of the filmed shot on the guide card. The
@@ -163,27 +183,33 @@ def capture(binary, selected, missing_only):
         start = ['--scene',name]
         if name == 'nathan':
             start += arguments('surface-time=453.5&yaw=-.089&pitch=-.055&fov=47&focus=glass')
-        cmd = [binary.resolve(), '--no-hud','--mute','--quality','3','--samples','5',
-               '--size','1440','810',*start,'--capture',image]
-        subprocess.run(cmd,cwd=ROOT,check=True)
-        if not image.read_bytes().startswith(b'\xff\xd8'):
-            raise RuntimeError(f'No capture for {title}')
+        with TemporaryDirectory() as tmp:
+            image = Path(tmp)/'frame.png'
+            cmd = [binary.resolve(), '--no-hud','--mute','--quality','3','--samples','5',
+                   '--size','1440','810',*start,'--capture',image]
+            subprocess.run(cmd,cwd=ROOT,check=True)
+            encode(image,name)
 
 
 def render(hosted=False):
     def inline(file, mime):
         return f'data:{mime};base64,'+base64.b64encode(file.read_bytes()).decode('ascii')
-    cards = []
-    for row in SCENES:
+    cards, pictures = [], []
+    for i, row in enumerate(SCENES):
         item = dict(zip(('id','section','title','zh','caption','query','note'),row))
-        item['picture'] = inline(GALLERY/(row[0]+'.jpg'),'image/jpeg')
+        item['thumb'] = inline(GALLERY/(row[0]+'-thumb.webp'),'image/webp')
+        image = inline(GALLERY/(row[0]+'.webp'),'image/webp')
+        # A partial response already contains all the routes and controls.
+        # Install full-size images as the parser reaches them, one at a time.
+        pictures.append(f'<script>installPhoto({i},"{image}")</script>')
         cards.append(item)
     template = (ROOT/'web/walks.html').read_text(encoding='utf-8')
     if hosted:
         template = template.replace(' Keep this guide beside <b>Harbour.html</b> for offline play.', '')
     template = template.replace('@launcher@','./' if hosted else 'Harbour.html')
     data = json.dumps(cards,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
-    return template.replace('@scenes@',data).replace('@icon@',inline(ROOT/'assets/icon.svg','image/svg+xml')).encode()
+    template = template.replace('@pictures@','\n'.join(pictures)).replace('@scenes@',data)
+    return template.replace('@icon@',inline(ROOT/'assets/icon.svg','image/svg+xml')).encode()
 
 
 if __name__ == '__main__':

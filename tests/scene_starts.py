@@ -16,7 +16,8 @@ assert ids == [row[0] for row in SCENES]
 assert ids[:3] == ['harbour', 'nathan', 'uphill'] and len(ids) == len(set(ids)) == 33
 for name in ids:
     assert guide.count('| `'+name+'` |') == 1, name
-    assert (GALLERY/(name+'.jpg')).read_bytes().startswith(b'\xff\xd8'), name
+    for suffix in ('.webp','-thumb.webp'):
+        assert (GALLERY/(name+suffix)).read_bytes()[8:12] == b'WEBP', name
     # Consume both earlier options and later overrides outside the shortcut.
     subprocess.run([game, '--mute', '--scene', name, '--quality', '3', '--film80', '--help'],
                    stdout=subprocess.DEVNULL, check=True)

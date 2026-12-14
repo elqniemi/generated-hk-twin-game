@@ -3,7 +3,7 @@
 const {chromium}=require('playwright-core')
 const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
-const {mkdirSync}=require('node:fs')
+const {mkdirSync,readFileSync}=require('node:fs')
 const assert=require('node:assert/strict')
 const file=resolve(process.argv[2]||'dist/Harbour-Walks.html')
 const folder=resolve(process.argv[3]||'shots/walks')
@@ -16,6 +16,19 @@ async function test(){
   const errors=[]
   page.on('pageerror',e=>errors.push(String(e).slice(0,200)))
   page.on('request',req=>{if(/^https?:/.test(req.url()))errors.push('External resource')})
+  const contents=readFileSync(file,'utf8')
+  const prefix=contents.indexOf('<script>installPhoto(')
+  assert.ok(prefix>0&&Buffer.byteLength(contents.slice(0,prefix))<640*1024,
+            'The menu and route controls must arrive before the full gallery')
+  // Stop before any large photograph. The selector must already work
+  // without a network round trip, including the last route in the list.
+  await page.setContent(contents.slice(0,prefix)+'</body></html>')
+  await page.locator('button.item').last().click()
+  assert.equal(await page.locator('.item[aria-pressed=true]').getAttribute('value'),'shop')
+  assert.ok(await page.locator('#photograph').evaluate(async img=>{
+   await img.decode()
+   return img.naturalWidth===288&&img.naturalHeight===162
+  }))
   await page.goto(pathToFileURL(file).href)
   const shot=async label=>page.screenshot({path:join(folder,label+'.png')})
   const title=()=>page.locator('#title').textContent()
@@ -23,6 +36,10 @@ async function test(){
   const rows=page.locator('button.item')
   const active=()=>page.locator('.item[aria-pressed=true]').getAttribute('value')
   assert.equal(await rows.count(),33)
+  assert.ok(await rows.locator('img').evaluateAll(async images=>{
+   await Promise.all(images.map(image=>image.decode()))
+   return images.every(image=>image.naturalWidth===288&&image.naturalHeight===162)
+  }))
   assert.equal(await title(),'Victoria Harbour')
   assert.equal((await launch()).searchParams.get('weather'),'0')
   await shot('desktop')
@@ -55,8 +72,13 @@ async function test(){
    urls.add(link.search)
   }
   assert.equal(urls.size,33)
+  await page.selectOption('#lens','bodycam')
   await page.getByRole('button',{name:'Film',exact:true}).click()
   assert.equal(await rows.count(),12)
+  for(let shot=0;shot<12;shot++){
+   await rows.nth(shot).click()
+   assert.equal((await launch()).searchParams.get('lens'),'film80')
+  }
   await rows.nth(3).click()
   assert.equal(await active(),'nathan')
   assert.equal((await launch()).searchParams.get('surface'),'bus-2-2')
@@ -65,7 +87,12 @@ async function test(){
   assert.equal((await launch()).searchParams.has('focus'),false)
   assert.equal(await rows.nth(3).locator('.number').textContent(),'0:33')
   await shot('nathan')
+  await page.selectOption('#lens','')
+  await rows.nth(4).click()
+  assert.equal((await launch()).searchParams.get('lens'),null)
   await page.getByRole('button',{name:'All',exact:true}).click()
+  assert.equal((await launch()).searchParams.get('lens'),'bodycam')
+  await page.selectOption('#lens','')
   await rows.last().click()
   await page.locator('#next').click()
   assert.equal(await title(),'Victoria Harbour')

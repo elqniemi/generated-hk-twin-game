@@ -230,7 +230,8 @@ const reel={minibus:'0:00',seven:'0:05',street:'0:28',nathan:'0:33',tram:'0:43',
 const $=id=>document.getElementById(id)
 const launcher=$('play').getAttribute('href')
 const tabs=Array.from(document.querySelectorAll('nav button'))
-let current=0,visible=[],rows=[],manualLens=false
+const lenses={explore:'',film:'film80'}
+let current=0,visible=[],rows=[],mode='explore'
 function launch(){
  const scene=scenes[current],lens=$('lens').value
  $('play').href=launcher+'?'+scene.query+(lens?'&lens='+lens:'')
@@ -238,7 +239,7 @@ function launch(){
 function choose(index,focus=false,mark=true){
  current=index
  const scene=scenes[index]
- $('photograph').src=scene.picture
+ $('photograph').src=scene.picture||scene.thumb
  $('photograph').style.objectPosition=scene.id==='harbour'?'74% center':'center'
  for(const key of ['title','zh','note'])$(key).textContent=scene[key]
  for(const row of rows)row.setAttribute('aria-pressed',String(row.value===scene.id))
@@ -258,7 +259,8 @@ function filter(section,index=current,mark=false){
  rows=[]
  const stack=document.createDocumentFragment()
  const film=section==='Film'
- if(!manualLens)$('lens').value=film?'film80':''
+ mode=film?'film':'explore'
+ $('lens').value=lenses[mode]
  const order=film?Object.keys(reel).map(id=>scenes.findIndex(s=>s.id===id)):scenes.map((s,i)=>i)
  order.forEach(i=>{
   const s=scenes[i]
@@ -268,7 +270,7 @@ function filter(section,index=current,mark=false){
   row.className=film?'item film':'item'
   row.value=s.id
   row.innerHTML='<img alt=""><span><strong></strong><small></small></span><span class="number" aria-hidden="true"></span>'
-  row.querySelector('img').src=s.picture
+  row.querySelector('img').src=s.thumb
   row.querySelector('strong').textContent=s.title
   row.querySelector('small').textContent=s.caption
   row.querySelector('.number').textContent=film?reel[s.id]:String(i+1).padStart(2,'0')
@@ -286,7 +288,7 @@ function move(by,focus=false){
 for(const button of tabs)button.addEventListener('click',()=>filter(button.textContent,-1,true))
 $('next').onclick=()=>move(1)
 $('prev').onclick=()=>move(-1)
-$('lens').onchange=()=>{manualLens=true;launch()}
+$('lens').onchange=()=>{lenses[mode]=$('lens').value;launch()}
 $('tools').onclick=()=>$('help').showModal()
 $('close').onclick=()=>$('help').close()
 $('help').addEventListener('click',event=>{
@@ -306,6 +308,12 @@ document.addEventListener('keydown',e=>{
 const restore=()=>filter('All',scenes.findIndex(s=>s.id===location.hash.slice(1)))
 addEventListener('hashchange',restore)
 restore()
+function installPhoto(i,url){
+ scenes[i].picture=url
+ if(current===i)$('photograph').src=url
+ document.currentScript.remove()
+}
 </script>
+@pictures@
 </body>
 </html>

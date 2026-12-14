@@ -73,7 +73,7 @@ Use **Y → 5** from the street. Select **STAR**, **CC** or **PC** with the arro
 
 The gameplay walk lasts 51.5 seconds at 1920 × 1080 and 30 frames per second. It follows Mong Kok, 7-Eleven, the hillside steps, escalator 19E and the Central gates. After a wide harbour view, it follows the Star Ferry deck and wake, the Ozone counter and the terrace. The on-foot sections use Body cam. The wide views use Eyes. The sound comes from the game.
 
-Run from the repository root with a built native client and FFmpeg. Use `xvfb-run -a` before the Python commands that launch the game on headless Linux.
+Run from the repository root with a built native client and FFmpeg. Use `xvfb-run -a` before the Python commands that launch the game on headless Linux. New gallery captures also need ImageMagick with WebP support. A capture produces a 1440 × 810 view and a 288 × 162 menu image from the same uncompressed frame. The guide loads the route list and small pictures first, then upgrades the selected view as larger pictures arrive. Everything stays in one offline HTML file.
 
 ```sh
 python3 tools/walks.py --check-native

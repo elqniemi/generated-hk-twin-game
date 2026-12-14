@@ -598,6 +598,14 @@ void main(){
  }else if(M==18){
   rough=.26;vec3 r=reflect(-v,n);
   albedo*=.69+.38*abs(r.y)+.17*sin(r.y*15.);
+  if(E<-.5){
+   // Fluted aluminium tread. The UV origin travels with its pallet.
+   // Attenuate the ribs as soon as the grooves become subpixel.
+   float x=uv.x*125.,clear=1.-smoothstep(.19,.62,fwidth(x));
+   float ridge=cos(6.283185*x);
+   albedo*=.89+clear*(.35*ridge+.064*cos(12.56637*x));
+   rough=.45-clear*.16*ridge;emit=0.;
+  }
  }else if(M==19){
   float a=texture(letters,uv).r;
   if(a<.46)discard;

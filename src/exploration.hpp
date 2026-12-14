@@ -759,6 +759,7 @@ struct Explore{
    int previous=player.mode;
    city.stores.automaticDoors=automaticDoors;
    if(!player.flying&&player.mode==-1&&city.stores.tick(player.p,dt))sound.tone=1;
+   player.conveyor.time=double(r.time)+r.timeError-dt;
    drive.walk(city,player,in,dt);discover();
    if(player.mode==-1&&!player.flying&&in.fwd>.12f){
     // Crossing the open boarding line is also a physical way aboard.

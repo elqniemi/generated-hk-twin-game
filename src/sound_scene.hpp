@@ -1,6 +1,7 @@
 #pragma once
 #include "macchina_layout.hpp"
 #include "pavement.hpp"
+#include "hillside.hpp"
 #include "traffic.hpp"
 #include <atomic>
 
@@ -361,6 +362,11 @@ struct Listener {
    if(pl.mode>=0)concourse(s,game.city,pl.mode,p,right);
   }else{
    surroundings(game.city,habitat,p);
+   if(hillside::direction&&hillside::nearby(p))for(auto&m:hillside::line().machines){
+    auto delta=m.point(clamp(m.along(p),0.f,m.run))-p;
+    float level=nearLevel(length(delta)+abs(delta.y)*3,12.f);
+    if(level>s.escalator){s.escalator=level;s.escalatorPan=panOf(delta,right);}
+   }
    s.floor=pl.mode==-3?Floor::Deck:pl.mode==-4?Floor::Asphalt:underfoot(game.city,p);
    s.hill=max(green,smoothstep(42.f,165.f,p.y))*(1-.63f*road);
    s.water=shore;

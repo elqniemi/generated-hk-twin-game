@@ -204,7 +204,13 @@ void main(){
  }else if(M==17||M==18||M==28||M==48){
   float y=abs(reflect(-v,n).y);
   if(M==48){a=mix(C,vec3(.21+.55*y),.52);emit=.21;}
-  else if(M==18)a*=.62+.58*y;
+  else if(M==18){
+   a*=.62+.58*y;
+   if(E<-.5){
+    float x=uv.x*125.;
+    a*=.89+.35*cos(6.283185*x)*(1.-smoothstep(.19,.62,fwidth(x)));emit=0.;
+   }
+  }
   else a=mix(a,vec3(.28,.39,.45)*(.56+.42*y),.56);
  }else if(transformed&&M==77){
   float edge=1.-clamp(dot(v,n),0.,1.);

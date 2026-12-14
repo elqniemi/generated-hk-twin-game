@@ -1,6 +1,7 @@
 #pragma once
 #include "pavement.hpp"
 #include "ferry_quay.hpp"
+#include "hillside.hpp"
 #include "quays.hpp"
 #include "surface_platforms.hpp"
 
@@ -71,7 +72,7 @@ struct Strip{
  bool covered()const{return tube()||((flags&8)&&!(flags&sheltered));}
  bool escalator()const{return type==8;}
  bool folded()const{return (flags&steelReturn)&&flight();}
- float thickness()const{return flags&steelReturn?.065f:.31f;}
+ float thickness()const{return flags&hillside::conveyor?.43f:flags&steelReturn?.065f:.31f;}
  // Flat entrance and landing pieces retain the same public access as
  // their parent stair or escalator, including pieces under a podium.
  bool podiumPath()const{
@@ -83,12 +84,14 @@ struct Strip{
  float run()const{return dist(a,b);}
  vec3 axis()const{return unit(horiz(b-a));}
  bool flight()const{
+  if(flags&hillside::conveyor)return true;
   float h=abs(b.y-a.y);
   return h>.20f&&((type==8||type==12||type==13)?h>.12f*run():type!=11&&h>.32f*run());
  }
  int count()const{return clamp(int(ceil(abs(b.y-a.y)/(escalator()?.184f:.159f))),1,256);}
  float height(float t)const{
   t=clamp(t,0.f,1.f);
+  if(flags&hillside::conveyor)return hillside::byId(id).level(t*run());
   if(flight()){
    float n=float(count());
    t=b.y>a.y?ceil(t*n-.00001f)/n:floor(t*n+.00001f)/n;
@@ -119,7 +122,7 @@ struct Strip{
   if(along<-.12f||along>run()+.12f||abs(dot(q-a,out(d))-bias)>half+.125f)return 1e6f;
   // Check the lowest tread above the head footprint, including
   // the lower of two adjacent steps at a folded steel nosing.
-  float dh=(folded()?height((along+(a.y<b.y?-.125f:.125f))/run()):foot(q,a,b).y)-q.y;
+  float dh=(flags&hillside::conveyor?height(along/run()):folded()?height((along+(a.y<b.y?-.125f:.125f))/run()):foot(q,a,b).y)-q.y;
   return dh<.48f?1e6f:dh;
  }
  // Clip a line in plan and against the actual inclined floor. A different
@@ -180,6 +183,7 @@ struct Gaps{
 
 struct Network{
  vector<Strip> strips;
+ vector<u32> driveBearings;
  map<Key,vector<u32>> tiles;
  vector<pair<vec3,vec3>> platformJoints;
  map<Key,vector<pair<vec3,float>>> railGrades;
@@ -768,6 +772,7 @@ struct Network{
 };
 }
 #include "subway_clearance.hpp"
+#include "hillside_links.hpp"
 namespace walkway {
 inline const Network& network(){
  static const Network index=[](){
@@ -775,7 +780,8 @@ inline const Network& network(){
   result.platformJoints=std::move(raw.platformJoints);
   result.fitSubways();
   auto winding=result.fitReturns();
-  result.fitRailClearance();result.fitHeadroom(winding);return result;
+  result.fitRailClearance();result.fitHeadroom(winding);
+  hillside::install(result);return result;
  }();
  return index;
 }

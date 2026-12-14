@@ -1,6 +1,7 @@
 #pragma once
 #include "terrain.hpp"
 #include "walkway_mesh.hpp"
+#include "hillside_mesh.hpp"
 #include "surface_platforms.hpp"
 #include "choi_hung_plan.hpp"
 struct Passages{
@@ -293,6 +294,9 @@ struct Passages{
    float w=2*s.half,l=s.run();
    auto&g=s.tube()?subways:elevated;
    auto&m=g.get(p);
+   if(s.flags&hillside::conveyor){
+    hillside::fixed(hillside::byId(s.id),m,g,barriers);continue;
+   }
    auto near=net.neighbours(s);
    if((!s.tube()&&s.podiumPath())||(s.tube()&&(s.flags&48))){
     // Building ownership follows the block, not the walkway tile.
@@ -361,7 +365,7 @@ struct Passages{
     if(s.covered()&&t.interval(a,b,s.half,.05f,-3.56f,-.79f,x,y))
      ceiling.exclude(t,3.54f,-.72f);
     if(!overlaps&&!t.interval(a,b,s.half,0,t.portal()?-1.75f:-.8f,2.4f,x,y))continue;
-    bool prefer=t.portal()||(s.flight()!=t.flight()?t.flight():i>j);
+    bool prefer=t.portal()||(t.flags&hillside::conveyor)||(s.flight()!=t.flight()?t.flight():i>j);
     if(prefer){
      if(s.tube()&&t.tube())subwayJoint(m,deck,t);
      floor.exclude(t,t.portal()?1.75f:.42f,t.portal()||t.flight()?2.45f:.61f);

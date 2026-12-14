@@ -237,11 +237,13 @@ inline bool stationRail(const Metro&m,vec3 p,vec3 q){
 }
 }
 #include "motion.hpp"
+#include "hillside_motion.hpp"
 struct Controls{
  float fwd=0,strafe=0,vertical=0;bool sprint=false,super=false,duck=false,jump=false,walk=false;
 };
 struct Walker{
  Motion motion;
+ hillside::Ride conveyor;
  // -1 street, -2 public subway, -3 footbridge, -4 road deck, nonnegative station index.
  vec3 p{},v{};int mode=-1;
  float yaw=3,pitch=.055f,fall=0,jump=0,impact=0,slide=0,eyeH=1.66f,phase=0,lean=0,fov=0;
@@ -316,6 +318,7 @@ struct Walker{
   }return false;
  }
  bool supports(City&city,vec3 q,float&y,int&next,float&stance){
+  if(int held=conveyor.support(p,q,mode,y)){next=-3;return held>0;}
   if(mode==-1){
    if(ozone::inside(p)){next=-1;y=ozone::level;return ozone::clear(q);}
    if(ferry::pierBlocked(p,q))return false;
@@ -493,7 +496,7 @@ struct Walker{
    // Use the finite tread or ramp rectangle. Clamped feet on a
    // centreline alone create semicircular invisible decks at every end.
    for(u32 index:t->bridges.decks){
-    auto&s=spans[index];
+    auto&s=spans[index];if(s.flags&hillside::conveyor)continue;
     if(min(s.a.y,s.b.y)>current+.62f||max(s.a.y,s.b.y)<current-.62f)continue;
     if(s.flags&48){
      if(s.leaving(q,heading,ground))leaving=true;
@@ -622,6 +625,7 @@ struct Walker{
   int parts=max(1,int(ceil(length(horiz(delta))/.175f)));
   for(int j=1;j<=parts;j++){
    auto q=at(start+delta*(float(j)/parts),p.y+delta.y/parts);int next;float y;
+   if(mode==-3)conveyor.pass(p,q);
    if(!supports(city,q,y,next,stance)){p=start;mode=layer;return false;}
    p=at(q,y);mode=next;
   }
@@ -651,6 +655,7 @@ struct Walker{
   if(slide>0)v=(v+wish*dt*1.65f)*exp(-1.32f*dt);
   else v=mix(v,wish*speed,1.f-exp(-(grounded?length(wish)<.1f?17.f:11.f:3.4f)*dt));
   vec3 step=horiz(v)*dt;
+  conveyor.carry(p,mode,dt,jump==0);
   float before=p.y;
   if(length(step)>.00001f&&!move(city,step)){
    if(!move(city,X*step.x))v.x=0;
@@ -689,6 +694,7 @@ struct Walker{
     const auto&net=walkway::network();
     auto&near=net.near(key(p));
     bool onFlight=false;
+    if(mode==-3&&hillside::underfoot(p))room=min(room,2.117f);
     if(mode==-3)for(u32 j:near){
      auto&s=net.strips[j];float a,b;
      if(!s.portal()&&!s.tube()&&s.flight()&&s.interval(p,p,0,.016f,-.04f,.21f,a,b)){

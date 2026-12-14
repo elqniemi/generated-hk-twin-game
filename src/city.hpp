@@ -471,7 +471,7 @@ struct City{
   for(auto&w:people){
    if(drawn.size()>=size_t(quality==0?6:quality==1?13:quality==3?34:24))break;
    if(!w.inside){
-    if(!pedestrians::place(*this,cars,w))continue;
+    if(!pedestrians::place(*this,cars,w)||hillside::inMachinery(w.p))continue;
     w.dist=distance(eye,w.p);
     if(w.dist<.78f)continue;
    }
@@ -505,6 +505,7 @@ struct City{
    else contact(peopleMesh,w.p,w.d,.87f,1.304f);
   }
   if(c.interior<.01f){
+   hillside::moving(peopleMesh,crowd,c,double(time)+r.timeError,quality);
    ticketGates.draw(peopleMesh,c,time);
    times_square::plaza(peopleMesh,crowd,c,time,quality);
    choi_hung::practice(peopleMesh,crowd,c,time,quality);

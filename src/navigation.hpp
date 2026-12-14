@@ -548,6 +548,7 @@ struct Walker{
   for(auto&[k,t]:city.tiles){
    if(t->lod!=2||dist(q,center(k))>245)continue;
    if(next==-1&&t->bank.guarded(p,dest,head))return false;
+   if(mode==-1&&next==-1&&t->footway.blocks(t->posts.items,t->shopLimits,city.damage,p,dest,jump,head))return false;
    for(auto&bar:t->bridges.barriers)if(bar.blocks(p,dest,head))return false;
    // Check the underside separately from surface selection. A walking
    // player may pass below a high flight, but not through the low end.

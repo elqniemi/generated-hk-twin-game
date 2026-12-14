@@ -1,23 +1,11 @@
 #pragma once
 #include "shop_plan.hpp"
 #include "pavement.hpp"
+#include "footway_collision.hpp"
 
 namespace retail {
-// Checked at build time for each nearby entrance. Preserve a minimal
-// copy of hard landscaping before the source drawing is released.
-struct Obstruction {
- vec3 a,b;float radius;
-};
-inline vector<Obstruction> landscape(const streets::Map&survey){
- vector<Obstruction> limits;
- for(auto&f:survey.paths){
-  if(f.layer!=streets::Planter&&!(f.layer==streets::Fence&&f.type==2))continue;
-  for(size_t i=1;i<f.p.size();i++)limits.push_back({f.p[i-1],f.p[i],f.layer==streets::Planter?.23f:.1f});
- }
- for(auto&m:survey.marks)if(m.layer==streets::Tree)
-  limits.push_back({m.p,m.p,clamp(m.radius,.06f,.66f)});
- return limits;
-}
+// Only the accepted panels and trunks from the street solver are solid.
+using Obstruction=streets::Obstruction;
 
 // Project a complete segment into the doorway's rectangular approach.
 // A post or corner at either end matters as much as the centre.

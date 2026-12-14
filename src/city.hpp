@@ -29,6 +29,7 @@ struct Tile{
  streets::Map survey;quays::Strip bank;
  streets::PostBatch posts;
  vector<retail::Obstruction> shopLimits;
+ streets::FootwayCollision footway;
  unordered_map<size_t,vector<retail::Lot>> rentals;
  bool topsBuilt=false;
  unordered_map<size_t,roofs::Front> fronts;
@@ -128,9 +129,9 @@ struct Tile{
   if(lod>=2){
    surface::stops(fixtures,k,quality);
    props(grove);
-   streets::Build{survey,roadsGeo,fixtures,nearby,quality}.create(roads,&posts.items);
+   streets::Build{survey,roadsGeo,fixtures,nearby,quality}.create(roads,&posts.items,&shopLimits);
    posts.sync(damage,quality,true);
-   shopLimits=retail::landscape(survey);
+   footway.build(posts.items,shopLimits);
    survey.discardVectors();
   }
   natureTile(g,fixtures,k,lod);

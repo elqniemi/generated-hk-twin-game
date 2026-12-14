@@ -19,6 +19,21 @@ void topology(){
  require(!hit({-1,2.4f,80},.12f)&&hit({-1,2.4f,87},.12f),"height of projected sign");
 }
 
+void walker(){
+ vector<Post> posts={{{1,0,1},X,Lamp},Post::railing({3,0,-1},{3,0,2},true)};
+ vector<Obstruction> land={{{4,0,-1},{4,0,2},.16f,.66f},{{7,0,0},{7,0,0},.2f,9}};
+ FootwayCollision index;index.build(posts,land);
+ Damage damage;
+ auto blocked=[&](vec3 a,vec3 b,float jump=0.f){return index.blocks(posts,land,damage,a,b,jump,1.8f+jump);};
+ require(blocked({.6f,0,1},{.76f,0,1}),"walked through a post");
+ require(!blocked({.76f,0,1},{.67f,0,1}),"trapped by a streamed post");
+ require(!blocked({.6f,5,1},{.76f,5,1},2.f),"wrong storey");
+ require(blocked({2.7f,0,0},{2.85f,0,0}),"missed guard rail");
+ require(blocked({3.6f,0,0},{3.74f,0,0})&&!blocked({3.6f,0,0},{3.74f,0,0},.82f),"jump over planter");
+ require(blocked({6.52f,0,0},{6.67f,0,0}),"missed trunk");
+ damage.strike(posts[0],X,12.f,X);
+ require(!blocked({.6f,0,1},{.76f,0,1}),"sheared mast left an invisible obstacle");
+}
 void districts(bool all){
  size_t surveyed=0,kept=0,generated=0,protectedLanes=0,cutPanels=0,tiles=0;
  for(auto&entry:survey().index){
@@ -62,6 +77,19 @@ void districts(bool all){
    require(gap&&!cut.gaps.empty(),"fence crosses a lane");
    ++cutPanels;
   }
+  if(k==Key{3,-1}||k==Key{9,25}){
+   vector<Post> solids,drawn;
+   vector<Obstruction> observed,visual;
+   Layout{map,{}}.physical(ways,solids,observed);
+   Groups roads,fixtures,details;
+   Build{map,roads,fixtures,details,2}.create(ways,&drawn,&visual);
+   require(solids.size()==drawn.size()&&visual.size()==observed.size(),"physical and visible counts differ");
+   for(size_t i=0;i<observed.size();i++){
+    auto a=visual[i],b=observed[i];
+    require(a.a==b.a&&a.b==b.b&&a.radius==b.radius&&a.height==b.height,"invisible landscaping");
+   }
+   for(size_t i=0;i<solids.size();i++)require(solids[i].id()==drawn[i].id(),"invisible pole");
+  }
   if(k==Key{9,25}){
    auto p=std::find_if(posts.begin(),posts.end(),[](auto&o){return o.kind==CrossingPost&&dist(o.p,{1489.767f,0,4112.478f})<2.21f;});
    require(p!=posts.end()&&raised(map.atWorld(p->p)),"crossing post missed the kerb");
@@ -80,5 +108,5 @@ void districts(bool all){
 }
 }
 int main(int argc,char**argv){
- db.init();topology();districts(argc>1&&string(argv[1])=="--all");
+ db.init();topology();walker();districts(argc>1&&string(argv[1])=="--all");
 }

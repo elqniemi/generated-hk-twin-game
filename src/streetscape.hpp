@@ -1,6 +1,7 @@
 #pragma once
 #include "pavement.hpp"
 #include "lane_clearance.hpp"
+#include "footway_collision.hpp"
 #include "roadside.hpp"
 #include "walkway_mesh.hpp"
 #include "surface_platforms.hpp"
@@ -116,6 +117,30 @@ struct Layout {
   }
   return false;
  }
+ // A mapped sidewalk centreline has no information about kerb width.
+ // On measured paving, keep a fixed post if a person can still get by
+ // on either side. Never trade away an actual stair, deck or hiking line.
+ bool closesPath(vec3 p,float radius,bool measured)const{
+  if(!measured)return trailConflict(p,radius,false);
+  auto&field=scenery::local(p);
+  return field.test(p,radius,[&](const scenery::Span&s,vec3 nearest,float d2){
+   if(!s.walk()||d2>=sq(s.width(true)+radius)||!s.crosses(p,1.8f,nearest))return false;
+   if(s.kind==scenery::Deck||s.kind==scenery::Stair||
+      (s.kind==scenery::Path&&nature::habitat().ways.count(s.id)))return true;
+   auto axis=unit(horiz(s.b-s.a)),side=out(axis);
+   for(float sign:{-1.f,1.f}){
+    vec3 passing=p+side*(sign*(radius+.39f));
+    auto free=[&](vec3 q){
+     int type=map.atWorld(q);
+     if(!type)return abs(dot(q-nearest,side))<=s.half;
+     return raised(type)||type==9;
+    };
+    if(free(passing)&&free(passing+axis*.38f)&&free(passing-axis*.38f)&&
+       free(passing+side*(sign*.32f))&&!field.built(passing,.27f,1.84f))return false;
+   }
+   return true;
+  });
+ }
  template<class Emit> void panels(const Shape&f,Emit emit)const{
   for(size_t i=1;i<f.p.size();i++){
    auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.09f)continue;
@@ -140,7 +165,7 @@ struct Layout {
    }
   }
  }
- void posts(const vector<Feature>&ways,vector<Post>&result,Groups*geometry=nullptr,vector<vec3>*trees=nullptr)const{
+ void posts(const vector<Feature>&ways,vector<Post>&result,Groups*geometry=nullptr,vector<Obstruction>*limits=nullptr)const{
   LaneClearance lanes(key(map.origin),&map);
   // Fixed installations take priority. Nearby signal heads are allowed
   // to share one pole. Inferred fixtures use the remaining free space.
@@ -154,7 +179,7 @@ struct Layout {
   auto add=[&](Post item,bool surveyed=false){
    auto fit=[&](vec3 p){
     float size=item.radius();
-    if(inApproach(p,size+.04f)||trailConflict(p,size,surveyed))return false;
+    if(inApproach(p,size+.04f)||closesPath(p,size,surveyed))return false;
     if(surveyed){
      if(lanes.blocksTraffic(p,size,item.height()))return false;
     }else{
@@ -236,7 +261,7 @@ struct Layout {
        nature::Tree t0(trunk,f.id+int(t),h);
        if(!inApproach(trunk,.32f)&&!occupied(trunk,t0.radius)&&t0.fit()){
         if(geometry){auto&m=geometry->get(q,48);t0.crown(m,3);t0.detail(m,false);}
-        if(trees)trees->push_back(trunk);
+        if(limits)limits->push_back({trunk,trunk,t0.radius,h});
        }
       }
      }
@@ -255,6 +280,20 @@ struct Layout {
      }
     }
    }
+  }
+ }
+ // Produce the same filtered records for a collision-only neighbourhood.
+ // No fixture meshes or GPU context are needed for vehicle lookahead.
+ void physical(const vector<Feature>&ways,vector<Post>&items,vector<Obstruction>&limits){
+  reserveApproaches();
+  posts(ways,items,nullptr,&limits);
+  for(auto&f:map.paths)if((f.layer==Fence&&f.type==2)||f.layer==Planter)
+   panels(f,[&](vec3 p,vec3 q,vec3,bool){
+    limits.push_back({p,q,f.layer==Planter?.165f:.055f,f.layer==Planter?.65f:.95f});
+   });
+  for(auto&m:map.marks)if(m.layer==Tree&&allowTree(m)){
+   auto p=seat(m.p);
+   limits.push_back({p,p,clamp(m.radius,.041f,.66f),clamp(m.type*.25f,1.72f,28.f)});
   }
  }
 };
@@ -429,8 +468,11 @@ struct Build:Layout{
   for(float y:{.48f,.64f})m.bar(p+Y*y,q+Y*y,.114f,.172f,finish);
   m.bar(p+Y*.58f,q+Y*.58f,.149f,.077f,chrome);
  }
- void rail(const Shape&f){
-  panels(f,[&](vec3 p,vec3 q,vec3 axis,bool last){panel(p,q,axis,f,last);});
+ void rail(const Shape&f,vector<Obstruction>*limits){
+  panels(f,[&](vec3 p,vec3 q,vec3 axis,bool last){
+   panel(p,q,axis,f,last);
+   if(limits)limits->push_back({p,q,f.layer==Planter?.165f:.055f,f.layer==Planter?.65f:.95f});
+  });
  }
  void grating(const Mark&obs,const vector<Feature>&ways){
   auto p=seat(obs.p);
@@ -456,7 +498,7 @@ struct Build:Layout{
   for(int j=-4;j<=4;j++)cap(.061f*j,0,.011f,.21f,.035f,{0x656764,METAL});
   cap(0,0,.292f,.015f,.038f,{0x555758,METAL});
  }
- void planting(const Mark&f){
+ void planting(const Mark&f,vector<Obstruction>*limits){
   auto p=seat(f.p);
   auto&m=fixtures.get(p,22);
   float height=clamp(f.type*.25f,1.72f,28.f);
@@ -467,6 +509,7 @@ struct Build:Layout{
   if(f.species==2)t.fork=p+Y*(height*.64f);
   if(f.species==1)t.tint*=vec3(.85f,.94f,.87f);
   if(!t.fit(true))return;
+  if(limits)limits->push_back({p,p,t.radius,height});
   t.crown(m,2);
   if(quality>0)t.detail(close.get(p,15),quality>1&&map.counts[Tree]<108);
   if(raised(map.atPoint(p))){
@@ -520,11 +563,11 @@ struct Build:Layout{
    }
   }
  }
- void create(const vector<Feature>&ways,vector<Post>*batch=nullptr){
+ void create(const vector<Feature>&ways,vector<Post>*batch=nullptr,vector<Obstruction>*limits=nullptr){
   landFootways(ways);
   reserveApproaches();
   vector<Post> local;
-  posts(ways,batch?*batch:local,&fixtures);
+  posts(ways,batch?*batch:local,&fixtures,limits);
   for(auto&item:local){
    if(item.kind==Fence)item.grille(fixtures.get(item.p,18),close.get(item.p,11),quality,true);
    else item.build(fixtures.get(item.p,24),quality);
@@ -532,14 +575,14 @@ struct Build:Layout{
   for(auto&f:map.paths){
    if(f.layer<=3)patch(f);
    else if(f.layer==PaintLine||f.layer==YellowBox)line(f);
-   else if((f.layer==Fence&&f.type==2)||f.layer==Planter)rail(f);
+   else if((f.layer==Fence&&f.type==2)||f.layer==Planter)rail(f,limits);
   }
   for(auto&f:map.marks){
    if(f.layer==Tree&&inApproach(seat(f.p),f.radius+.28f))continue;
    switch(f.layer){
     case Arrow:symbol(f);break;
     case Drain:grating(f,ways);break;
-    case Tree:planting(f);break;
+    case Tree:planting(f,limits);break;
    }
   }
  }

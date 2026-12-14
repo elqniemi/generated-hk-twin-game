@@ -100,25 +100,13 @@ struct District {
  }
  void detail(Key k){
   detailed=true;survey.load(k);bank.load(k);loops=db.traffic.load(k);
-  auto fence=[&](vec3 a,vec3 b,float radius,float height){
-   float y=db.ground((a+b)*.5f);
-   walls.push_back({a,b,radius,y-.35f,y+height,true});
-  };
-  streets::Layout layout{survey,{}};
-  layout.reserveApproaches();
-  for(auto&f:survey.paths)if((f.layer==streets::Fence&&f.type==2)||f.layer==streets::Planter)
-   layout.panels(f,[&](vec3 a,vec3 b,vec3,bool){
-    fence(a,b,f.layer==streets::Fence?.055f:.165f,1.08f);
-   });
-  vector<vec3> trunks;
-  layout.posts(highways::load(k),posts,nullptr,&trunks);
-  for(auto q:trunks)fence(q,q,.16f,4.f);
+  vector<streets::Obstruction> fixed;
+  streets::Layout{survey,{}}.physical(highways::load(k),posts,fixed);
+  for(auto&o:fixed)
+   walls.push_back({o.a,o.b,o.radius,min(o.a.y,o.b.y)-.35f,max(o.a.y,o.b.y)+o.height,true});
   for(auto&post:posts)
    walls.push_back({post.p-post.halfSpan,post.p+post.halfSpan,post.radius(),
                     post.p.y-.18f,post.p.y+post.height(),true,&post});
-  for(auto&m:survey.marks)
-   if(m.layer==streets::Tree&&layout.allowTree(m))
-    fence(m.p,m.p,clamp(m.radius,.06f,.66f),4.f);
   survey.discardVectors();
  }
 };

@@ -22,15 +22,22 @@ async function test(){
   const launch=async()=>new URL(await page.locator('#play').evaluate(e=>e.href))
   const rows=page.locator('button.item')
   const active=()=>page.locator('.item[aria-pressed=true]').getAttribute('value')
-  assert.equal(await rows.count(),32)
+  assert.equal(await rows.count(),33)
   assert.equal(await title(),'Victoria Harbour')
   assert.equal((await launch()).searchParams.get('weather'),'0')
   await shot('desktop')
   const urls=new Set()
-  for(let i=0;i<32;i++){
+  for(let i=0;i<33;i++){
    await rows.nth(i).click()
    const id=await active()
    if(i<3)assert.equal(id,['harbour','nathan','uphill'][i])
+   if(id==='departure'){
+    const params=(await launch()).searchParams
+    assert.equal(params.get('surface'),'ferry-star-1')
+    assert.equal(params.get('view'),'1')
+    assert.equal(params.get('surface-time'),'81')
+    assert.equal(params.get('weather'),'0')
+   }
    if(id==='uphill'){
     const params=(await launch()).searchParams
     assert.ok(params.has('walk'))
@@ -47,7 +54,7 @@ async function test(){
    assert.ok(['ground','at','surface','place'].some(k=>link.searchParams.has(k)),id)
    urls.add(link.search)
   }
-  assert.equal(urls.size,32)
+  assert.equal(urls.size,33)
   await page.getByRole('button',{name:'Film',exact:true}).click()
   assert.equal(await rows.count(),12)
   await rows.nth(3).click()
@@ -99,7 +106,7 @@ async function test(){
    await page.locator('#close').click()
   }
   assert.deepEqual(errors,[])
-  console.log('32 local pictures, routes, filters, scene hashes, all lenses, keyboard, controls and five responsive sizes passed')
+  console.log('33 local pictures, routes, filters, scene hashes, all lenses, keyboard, controls and five responsive sizes passed')
  }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

@@ -12,6 +12,7 @@
 {"flight","Mid-Levels - Escalator 19E","--ground -1355.095 4300.315 -1.867 .132 --escalator up --weather 5 --walk --fov 76"},
 {"arcade","Central Pier 7 - Clock arcade","--ground -343.4012 3656.0453 .39318 .207 --weather 5 --time 4732.5 --fov 42 --walk"},
 {"star","Star Ferry - On deck","--surface ferry-star-1 --surface-ride --weather 0 --walk"},
+{"departure","Leaving Central - From the upper rail","--surface ferry-star-1 --surface-ride --surface-time 81 --car-view 1 --yaw 2.864 --pitch -.068 --fov 48 --weather 0 --walk"},
 {"ozone","Ozone - Level 118","--place ozone --weather 0 --walk"},
 {"terrace","ICC terrace - Harbour lights","--at -445.62 490 1765.25 -3.1 -.155 --weather 0 --fov 48 --walk"},
 {"gate","Central gates - Pier 7 to Kowloon","--ground -377.4 3577.28 -.031 -.084 --time 17 --weather 0 --walk"},

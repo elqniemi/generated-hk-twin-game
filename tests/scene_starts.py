@@ -13,7 +13,7 @@ guide = (root/'docs/walks.md').read_text(encoding='utf-8')
 output = subprocess.check_output([game, '--scenes'], encoding='utf-8')
 ids = [line.split('\t',1)[0] for line in output.splitlines()]
 assert ids == [row[0] for row in SCENES]
-assert ids[:3] == ['harbour', 'nathan', 'uphill'] and len(ids) == len(set(ids)) == 32
+assert ids[:3] == ['harbour', 'nathan', 'uphill'] and len(ids) == len(set(ids)) == 33
 for name in ids:
     assert guide.count('| `'+name+'` |') == 1, name
     assert (GALLERY/(name+'.jpg')).read_bytes().startswith(b'\xff\xd8'), name

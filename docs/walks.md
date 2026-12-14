@@ -59,6 +59,7 @@ Use **Y → 5** from the street. Select **STAR**, **CC** or **PC** with the arro
 | `gate` | Walk through the entrance beneath the canopy at Central Pier 7. Follow the yellow strip to the Star Ferry berth. |
 | `kowloon` | Start facing the Tsim Sha Tsui gates. Follow the rails to the gangway for Central. |
 | `star` | Start inside the Star Ferry. Walk past the wooden seats. Follow the aisle aft to the central stairs and climb towards the bow. |
+| `departure` | Look back from the upper rail 81 seconds into the trip. Follow Pier 7, the wheel and the lit office towers as the gap widens. Press **C** for the wake and **C** again to walk. |
 | `sailing` | See the night crossing from outside at the angle of the third photograph in the film. Move the mouse to orbit the boat. |
 | `wake` | Follow the wakes through the rain. Press **C** to return to the deck. |
 | `cheung` | Board the fast ferry from Central Pier 5. Walk the cabin and use **T** on the open section. |

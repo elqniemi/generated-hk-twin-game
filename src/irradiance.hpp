@@ -1,5 +1,6 @@
 #pragma once
 #include "mesh.hpp"
+#include "wall_base.hpp"
 
 // A small world-aligned diffuse transport volume. All coordinates here are
 // metres, with Y up. We trace between surfaces, never from the camera, so a
@@ -22,6 +23,7 @@ struct Irradiance {
  vector<u32> pixels;
  vector<Ray> rays;
  vector<float> tops;
+ WallBase pavement;
  int index(int x,int y,int z)const{return x+width*z+plane*y;}
  vec3 position(int x,int y,int z)const{return lower+vec3(x+.5f,y+.5f,z+.5f)*spacing;}
  bool valid(int x,int y,int z)const{
@@ -233,10 +235,15 @@ struct LightVolume {
   }
   if(pending&&job.advance(sun,direct,sky,cut?64:4)){
    glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_3D,texture);
+   // The final layer goes to the same texture in the same upload. Street
+   // and rain shaders clamp the light lookup to the last irradiance slice.
+   int layers=job.height+1;
+   job.pixels.resize(layers*job.plane);
+   job.pavement.encode(job.pixels.data()+job.height*job.plane,job.lower.y,job.span().y);
    if(allocatedWidth!=job.width){
-    glTexImage3D(GL_TEXTURE_3D,0,GL_RGBA8,job.width,job.width,job.height,0,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
+    glTexImage3D(GL_TEXTURE_3D,0,GL_RGBA8,job.width,job.width,layers,0,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
     allocatedWidth=job.width;
-   }else glTexSubImage3D(GL_TEXTURE_3D,0,0,0,0,job.width,job.width,job.height,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
+   }else glTexSubImage3D(GL_TEXTURE_3D,0,0,0,0,job.width,job.width,layers,GL_RGBA,GL_UNSIGNED_BYTE,job.pixels.data());
    minimum=job.lower;inverseExtent=1.f/job.span();anchor=job.centre;
    valid=true;pending=false;
   }

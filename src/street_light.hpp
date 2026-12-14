@@ -5,6 +5,7 @@
 // direct-light budget. Only static geometry contributes to the cache.
 template<class Town>
 void streetLight(Irradiance&v,const Town&city,float day){
+ v.pavement.begin(v.centre,v.width,[](vec3 p){return db.ground(p);});
  for(int z=0;z<v.width;z++)for(int x=0;x<v.width;x++){
   vec3 p=v.position(x,0,z);
   float ground=db.ground(p);
@@ -19,6 +20,7 @@ void streetLight(Irradiance&v,const Town&city,float day){
   for(vec3 p:f.p){lo=min(lo,p);hi=max(hi,p);}
   if(dist(v.centre,clamp(v.centre,lo,hi))>v.width*1.52f)continue;
   v.building(f.p,f.a,f.b,townscape::Finish(f).paint);
+  v.pavement.add(f.p,f.a,f.b);
   if(day<.92f)emitters.push_back(&f);
  }
  for(auto f:emitters)facadeEmission(v,*f,1.f-day);

@@ -5,6 +5,32 @@ static void require(bool value,const char*reason){
  if(!value)throw std::runtime_error(reason);
 }
 int main(){
+ {
+  WallBase base;
+  vec3 anchor(16016,8,-18432);
+  auto grade=[&](vec3 p){return 6.7f+.035f*(p.x-anchor.x)+.022f*(p.z-anchor.z);};
+  auto street=[&](vec3 offset){
+   base.begin(anchor+offset,48,grade);
+   base.add({anchor-Z*8.f,anchor+Z*8.f,anchor+Z*8.f-X*8.f,anchor-Z*8.f-X*8.f},2,32);
+   base.add({anchor+X*3.f+Z*8.f,anchor+X*3.f-Z*8.f,
+             anchor+X*6.f-Z*8.f,anchor+X*6.f+Z*8.f},12,32);
+   vector<u32> pixels(48*48);
+   base.encode(pixels.data(),-4,36);
+   auto sample=[&](int i,int j){
+    int x=i+24-int(offset.x),z=j+24-int(offset.z);
+    vec2 p=base.origin+vec2(x,z);
+    vec4 data=unpackUnorm4x8(pixels.at(x+z*48));
+    float ground=dot(vec2(data),vec2(256.f,1.f))/257.f*36.f-4.f;
+    require(abs(ground-grade(xyz(p)))<.0004f,"ground codec error");
+    return data;
+   };
+   auto left=sample(-1,0),right=sample(0,0),above=sample(3,0);
+   require(left.b<.5f&&right.b>.5f&&abs(right.b+left.b-1)<.01f,"wall distance lost its sign");
+   require(right.a>.63f&&above.a==0&&above.b==1,"overhead structure stained the pavement");
+   return right;
+  };
+  require(street({})==street({8,0,-8}),"wall contact shifted as probes recentered");
+ }
  Irradiance v;
  for(int q:{1,2,3}){
   vec3 world(16024,0,-18420);

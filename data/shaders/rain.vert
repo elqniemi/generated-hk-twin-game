@@ -53,6 +53,8 @@ void main(){
  vec3 uvw=(eye+p-volumeOrigin)*volumeScale;
  vec3 edge=min(uvw,1.-uvw);
  if(day<.57&&min(edge.x,min(edge.y,edge.z))>.02){
+  float depth=float(textureSize(probeField,0).z);
+  uvw.y=min(uvw.y*(depth-1.),depth-1.5)/depth;
   vec4 light=textureLod(probeField,uvw.xzy,0.);
   reflected+=light.rgb*1.41;
  }

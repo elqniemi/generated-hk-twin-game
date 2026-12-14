@@ -59,9 +59,64 @@ vec4 bouncedLight(vec3 n){
  vec3 edge=min(uvw,1.-uvw);
  float fade=smoothstep(.02,.19,min(edge.x,min(edge.y,edge.z)));
  if(fade==0.)return vec4(0.);
+ // The top plane contains a local grade survey. Keep even the highest
+ // irradiance sample a half texel inside the last light plane.
+ float depth=float(textureSize(probeField,0).z);
+ uvw.y=min(uvw.y*(depth-1.),depth-1.5)/depth;
  vec4 sampleLight=textureLod(probeField,uvw.xzy,0.);
  vec3 rgb=sampleLight.rgb/max(.075,sampleLight.a);
  return vec4(rgb*rgb,fade*smoothstep(.055,.41,sampleLight.a));
+}
+// A 1 m lattice, anchored to the same streets as the light field. Linear
+// interpolation of the signed wall distance gives a much narrower shadow
+// than a mask. The wall is still present when it falls outside the frame.
+float wallFoot(float range,bool horizontal,inout vec3 colour,inout float rough,inout float shine){
+ vec2 local=(P.xz-volumeOrigin.xz)*volumeScale.xz*2.-1.;
+ float strength=(1.-smoothstep(8.,15.,range))*
+                (1.-smoothstep(.42,.49,max(abs(local.x),abs(local.y))));
+ if(strength<=0.)return 1.;
+ vec4 survey=textureLod(probeField,vec3(local+.5,1.),0.);
+ float level=dot(survey.rg,vec2(256.,1.))/257.;
+ if(level<.003||level>.997)return 1.;
+ float height=P.y-volumeOrigin.y-level/volumeScale.y;
+ float offset=survey.b*4.-2.;
+ float recess=survey.a;
+ // Ignore roofs, elevated walkways, platforms and the face of the next
+ // building across the lane. A recessed door can lie inside the outline.
+ if(horizontal){
+  strength*=1.-smoothstep(.29,.64,abs(height));
+  if(strength<=0.||offset>1.55)return 1.;
+  float gap=max(0.,offset-.058);
+  float toe=1.-smoothstep(.006,.29,gap);
+  float edge=1.-smoothstep(.08,1.24,gap);
+  vec2 q=P.xz+seed*.4;
+  float dirt=texture(surfaces,vec3(q*.538,13.)).g;
+  float damp=clamp(.19+.57*wet+.25*dirt,0.,1.);
+  float stain=strength*edge*damp*smoothstep(.15,.83,dirt+.25*noise(q*4.5));
+  colour*=1.-stain*vec3(.195,.161,.181);
+  rough=mix(rough,.43,stain*.61);
+  shine*=1.-toe*strength*.46;
+  return 1.-strength*(.33*toe+.18*recess*edge);
+ }
+ if(height<-.38||height>2.65||abs(offset)>1.48)return 1.;
+ strength*=1.-smoothstep(.51,1.48,abs(offset));
+ vec2 face=vec2(dot(P.xz,vec2(N.z,-N.x)),P.y);
+ float wash=noise(P.xz*.726+seed);
+ float streak=noise(face*vec2(6.7,.43)+wash*.72);
+ float mineral=texture(surfaces,vec3(face*vec2(.377,.235),13.)).r;
+ float chip=texture(surfaces,vec3(face*vec2(1.48,1.12),12.)).r;
+ float age=clamp(.23+.53*wash+.56*(mineral-.39),.16,1.);
+ float falloff=1.-smoothstep(.24,2.65,height);
+ float wick=.103+.34*age+streak*streak*.219+.23*(chip-.43);
+ float damp=1.-smoothstep(-.072,.128,height-wick);
+ float chalk=(1.-smoothstep(.014,.093,abs(height-wick)))*smoothstep(.3,.72,chip);
+ float runs=smoothstep(.49,.796,streak+.38*(mineral-.44));
+ float stain=strength*age*(.49+.51*wet);
+ colour*=1.-stain*(damp*vec3(.29,.238,.253)+falloff*runs*vec3(.151,.123,.131));
+ colour+=vec3(.086,.082,.064)*chalk*age*strength;
+ rough=mix(rough,.396,stain*damp*.86);
+ float toe=1.-smoothstep(.065,.392,height);
+ return 1.-strength*(.39*toe+.15*falloff*recess);
 }
 vec3 visibility(vec3 n,float diff,float dist){
  if(shaded==0||dist>202.)return vec3(1.);
@@ -672,6 +727,12 @@ void main(){
   foreshore(surfaces,details,P,N,-E,dist,n,albedo,rough,shine);
   emit=0.;
  }
+ float contact=1.;
+ if(exterior&&quality>=2&&volumeScale.x>0.&&dist<15.&&emit<.09){
+  bool paving=(road||sidewalk||M==108)&&N.y>.72;
+  bool masonry=abs(N.y)<.29&&((M>=2&&M<=5)||(M>=7&&M<=9)||M==12||M==13||M==14);
+  if(paving||masonry)contact=wallFoot(dist,paving,albedo,rough,shine);
+ }
  // Keep very thin paint and lettering matt. A small dielectric highlight
  // is enough to read the shape of a handrail against a similar-toned wall.
  vec3 base=max(vec3(.0),albedo);
@@ -835,7 +896,7 @@ void main(){
  // The unresolved area of a lit suite still contributes to its pixel.
  // Preserve small sources against the blue-hour sky at panorama range.
  if((M==44||M==45)&&weather==0)windowsAtNight*=1.+1.72*smoothstep(330.,1870.,dist);
- vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection+windowsAtNight;
+ vec3 radiance=base*(irradiance*contact+vec3(emission*(1.12+emission*.49)))+reflection*contact+windowsAtNight;
  vec3 col=sqrt(max(radiance,vec3(.0)));
  if(shine>.0)col+=shine*vec3(.021,.031,.048);
  float density=airDensity(dist,P.y);

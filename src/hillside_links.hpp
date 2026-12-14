@@ -13,7 +13,22 @@ inline void install(walkway::Network&net){
    return true;
   }),slots.end());
  }
- for(auto&m:line().machines)net.add({m.a,m.b,.842f,m.id(),8,10|conveyor});
+ // On Cochrane Street the measured stair is a parallel walking
+ // line. The default 2.24 m stair mesh extends through the travelator
+ // glass. Retain the outer edge and inset only the edge by the drive.
+ for(auto&m:line().machines){
+  u32 stairs=m.number==5?250012830:m.number==6?250011710:m.number==7?250011948:m.number==18?250010123:0;
+  if(stairs)for(auto&s:net.strips){
+   if(s.id!=stairs)continue;
+   float alignment=dot(s.axis(),m.d);
+   if(abs(alignment)<.94f)continue;
+   float gap=min(m.side(s.a),m.side(s.b))-.847f;
+   float n=sign(alignment),edge=s.half-s.bias*n;
+   float cut=max(0.f,edge-max(.291f,gap));
+   s.half-=.5f*cut;s.bias+=.5f*cut*n;
+  }
+  net.add({m.a,m.b,.842f,m.id(),8,10|conveyor});
+ }
  // Keep the existing public bridges, stairs and street exits. The 3D
  // survey omits ground-level landings from the structures pack. A short
  // level metal plate at each comb closes the two offset walking lines.

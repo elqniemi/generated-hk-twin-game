@@ -394,7 +394,7 @@ struct Passages{
    }
    else{
     floor.quad(m,a-u,a+u,b+u,b-u,s.tube()?Paint(0xb7b9b5,TERRAZZO):paving,{w*.33f,l*.33f});
-    if(s.tube()||s.type==2||s.type==11){
+    if(s.tube()||((s.type==2||s.type==11)&&!hillside::atComb(deck))){
      // Ribbed guidance path and darker granite perimeter strip.
      auto off=s.tube()?-u*.61f:vec3(0);
      if(l>.17f)m.quad(a+off-r*.14f+Y*.013f,a+off+r*.14f+Y*.013f,
@@ -422,7 +422,7 @@ struct Passages{
      bearings::draw(m,pier,true);
     });
    }
-   if(s.flags&levelCrossing)continue;
+   if((s.flags&levelCrossing)||((s.flags&hillside::landing)&&l<=.55f))continue;
    int walls[2]{};
    for(int e=0;e<2;e++){
     auto n=r*(e?1.f:-1.f),off=n*s.half;

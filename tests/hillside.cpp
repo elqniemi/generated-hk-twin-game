@@ -62,7 +62,7 @@ void route(City&city,int direction){
  service(direction);
  Walker w;w.place(start(),yaw(),-3);
  vector<int> order;
- for(int n=5;n<=23;n++)if(n!=9)order.push_back(n);
+ for(int n=5;n<=23;n++)if(n!=(direction>0?9:8))order.push_back(n);
  if(direction<0)std::reverse(order.begin(),order.end());
  int previous=0;
  for(int n:order){
@@ -99,11 +99,53 @@ void route(City&city,int direction){
  check(distance(w.p,start(-direction))<.032f,"lost final landing");
 }
 
+void transferChecks(City&city,int dir){
+ service(0);
+ auto&transfers=line().transfers[dir<0];
+ check(transfers.size()==17,"incomplete transfer count");
+ for(auto&walkway:transfers){
+  check(walkway.length/walkway.duration<1.261,"rushing through a landing");
+  Walker w;w.place(walkway.path.front(),0,-3);
+  for(auto p:walkway.path){
+   walk(city,w,p);
+   check(abs(w.p.y-p.y)<.22f,"passenger off the landing");
+  }
+  check(w.mode==-3,"passenger missed a comb");
+ }
+}
 void machineChecks(City&city,const Machine&m){
  probe(city,m);
+ for(int dir:{-1,1}){
+  service(dir);
+  for(double clock:{.0,.11,312.891,95'000.376}){
+   float distance=0;
+   pallets(m,clock,[&](vec3 a,vec3 b,float s,float t,int){
+    check(abs(s-distance)<.001f&&t>s,"visible pallet gap");
+    check(abs((a.y+b.y)*.5f-m.height((s+t)*.5f,clock))<.0002f,"rider and mesh disagree");
+    distance=t;
+   });
+   check(abs(distance-m.run)<.001f,"incomplete tread chain");
+   m.riders(clock,[&](float s,float side,u32){
+    float onStep=s-m.split(s,clock);
+    check(abs(onStep-.5f*m.pitch)<.012f&&side*dir>0,"passenger slid off step");
+   });
+  }
+ }
+ // The full exposed tread width needs to be free of adjacent stair
+ // rails. A test along the centreline alone misses diagonal posts.
+ for(float s=.08f;s<m.run;s+=.089f)for(float side:{-.42f,.42f}){
+  auto p=m.point(s,side);
+  for(auto&[k,t]:city.tiles)if(dist(p,center(k))<196)
+   for(auto&bar:t->bridges.barriers){
+    auto q=foot(p,bar.a,bar.b);
+    if(p.y<q.y+bar.top&&p.y+1.79f>q.y+bar.base)
+     check(dist(p,q)>bar.width+.172f,"rail crossed tread "+to_string(m.number));
+   }
+ }
  for(int sign:{1,-1}){
   service(sign);
   int d=m.sign();
+  if(m.hollywood())check(d==(m.number==8?1:-1),"Hollywood direction");
   Walker player;
   player.place(m.tread(d>0?.25f:m.run-.25f,0,-.292f*d),yawOf(m.d*float(d)),-3);
   auto original=player.p;
@@ -146,6 +188,7 @@ int main(){
  check(visible==19&&!net.driveBearings.empty(),"drive indexing");
  for(auto&m:line().machines)machineChecks(city,m);
  route(city,1);route(city,-1);
+ transferChecks(city,1);transferChecks(city,-1);
  std::cout<<stairs<<" escalators, "<<belts<<" travelators, "<<trips<<" ride and walk-throughs, "
           <<samples<<" standing ticks, "<<steps<<" landing samples, "<<probes<<" three-lane clearance probes\n";
 }

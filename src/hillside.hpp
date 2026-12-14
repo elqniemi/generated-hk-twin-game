@@ -35,14 +35,33 @@ inline bool replaces(u32 id){
  for(auto&axis:axes)if(axis.along==id||axis.opposite==id)return true;
  return false;
 }
+// Every 35 pallets or 30 stairs. Both chain pitches divide the
+// interval, so a transfer can be timed to the centre of a real tread.
+constexpr double spacing=21.7;
+template<class Emit>void arrivals(double time,double start,double duration,Emit emit){
+ int index=int(floor((time-start)/spacing));
+ for(;;index--){
+  double t=time-(start+spacing*index);
+  if(t>=duration)break;
+  if(t>=0)emit(t,0x646e1000u+u32(index)*15485863u);
+ }
+}
 struct Machine {
  vec3 a,b,d,r;
  float run=0,flat=0,transition=0,slope=0,speed=0,pitch=0;
  int number=0;
+ double board[2]{};
+ double cadence()const{return spacing/(travelator()?35:30);}
+ double align(double arrival,int sign)const{
+  double t=.5*cadence()-(sign<0?double(run)/speed:0);
+  return t+ceil((arrival-t)/cadence())*cadence();
+ }
  bool travelator()const{return number<8;}
  bool hollywood()const{return number==8||number==9;}
- int sign()const{return number==9?-direction:direction;}
- u32 id()const{return number==9?817778719u:axes[number-first].along;}
+ // 8E descends from the bridge to Shelley Street. 9E always rises
+ // back to the bridge. They form a two-way pair during service hours.
+ int sign()const{return hollywood()&&direction?(number==8?1:-1):direction;}
+ u32 id()const{return hollywood()?(number==8?817778719u:817778721u):axes[number-first].along;}
  vec3 mid()const{return (a+b)*.5f;}
  void fit(){
   d=unit(horiz(b-a));r=out(d);run=dist(a,b);
@@ -52,7 +71,7 @@ struct Machine {
   // Speed and pitch along the tread chain. The drive is reversible.
   float cosine=1.f/sqrt(1.f+sq(slope));
   speed=cosine*(travelator()?.66f:.53f);
-  pitch=cosine*(travelator()?.409f:.384f);
+  pitch=float(speed*cadence());
  }
  float along(vec3 p)const{return dot(p-a,d);}
  float side(vec3 p)const{return dot(p-a,r);}
@@ -79,21 +98,40 @@ struct Machine {
  // Occupants stay on the same step from the entry comb to the exit.
  // Leave the left of the band clear for people walking past.
  template<class F> void riders(double time,F emit)const{
-  if(!sign())return;
-  int interval=travelator()?34:29;
-  double period=double(pitch)*interval;
-  double origin=offset(time)+(float((number*17)%interval)+.5f)*double(pitch);
-  auto index=int(floor(-origin/period));
-  for(;;index++){
-   float s=float(origin+index*period);
-   if(s>run-.31f)break;
-   if(s>=.31f)emit(s,sign()*.277f,id()+u32(index)*15485863u);
-  }
+  if(!sign()||sign()!=direction)return;
+  arrivals(time,board[direction<0],run/speed,[&](double t,u32 id){
+   float s=float(t*speed);
+   emit(direction>0?s:run-s,direction*.277f,id);
+  });
  }
  vec3 tread(float s,double time,float side=0.f)const{return at(point(s,side),height(s,time));}
 };
 
+struct Transfer {
+ vector<vec3> path;
+ vector<float> stations;
+ float length=0;
+ double depart=0,duration=0;
+ vec3 lo{1e6f},hi{-1e6f};
+ void add(vec3 p){
+  if(!path.empty()){
+   float d=distance(p,path.back());if(d<.009f)return;
+   length+=d;
+  }
+  path.push_back(p);stations.push_back(length);
+  lo=min(p,lo);hi=max(p,hi);
+ }
+ vec3 position(float s)const{
+  auto it=std::upper_bound(stations.begin(),stations.end(),s);
+  if(it==stations.begin())return path.front();
+  if(it==stations.end())return path.back();
+  auto i=it-stations.begin();
+  return mix(path[i-1],path[i],(s-stations[i-1])/(stations[i]-stations[i-1]));
+ }
+};
 struct Line {
+ vector<Transfer> transfers[2];
+ void schedule(int sign);
  array<Machine,last-first+1> machines;
  Machine& unit(int n){return machines[n-first];}
  const Machine& unit(int n)const{return machines[n-first];}
@@ -114,7 +152,7 @@ struct Line {
    }
    if(row.flip)std::swap(a,b);
    if(motor.hollywood()){
-    auto shift=out(::unit(horiz(b-a)))*(n==8?.898f:-.898f);
+    auto shift=out(::unit(horiz(b-a)))*(n==8?-.898f:.898f);
     a+=shift;b+=shift;
    }
    motor.a=a;motor.b=b;
@@ -138,6 +176,7 @@ struct Line {
    a.y=b.y=level;
   }
   for(auto&motor:machines)motor.fit();
+  schedule(1);schedule(-1);
  }
 };
 inline const Line& line(){static const Line route;return route;}
@@ -152,11 +191,12 @@ inline pair<vec3,vec3> streetRamp(const Machine&m,bool end,float length){
  b.y=db.ground(b)+streets::top(streets::Map::coverage(b))+.019f;
  return {a,b};
 }
-constexpr float conduitRamp=1.94f;
+constexpr float conduitRamp=2.776f;
 inline vec3 start(int sign=direction){
- if(sign>=0)return machine(5).point(-2.44f);
+ if(sign>=0)return machine(5).point(-3.25f);
  auto[a,b]=streetRamp(machine(23),true,conduitRamp);
- return mix(a,b,.819f);
+ return mix(a,b,.953f);
 }
 inline float yaw(int sign=direction){return yawOf(sign<0?-machine(23).d:machine(5).d);}
 }
+#include "hillside_flow.hpp"

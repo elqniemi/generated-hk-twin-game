@@ -90,6 +90,27 @@ inline vec3 gripRoute(const Machine&m,float s,float side){
  return (end?m.b:m.a)+m.d*((end?wheel:-wheel)*sin(theta))+
         Y*(.973f+wheel*(cos(theta)-1))+m.r*(side*grip);
 }
+// Rounded rubber grip. Sample the same ring through both the
+// horizontal and inclined sections and all the way around each wheel.
+inline void gripSurface(const Machine&m,Mesh&mesh,float left,float right,float side,Paint finish,float thick=1.f){
+ constexpr int sides=10;
+ auto base=u32(mesh.v.size());
+ for(float s:{left,right}){
+  auto p=gripRoute(m,s,side);
+  auto tangent=unit(gripRoute(m,s+.024f,side)-gripRoute(m,s-.024f,side));
+  auto up=unit(cross(m.r,tangent),Y);
+  for(int j=0;j<sides;j++){
+   float theta=(j+.5f)*2*PI/sides;
+   auto r=m.r*cos(theta),v=up*sin(theta);
+   auto q=p+thick*(r*.047f+v*.032f);
+   mesh.vertex(q,unit(r+v*1.35f),{float(j)/sides,s},finish);
+  }
+ }
+ for(u32 j=0;j<sides;j++){
+  u32 a=base+j,b=base+(j+1)%sides;
+  mesh.idx.insert(mesh.idx.end(),{a,a+sides,b,b,a+sides,b+sides});
+ }
+}
 inline void handStraps(const Machine&m,Mesh&mesh,double time){
  // Narrow mould seams ride on the rubber grip and disappear back
  // through the slot on each newel, including at the curved ends.
@@ -98,14 +119,13 @@ inline void handStraps(const Machine&m,Mesh&mesh,double time){
  for(float s=phase-period*2;s<m.run+wheel*PI;s+=period){
   if(s< -wheel*PI)continue;
   for(float side:{-1.f,1.f}){
-   auto p=gripRoute(m,s-.014f,side),q=gripRoute(m,s+.014f,side);
-   mesh.bar(p,q,.096f,.067f,{0x57615c,METAL});
+   gripSurface(m,mesh,s-.012f,s+.012f,side,{0x38453f,METAL},1.066f);
   }
  }
 }
 inline void indicator(const Machine&m,Mesh&mesh,bool end){
  auto n=end?m.d:-m.d,r=rightOf(n);
- auto centre=(end?m.b:m.a)+n*.376f+Y*.184f;
+ auto centre=(end?m.b:m.a)+n*.387f+Y*.184f;
  bool accept=m.sign()==(end?-1:1);
  Paint go(accept?0x51fa88:0xe83229,PLAIN,1.23f);
  for(float side:{-1.f,1.f}){
@@ -146,12 +166,48 @@ void moving(Mesh&mesh,const Crowd&crowd,const Camera&cam,double time,int quality
    mesh.pane(p+Y*.013f,m.r*.48f,m.d*.37f,{0x101715,SHADOW,1});
   });
  }
+ if(direction)for(auto&walk:line().transfers[direction<0]){
+  vec3 radius(.6f,2.1f,.6f);
+  if(!cam.intersects(walk.lo-radius,walk.hi+radius))continue;
+  arrivals(time,walk.depart,walk.duration,[&](double t,u32 id){
+   float s=float(t/walk.duration)*walk.length;
+   auto p=walk.position(s);
+   float dis=distance(p+Y*1.43f,eye);
+   if(dis<.43f||dis>(quality==0?15.f:34.f)||dot(p-eye,cam.dir)<-1.6f)return;
+   auto d=unit(horiz(walk.position(s+.37f)-walk.position(s-.37f)));
+   crowd.walker(mesh,p+Y*.006f,d,dis,s/2.6f,id,false);
+   mesh.pane(p+Y*.013f,out(d)*.73f,d*.86f,{0x101715,SHADOW,1});
+  });
+ }
 }
 
+inline bool atComb(const walkway::Strip&s){
+ if(s.run()>5.f||!nearby(s.mid()))return false;
+ if(s.flags&landing)return true;
+ for(auto&m:line().machines)for(auto p:{m.a,m.b})
+  if(distance(p,foot(p,s.a,s.b))<1.38f)return true;
+ return false;
+}
 inline void comb(const Machine&m,Mesh&mesh,Groups&g,bool end){
  auto n=end?m.d:-m.d,r=rightOf(n);
  auto p=end?m.b:m.a;
  auto&near=g.detail(p);
+ // One transverse warning mat belongs to the physical bank, even if
+ // there are two parallel guided paths in the source. Follow the
+ // street ramp instead of clipping the mat into the concrete heel.
+ auto edge=[&](float offset){
+  auto q=p+n*offset;
+  auto&net=walkway::network();
+  for(auto index:net.near(key(q))){
+   auto&s=net.strips[index];
+   if(!(s.flags&landing)||s.id!=m.id()||s.run()<.6f)continue;
+   auto v=foot(q,s.a,s.b);
+   if(dist(q,v)<.009f)q.y=v.y;
+  }
+  return q+Y*.026f;
+ };
+ auto nearEdge=edge(.473f),farEdge=edge(.787f),w=r*.62f;
+ mesh.quad(farEdge-w,farEdge+w,nearEdge+w,nearEdge-w,walkway::yellow,{0,0},{2.32f,.58f});
  // Ribbed inspection plates lead up to a row of interleaving comb teeth.
  mesh.rect(p+n*.226f+Y*.018f,r*1.35f,-n*.45f,{0xa2a9a8,METAL,-1},{0,0},{1.35f,.45f});
  mesh.rect(p+n*.043f+Y*.022f,r*1.35f,-n*.085f,demarcation);
@@ -169,7 +225,9 @@ inline void comb(const Machine&m,Mesh&mesh,Groups&g,bool end){
   for(int j=1;j<=14;j++){
    float t=float(j)*PI/14;
    auto q=hub+(Y*cos(t)+n*sin(t))*wheel;
-   mesh.bar(prev,q,.089f,.057f,rubberBand);
+   float s=wheel*t,ds=wheel*PI/14;
+   float railSide=dot(v,m.r);
+   gripSurface(m,mesh,end?m.run+s-ds:-s,end?m.run+s:ds-s,railSide,rubberBand);
    size_t start=mesh.idx.size();
    mesh.tri(hub,prev,q,{0x7d9d9a,47});
    mesh.transparent.insert(mesh.transparent.end(),mesh.idx.begin()+start,mesh.idx.end());mesh.idx.resize(start);
@@ -205,8 +263,13 @@ inline void nameplate(const Machine&m,Mesh&mesh,bool end){
  mesh.box(p+n*.04f,r,1.579f,.381f,.015f,board);
  for(float side:{-1.f,1.f})mesh.box(p+r*(side*.574f)+Y*.364f,r,.039f,.341f,.047f,stile);
  auto face=p+n*.053f;
- int bank=m.hollywood()?(end?7:9):m.number-(end?1:0);
- mesh.sign(face+r*.151f,r,1.176f,.322f,stop(bank),0xf5f2d9,.74f);
+ int bank=m.number;
+ if(m.hollywood())bank=end?7:9;
+ else if(end){
+  constexpr int down[]={4,5,6,7,7,9,9,11,11,13,13,15,15,17,18,19,19,21,21};
+  bank=down[m.number-first];
+ }
+ mesh.sign(face+r*.151f,r,1.176f,.322f,stop(bank),0xf5f2d9,.535f);
  mesh.rect(face-r*.475f,r*.009f,Y*.288f,{0xcad3b5,PLAIN,.49f});
  string label=to_string(m.number)+(m.travelator()?"T":"E");
  mesh.text(face-r*.632f,r,Y,.186f,label,{0xffd865,LABEL,.84f},.262f);
@@ -235,7 +298,7 @@ inline void hood(const Machine&m,Mesh&mesh,Groups&g){
   float s=.71f+(m.run-1.42f)*float(i)/count;
   auto p=m.point(s);
   for(float side:{-1.f,1.f}){
-   auto v=m.r*(side*(width-.058f)),q=p+v;
+   auto v=m.r*(side*.792f),q=p+v;
    mesh.box(q+Y*1.322f,m.r,.102f,2.95f,.113f,green);
    mesh.box(q+Y*.101f,m.r,.158f,.44f,.186f,stile);
    mesh.bar(q+Y*2.298f,arc(p,side*.47f)-Y*.046f,.06f,.091f,green);
@@ -259,6 +322,19 @@ inline void hood(const Machine&m,Mesh&mesh,Groups&g){
 }
 inline void fixed(const Machine&m,Mesh&mesh,Groups&g,vector<walkway::Barrier>&guards){
  supports(m,mesh);
+ if(m.number==5){
+  // The two diverging Cochrane Street bridge centrelines terminate
+  // on either side of the opening. Close the exposed diagonal edge.
+  auto rail=[&](vec3 a,vec3 b){
+   guards.push_back({a,b,.066f,1.08f,-.21f});
+   mesh.rod(a+Y*1.078f,b+Y*1.078f,.043f,chrome,9);
+   mesh.bar(a+Y*.158f,b+Y*.158f,.062f,.074f,green);
+   int count=int(ceil(dist(a,b)/.147f));
+   for(int i=0;i<=count;i++)mesh.box(mix(a,b,float(i)/count)+Y*.572f,m.r,.038f,1.03f,.039f,stile);
+  };
+  auto q=m.point(-.015f,-1.369f);
+  rail(m.point(-.409f,-2.21f),q);rail(q,m.point(.008f,-.824f));
+ }
  profile(m,[&](vec3 a,vec3 b){
   auto q=(a+b)*.5f,span=b-a;
   mesh.box3(q-Y*.29f,m.r*1.684f,Y*.28f,span,{0x50646a,METAL});
@@ -272,7 +348,7 @@ inline void fixed(const Machine&m,Mesh&mesh,Groups&g,vector<walkway::Barrier>&gu
    mesh.box3(q+v+Y*.311f,m.r*.133f,Y*.116f,span,stile);
    mesh.box3(q+v*.903f+Y*.297f,m.r*.018f,Y*.037f,span,{0xfcf1b6,PLAIN,.654f});
    mesh.bar(a+v+Y*.937f,b+v+Y*.937f,.064f,.052f,chrome);
-   mesh.bar(a+v+Y*.973f,b+v+Y*.973f,.088f,.061f,rubberBand);
+   gripSurface(m,mesh,m.along(a),m.along(b),side,rubberBand);
   }
  });
  int panels=max(2,int(ceil(m.run/1.76f)));

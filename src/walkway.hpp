@@ -151,7 +151,11 @@ struct Gaps{
   // Leave room to turn around the final post even on a short return
   // where the end of one centreline brushes the next deck edge.
   float x,y;
-  if(other.interval(a,b,.49f+abs(other.bias)-other.half,.44f,wall?-3.36f:-1.38f,2.55f,x,y))add(x,y);
+  if(other.flags&hillside::conveyor){
+   // A diagonal return can approach an escalator from below its rise.
+   // Protect both handrails, including their curved end housings.
+   if(other.interval(a,b,.091f,.418f,-2.72f,2.62f,x,y))add(x,y);
+  }else if(other.interval(a,b,.49f+abs(other.bias)-other.half,.44f,wall?-3.36f:-1.38f,2.55f,x,y))add(x,y);
   // Reserve the pavement at an exposed stair foot as well. A short
   // rail return from a neighbouring run can curl back across the toe.
   for(int end:{0,1})if(other.flags&(16<<end)){

@@ -51,11 +51,22 @@ struct Fallen {
   }
   // Probe the shaft and corners of overhanging fixtures. The closest part
   // of a lamp to the road can be the end of its long bracket.
-  Mesh mesh;
-  post.build(mesh,1,false);
-  for(auto&b:mesh.boxes)
-   for(float i:{-.5f,.5f})for(float j:{-.5f,.5f})for(float k:{-.5f,.5f})
-    probes.push_back(b.center-post.p+i*b.r+j*b.u+k*b.n);
+  if(post.kind==Lamp){
+   // The cast bowl and elbow have no box instances. Probe the actual
+   // fitted head without retessellating its finish or serial plate.
+   Luminaire f{vec3(0),post.face,post.mast,post.type};
+   float half=f.postTop()?.21f:f.length()*.5f;
+   float width=f.postTop()?.21f:f.width()*.5f;
+   float depth=f.postTop()?.345f:f.bowl()?.237f:f.strip()?.201f:.163f;
+   for(float i:{-half,half})for(float j:{-width,width})for(float h:{-.015f,-depth})
+    probes.push_back(f.centre()+i*f.n+j*f.r+h*Y);
+  }else{
+   Mesh mesh;
+   post.build(mesh,1,false);
+   for(auto&b:mesh.boxes)
+    for(float i:{-.5f,.5f})for(float j:{-.5f,.5f})for(float k:{-.5f,.5f})
+     probes.push_back(b.center-post.p+i*b.r+j*b.u+k*b.n);
+  }
   for(float y=.45f;y<post.height();y+=.46f)probes.push_back(Y*y+direction*.075f);
   probes.push_back(Y*post.height()+direction*(post.kind==Bin?.24f:.055f));
  }
@@ -269,6 +280,7 @@ struct PostBatch {
    auto it=damage.down.find(item.id());
    if(it==damage.down.end()){
     if(item.kind==Fence)item.grille(groups.get(item.p,18),detail.get(item.p,11),quality,true);
+    else if(item.kind==Lamp&&quality>0)item.lamp(groups.get(item.p,32),&detail.get(item.p,11),quality);
     else item.build(groups.get(item.p,32),quality);
    }
    else if(it->second.asleep)it->second.draw(groups.get(item.p,32),quality);

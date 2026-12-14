@@ -1,5 +1,6 @@
 #pragma once
 #include "highways.hpp"
+#include "lamp_fixture.hpp"
 #include "interior_plan.hpp"
 
 namespace indoor {
@@ -150,12 +151,15 @@ struct Outlook {
     nature::Tree t(streetPoint(f.p),f.id,clamp(f.type*.25f,1.72f,28.f));
     t.width=clamp(f.spread*1.05f,.97f,t.h*1.47f);t.radius=clamp(f.radius,.041f,.66f);
     if(t.fit(true))t.crown(m,2);
-   }else if(f.layer==streets::Lamp){
-    float mast=highways::lampHeight(f.p);
-    if(!mast)continue;
-    vec3 a=streetPoint(f.p),b=a+Y*(mast+.041f);
-    m.bar(a,b,.137f,.137f,chrome);
-    m.box(b,X,.684f,.198f,.315f,dark);
+   }
+  }
+  if(survey.counts[streets::Lamp]){
+   auto&book=streets::lamps();auto row=book.row(k);
+   for(u32 i=row.start;i<row.end;i++){
+    auto p=book.anchor(i,k);
+    if(!book.live(i)||distanceToSite(p)>(lite?71.f:105.f)||insidePoly(site.p,p))continue;
+    float mast=highways::lampHeight(p);
+    if(mast)streets::Luminaire{streetPoint(p,book.rise(i)),book.face(i),mast,book.model(i)}.proxy(m);
    }
   }
   for(const auto&f:highways::load(k)){

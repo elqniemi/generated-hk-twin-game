@@ -269,16 +269,6 @@ void crossing(Mesh&m,vec3 p,vec3 d,float width,int type){
   }
  }
 }
-void streetlight(Mesh&m,vec3 p,vec3 n,bool on,float height=6.3f){
- vec3 r=rightOf(n);
- m.tube(p,p+Y*height,.093f,.043f,chrome,7);
- m.tube(p,p+Y*.67f,.14f,.133f,dark,7);
- auto a=p+Y*(height-.04f)+n*1.64f;
- m.bar(p+Y*(height-.48f),a,.065f,.069f,chrome);
- m.box(a,r,.34f,.16f,.92f,chrome);
- m.box(a-Y*.098f,r,.266f,.052f,.79f,on?Paint(0xffe6ad,PLAIN,1.55f):chrome);
- if(on)m.streetLamp(a-Y*.28f,vec3(2.1,1.55,.93),15.5f,n);
-}
 void roadSign(Mesh&m,vec3 p,vec3 r,const string&name){
  if(name.empty())return;
  auto n=out(r);

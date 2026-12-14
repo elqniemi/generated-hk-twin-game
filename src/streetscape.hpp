@@ -1,6 +1,7 @@
 #pragma once
 #include "pavement.hpp"
 #include "lane_clearance.hpp"
+#include "lamp_catalog.hpp"
 #include "footway_collision.hpp"
 #include "roadside.hpp"
 #include "walkway_mesh.hpp"
@@ -141,6 +142,11 @@ struct Layout {
    return true;
   });
  }
+ // Shared by local placement and the offline, long-range lamp index.
+ bool measuredLamp(vec3 p,float mast)const{
+  return mast>0&&!inApproach(p,.18f)&&!closesPath(p,.14f,true)
+      &&!LaneClearance::blocksTraffic(p,.14f,6.3f)&&!railConflict(p,p,.14f,mast);
+ }
  template<class Emit> void panels(const Shape&f,Emit emit)const{
   for(size_t i=1;i<f.p.size();i++){
    auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.09f)continue;
@@ -217,13 +223,27 @@ struct Layout {
     }
     if(!found)return;
    }
+   if(item.kind==Lamp){
+    if(!std::getenv("HARBOUR_NO_SURVEY")&&lamps().nearby(item.p,7.f))return;
+    for(auto&other:result)if(other.kind==Lamp&&dist(other.p,item.p)<5.4f)return;
+    auto arm=LampArm::fit(*this,item.p,item.mast,item.face);
+    item.face=arm.axis();item.type|=int(arm.reach)<<3;
+   }
    result.push_back(std::move(item));
   };
+  auto row=map.counts[Lamp]?lamps().row(key(map.origin)):LampCatalog::Row{};
+  if(row.end-row.start!=u32(map.counts[Lamp]))throw std::runtime_error("Lamp and street surveys disagree");
   for(auto&f:map.marks){
-   if(f.layer!=Lamp&&f.layer!=Signal&&f.layer!=NamePlate)continue;
-   auto p=seat(f.p);
-   vec3 face=f.layer==Lamp?towardRoad(p,ways):vec3(cos(f.angle),0,sin(f.angle));
-   add({p,face,f.layer,f.type,f.name},true);
+   if(f.layer==Lamp){
+    auto i=row.start++;
+    auto&book=lamps();
+    auto p=seat(f.p);
+    float mast=highways::lampHeight(p);
+    if(book.live(i)&&measuredLamp(p,mast))
+     result.push_back({p,book.face(i),Lamp,book.model(i),book.serial(i),mast});
+   }else if(f.layer==Signal||f.layer==NamePlate){
+    add({seat(f.p),vec3(cos(f.angle),0,sin(f.angle)),f.layer,f.type,f.name},true);
+   }
   }
   // The thin pedestrian grille can shear away one span at a time.
   // Heavy crash barriers (type 2) and concrete planters remain fixed.
@@ -241,7 +261,7 @@ struct Layout {
     vec3 p=f.p.front();
     if(f.sub==11&&f.p.size()==2&&!map.nearLayer(p,NamePlate,22.f))
      add({seat(p),unit(horiz(f.p[1]-p)),NamePlate,0,f.name});
-    if(f.sub==3&&!map.nearLayer(p,Lamp,7.f))add({seat(p),towardRoad(p,ways),Lamp});
+    if(f.sub==3&&!map.nearLayer(p,Lamp,7.f))add({seat(p),towardRoad(p,ways),Lamp,int(hash32(f.id)&7)});
     if(f.sub==6)add({seat(p),X,Bin});
     if((f.sub==1||f.sub==2||f.sub==12)&&f.p.size()==2&&
        !map.nearLayer(p,Crossing,8.f)&&!map.nearLayer(p,Signal,12.f)){
@@ -261,7 +281,7 @@ struct Layout {
      vec3 off=r*(f.a*.5f+.74f)*s;
      for(float t=8.f;t<l;t+=26.f){
       vec3 q=seat(a+d*t+off);
-      add({q,-r*s,Lamp});
+      add({q,-r*s,Lamp,int(hash32(f.id)&7)});
       if(rng.yes(.32f)){
        float h=rng.range(4.5f,7.f);
        auto trunk=seat(a+d*(t+3.1f)+off);
@@ -578,6 +598,7 @@ struct Build:Layout{
   posts(ways,batch?*batch:local,&fixtures,limits);
   for(auto&item:local){
    if(item.kind==Fence)item.grille(fixtures.get(item.p,18),close.get(item.p,11),quality,true);
+   else if(item.kind==Lamp&&quality>0)item.lamp(fixtures.get(item.p,24),&close.get(item.p,11),quality);
    else item.build(fixtures.get(item.p,24),quality);
   }
   for(auto&f:map.paths){

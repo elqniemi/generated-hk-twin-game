@@ -97,7 +97,7 @@ def verify(path):
         rail.hk citizens.hk sound.hk nature.hk indoor.hk landmarks.hk skyline.hk
         addresses.hk baristas.hk estates.hk facade_edges.hk facade_types.hk fitout.hk
         gardens.hk mobility.hk parks.hk quays.hk roofs.hk streetscape.hk scenery.hk traffic_controls.hk
-        vehicles.hk basin.jpg lamps.jpg storeys.txt landmarks.txt
+        vehicles.hk luminaires.hk basin.jpg lamps.jpg storeys.txt landmarks.txt
         nature.jpg land.jpg shops.jpg windows.jpg posters.jpg packaging.jpg relief.jpg places.jpg
         trails.glsl nature.glsl fitout.glsl station_mask.glsl facade.glsl shaders/common.glsl
         shaders/world.vert shaders/world.frag shaders/full.vert shaders/lite.frag

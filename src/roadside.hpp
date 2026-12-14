@@ -1,5 +1,6 @@
 #pragma once
 #include "terrain.hpp"
+#include "lamp_fixture.hpp"
 #include "mobility.hpp"
 
 namespace streets {
@@ -85,9 +86,12 @@ struct Post {
    m.circle(c+n*.085f,r*.049f,Y*.049f,{0xe7be58,METAL},12);
   }
  }
+ void lamp(Mesh&m,Mesh*detail,int quality,bool on=true)const{
+  Luminaire{p,face,mast,type}.build(m,detail,quality,on,name);
+ }
  void build(Mesh&m,int quality,bool on=true)const{
   if(kind==Fence)grille(m,m,quality,on);
-  else if(kind==Lamp)streetlight(m,p,face,on,mast);
+  else if(kind==Lamp)lamp(m,&m,quality,on);
   else if(kind==NamePlate)roadSign(m,p,face,name);
   else if(kind==Signal)signal(m,quality,on);
   else if(kind==Bin){

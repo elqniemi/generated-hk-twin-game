@@ -64,6 +64,22 @@ python tools/letters.py
 
 Source archives, intermediate layers and the glyph inventory stay under `raw/surface/`. The tiled result is `data/streetscape.hk`. Use `--refresh plates` on the second command to recompile the plate layer and reuse other cached layers. Public datasets can change between editions.
 
+## Street lamps
+
+The [Highways Department survey](https://data.gov.hk/en-data/dataset/hk-hyd-plis-lamppostdata) supplies the positions and serials on 144,995 posts. Lamp models, colours and output are estimates. District and location group the fixtures so that adjacent lamps on one street tend to match. Posts added from the fallback road network have no survey serial.
+
+Placement retains each survey position where the mast clears traffic, walking routes, railways and station approaches. The current pack keeps 136,135 mounts. It retains all serials and draws one mast where two 28 cm base plates would overlap. A second check aims the bracket at the nearest street or path, including segments from adjoining tiles. It turns or shortens the bracket around structures, trees, occupied lanes and neighbouring poles. A confined site can take a downlight directly on top. The same compact index supplies the lamp pose at a distance and through apartment windows. A knocked-down post loses its light, even at long range.
+
+After refreshing the street survey, highway and terrain fits, scenery and traffic, regenerate the index from the root with the original lamp CSV available. The compiler checks the position and sequence of every record against the street pack.
+
+```sh
+cmake --build build --target harbour_lamp_fit
+.venv/bin/python tools/luminaires.py --fit build/harbour_lamp_fit
+cmake --build build --target harbour_night harbour_roadside
+build/harbour_night --all
+build/harbour_roadside
+```
+
 ## Regression test
 
 Run `build/harbour_streetscape` to validate every tile, both languages of all surveyed plates, and a distributed sample of generated surfaces. Run `build/harbour_street` from the repository root. The test scans the packed game data, samples the interpolated road surfaces, checks continuity across bridge chunks, checks glyph coverage and tests walking above and beneath a bridge. It does not check every possible walking route or verify the ground truth of inferred geometry.

@@ -5,7 +5,12 @@
 // Resolve sub-pixel light sources in the same depth buffer as the lamp poles
 // and carnival structures. No shine through hills, floors or passing cars.
 struct NightLighting{
- struct Source{vec3 p;u32 hue;float gain,height;};
+ struct Source{
+  vec3 lens;vec2 anchor;u32 hue;float gain;
+  bool lit(const streets::Damage*damage)const{
+   return !damage||!damage->broken(xyz(anchor),streets::Lamp);
+  }
+ };
  map<Key,vector<Source>> lamps;
  Key retained={-100000,-100000};
  int retainedReach=-1;
@@ -25,15 +30,17 @@ struct NightLighting{
  const vector<Source>&sources(Key k){
   auto [entry,fresh]=lamps.try_emplace(k);
   if(fresh){
-   streets::Map sector;sector.load(k,true);
-   auto&points=entry->second;points.reserve(sector.counts[streets::Lamp]);
-   auto h=hash32(u32(k.first)*324533u+u32(k.second));
-   // Adjacent poles of a street often share the same type of bulb.
-   for(auto&a:sector.marks)if(a.layer==streets::Lamp){
-    auto p=db.floorPoint(a.p);
-    if(p.y<.85f)continue;
-    auto c=(h&7u)==2?0xc2ecffu:(h&7u)<=4?0xffbe68u:0xffe6adu;
-    points.push_back({p+6.18f*Y,c,.65f+float(a.id&31)*.009f,highways::lampHeight(a.p)});
+   auto&book=streets::lamps();auto row=book.row(k);
+   auto&points=entry->second;points.reserve(row.end-row.start);
+   for(u32 i=row.start;i<row.end;i++){
+    if(!book.live(i))continue;
+    vec3 anchor=book.anchor(i,k);
+    float mast=highways::lampHeight(anchor);
+    auto p=db.floorPoint(anchor);
+    if(!mast||p.y<.85f)continue;
+    streets::Luminaire lamp{p+Y*book.rise(i),book.face(i),mast,book.model(i)};
+    float gain=.664f+float(hash32(i)&31)*.008f;
+    points.push_back({lamp.lens(),flat(anchor),lamp.hue(),gain*(lamp.postTop()?.71f:1.f)});
    }
   }
   return entry->second;
@@ -87,8 +94,7 @@ struct NightLighting{
    vec3 half(T*.51f,116.f,T*.51f);
    if(!c.intersects(mid-half,mid+half))continue;
    for(auto&s:sources(k)){
-    if(damage&&!damage->down.empty()&&damage->down.count(streets::postKey(s.p,streets::Lamp)))continue;
-    if(s.height>0)bulb(s.p+Y*(s.height-6.3f),s.hue,s.gain,1.22f,114.f);
+    if(s.lit(damage))bulb(s.lens,s.hue,s.gain,1.22f,114.f);
    }
   }
   if(!sprites.transparent.empty()){

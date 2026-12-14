@@ -356,21 +356,30 @@ void foreshore(sampler2DArray tiles,sampler2DArray fineTiles,vec3 p,vec3 normal,
  vec2 var=vec2(cluster,noise(q*.627+vec2(.191,-.633)*p.y))-.5;
  vec2 st=q*.398+vec2(.181,-.267)*p.y;
  float scan=texture(tiles,vec3(st,12.)).g;
- vec2 bed=mat2(.778,-.628,.628,.778)*q+vec2(.436,-.824)*p.y;
+ vec2 bed=mat2(.778,-.628,.628,.778)*q+vec2(.137,-.221)*p.y;
  vec2 blocks=bed*vec2(.167,.227)+var*.124;
  vec3 basalt=texture(tiles,vec3(blocks,24.)).rgb;
+ // Blend rock projections on steep slopes. Projecting the contour
+ // solely from above would stretch it over the steepest part of a fold.
+ float cliff=smoothstep(.047,.368,grade)*(1.-smoothstep(41.,98.,range));
+ if(quality>0&&cliff>.01){
+  vec2 side=vec2(.175,.228);
+  vec3 east=texture(tiles,vec3(p.zy*side+var*.167,24.)).rgb;
+  vec3 south=texture(tiles,vec3(p.xy*side-var*.129,24.)).rgb;
+  basalt=mix(basalt,mix(south,east,smoothstep(.273,.703,axis.x)),cliff*.87);
+ }
  float gravel=texture(tiles,vec3(st*1.516,21.)).g;
  float fleck=clamp(.721*(scan-.5)+.72*(gravel-.5),-.317,.31);
  float stone=clamp(.901+.29*cluster+fleck,.47,1.31);
  vec3 sand=vec3(.669,.547,.397)*(.83+.237*cluster+.846*fleck);
  vec3 granite=mix(vec3(.304,.303,.296),vec3(.618,.544,.437),cluster)*stone;
  float lithic=smoothstep(.259,.736,cluster+.412*(scan-.33));
- granite=mix(granite,basalt*(.913+.627*scan+.263*gravel),.376+.458*lithic);
+ granite=mix(granite,basalt*(.913+.627*scan+.263*gravel),.186+.518*lithic);
  if(quality>0&&range<67.){
   float detail=1.-smoothstep(27.,67.,range);
   vec2 planar=texture(fineTiles,vec3(blocks,24.)).rg-.5;
   vec2 grains=texture(fineTiles,vec3(st,12.)).rg-.5;
-  vec2 relief=vec2(1.,-1.)*(planar*(1.63*lithic+.329)*rock+grains*.956);
+  vec2 relief=vec2(1.,-1.)*(planar*(1.243*lithic+.226)*rock+grains*.956);
   vec3 gradient=vec3(relief.x,.463*relief.y+.25*relief.x,relief.y);
   n=normalize(n+(gradient-n*dot(n,gradient))*(detail*weight));
  }

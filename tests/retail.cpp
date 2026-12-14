@@ -289,6 +289,24 @@ void walk(Explore&game,retail::Shop&shop,bool automatic){
  check(game.leaveShop()&&distance(street,w.p)<.011f,"recovery left walker in building");
 }
 
+void sidewalk(){
+ Explore game;auto&city=game.city;
+ game.home();
+ auto cold=game.player.p;
+ neighbourhood(city,cold);
+ game.visitPlace(places.front());
+ auto&walker=game.player;
+ check(distance(walker.p,cold)<.003f,"Mong Kok start depends on tile residency");
+ check(distance(city.surfacePoint(cold),cold)<.003f,"Mong Kok above or below pavement");
+ Controls command;command.fwd=1;
+ for(int i=0;i<800;i++){
+  auto p=walker.p;
+  check(streets::raised(city.tiles.at(key(p))->survey.atPoint(p)),"opening jog leaves the pavement");
+  walker.tick(city,command,1.f/120);
+  check(abs(walker.p.y-p.y)<.01f,"unlevel opening step");
+ }
+ check(dist(cold,walker.p)>25.f,"opening route obstructed");
+}
 void approach(Explore&game){
  auto&city=game.city;auto&street=city.stores;
  vec3 pos{::sevenEleven.x,0,::sevenEleven.z};
@@ -570,6 +588,6 @@ int main(int argc,char**argv){
  db.init();
  if(argc==2&&string(argv[1])=="--world")world();
  else if(argc==2&&string(argv[1])=="--grocers")grocers();
- else{check(argc==1,"usage: harbour_retail [--world|--grocers]");local();}
+ else{check(argc==1,"usage: harbour_retail [--world|--grocers]");sidewalk();local();}
  return 0;
 }

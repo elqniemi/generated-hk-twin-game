@@ -79,7 +79,7 @@ inline bool Explore::warp(const Destination&d,bool interior){
   Walker fallback;
   if(player.flying)fallback=anchor;
   else if(player.mode==-1&&!riding()&&!drive.active&&!gondola.aboard()&&!rooms.active())fallback=player;
-  else fallback.place(db.floorPoint({549.8f,0,-104}),3.f);
+  else fallback.place(pavementStart(mongKokStreet),mongKokStreet.yaw);
   float heading=player.yaw;
   reset();city.update(p,true);
   bool found=false;vec3 start{};

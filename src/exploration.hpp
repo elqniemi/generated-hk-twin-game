@@ -87,9 +87,18 @@ struct Explore{
   gondola={};skyline.wheel.inside=-1;guest={};crossing={};rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
   chosen={};arrival=-1;player.flying=false;reload=true;
  }
+ vec3 pavementStart(const Place&t){
+  vec3 p=db.floorPoint({t.x,0,t.z});
+  auto k=key(p);auto it=city.tiles.find(k);
+  if(it!=city.tiles.end()&&it->second->lod==2)return city.surfacePoint(p);
+  // At cold start the camera has not streamed the pavement yet.
+  // Read just the ground grid so the first step stays on the kerb.
+  streets::Map pavement;pavement.load(k,false,true);
+  return p+Y*streets::top(pavement.atPoint(p));
+ }
  void home(){
-  reset();player.place(db.floorPoint({549.8f,0,-104}),3.f);
-  player.pitch=.089f;rail.clock=r.time=68.38f;publishTraffic();
+  reset();player.place(pavementStart(mongKokStreet),mongKokStreet.yaw);
+  player.pitch=mongKokStreet.pitch;rail.clock=r.time=68.38f;publishTraffic();
  }
  bool lowerLift()const{
   return player.mode==-1&&!player.flying&&ozone::atStreetLift(player.p);
@@ -125,21 +134,12 @@ struct Explore{
   }
   vec3 p=db.floorPoint({t.x,0,t.z});
   if(t.code=="choi-hung")p.y=choi_hung::level;
-  if(t.code==sevenEleven.code){
-   auto k=key(p);auto it=city.tiles.find(k);
-   if(it!=city.tiles.end()&&it->second->lod==2)p=city.surfacePoint(p);
-   else{
-    // At cold start the camera has not streamed the pavement yet.
-    // Read just the ground grid so the first step stays on the kerb.
-    streets::Map pavement;pavement.load(k,false,true);
-    p.y+=streets::top(pavement.atPoint(p));
-   }
-  }
+  if(t.code==sevenEleven.code||t.code==mongKokStreet.code)p=pavementStart(t);
   if(t.code=="macchina")p=macchina::place({macchina::door,0,-2.62f}),p=city.surfacePoint(p);
   player.place(p,t.yaw,t.code=="choi-hung"?-3:-1);player.pitch=t.pitch;
   if(t.altitude>0){
    player.p.y=t.altitude;player.flying=true;
-   anchor.place(db.floorPoint({549.8f,0,-104}),3.f);
+   anchor.place(pavementStart(mongKokStreet),mongKokStreet.yaw);
   }
   if(t.floor!=-99){
    city.update(p,true);

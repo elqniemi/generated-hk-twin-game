@@ -48,6 +48,7 @@ struct HillRun {
 };
 struct Tread {
  vec3 a,b,c,d;
+ float end;
  // Near the edge of the survey a metre-scale tread has vertices rounded
  // to about 2 mm. Apply a distance tolerance to the half-plane tests so
  // short treads and both sides of a turn share continuous contact.
@@ -65,11 +66,27 @@ struct HillFlight {
  vec2 lo,hi;
  vector<Tread> steps;
  void build(const HillRun&run){
-  float length=dist(run.a,run.b),rise=abs(db.ground(run.b)-db.ground(run.a));
-  int n=clamp(int(ceil(max(rise/.157f,length/.54f))),1,1+int(length/.195f));
+  // Lay out risers with the actual rise along the path. Long, nearly
+  // level landings and steeper pitches can occur in the same survey
+  // section. Dividing the run into equal distances makes tiny steps at
+  // one end and tall ones at the other. Bound the shortest tread too.
+  float length=dist(run.a,run.b);
+  array<float,49> advance{};
+  int samples=clamp(int(ceil(length/.195f)),1,int(advance.size())-1);
+  float previous=db.ground(run.a);
+  for(int i=1;i<=samples;i++){
+   float h=db.ground(mix(run.a,run.b,float(i)/samples));
+   advance[i]=advance[i-1]+clamp(abs(h-previous)/.152f,length/(samples*1.35f),1.f);
+   previous=h;
+  }
+  int n=int(ceil(advance[samples]));
   lo=hi=flat(run.a);steps.reserve(n);
+  float from=0;int cursor=1;
   for(int j=0;j<n;j++){
-   float from=float(j)/n,to=float(j+1)/n;
+   float target=advance[samples]*((j+1.f)/n);
+   while(cursor<samples&&advance[cursor]<target)cursor++;
+   float fraction=(target-advance[cursor-1])/(advance[cursor]-advance[cursor-1]);
+   float to=j+1==n?1.f:(cursor-1+fraction)/samples;
    auto p=mix(run.a,run.b,from),q=mix(run.a,run.b,to);
    auto u=mix(run.u,run.v,from),v=mix(run.u,run.v,to);
    // Resolve the high side at each tread, rather than sloping a step
@@ -92,11 +109,12 @@ struct HillFlight {
    };
    float left=limit(-1),right=limit(1);
    float top=summit+.065f;
-   Tread step{at(p-u*left,top),at(p+u*right,top),at(q+v*right,top),at(q-v*left,top)};
+   Tread step{at(p-u*left,top),at(p+u*right,top),at(q+v*right,top),at(q-v*left,top),to};
    for(auto point:{step.a,step.b,step.c,step.d}){
     lo=min(lo,flat(point));hi=max(hi,flat(point));
    }
    steps.push_back(step);
+   from=to;
   }
  }
  float support(vec3 p,float floor)const{
@@ -114,19 +132,29 @@ struct HillFlight {
   if(finish==Finish::Timber)tread=PATH_TIMBER;
   for(int j=0;j<int(steps.size());j++){
    auto&t=steps[j];
-   float width=.5f*(dist(t.a,t.b)+dist(t.c,t.d)),length=dist(run.a,run.b)/steps.size();
+   float width=.5f*(dist(t.a,t.b)+dist(t.c,t.d));
+   float length=dist(run.a,run.b)*(t.end-(j?steps[j-1].end:0.f));
    if(width<.008f)continue;
    u32 tint=cutStone?0x9f9e97:hash32(run.id+u32(j))%3?0xc0b29d:0xaca38f;
    Paint stone(tint,tread,-width);
    m.quad(t.a,t.b,t.c,t.d,stone,{0,ascending?length:0},{width,ascending?0:length});
-   auto face=[&](vec3 a,vec3 b,int neighbour=-1){
+   auto face=[&](vec3 a,vec3 b,float adjacent=-1e6f){
     float span=dist(a,b);if(span<.008f)return;
     float bottom=min(min(db.ground(a),db.ground(b)),db.ground((a+b)*.5f))-.085f;
-    if(neighbour>=0&&neighbour<int(steps.size()))bottom=max(bottom,steps[neighbour].a.y);
+    bottom=max(bottom,adjacent);
     float h=a.y-bottom;if(h<.002f)return;
     m.quad(at(a,bottom),at(b,bottom),b,a,{cutStone?0x76746du:0x887866u,cutStone?STONE_RISER:HILL_RISER},{0,0},{span,-h});
    };
-   face(t.a,t.b,j-1);face(t.c,t.d,j+1);face(t.b,t.c);face(t.d,t.a);
+   auto riser=[&](vec3 a,vec3 b,int k){
+    if(k<0||k>=int(steps.size()))return face(a,b);
+    // At a rock cut two neighbours need not extend equally far into
+    // the bank. Close any exposed return down to the actual ground.
+    auto&other=steps[k];
+    auto left=k<j?other.d:other.b,right=k<j?other.c:other.a;
+    auto x=foot(left,a,b),y=foot(right,a,b);
+    face(a,x);face(x,y,other.a.y);face(y,b);
+   };
+   riser(t.a,t.b,j-1);riser(t.c,t.d,j+1);face(t.b,t.c);face(t.d,t.a);
   }
  }
 };

@@ -124,10 +124,19 @@ void walking(){
    // Also verify every boundary where separate quads, runs or arms meet.
    int count=int(flight->steps.size());
    for(int i=0;i<=count;i++){
-    auto p=mix(run.a,run.b,float(i)/count);
+    auto p=mix(run.a,run.b,i?flight->steps[i-1].end:0.f);
     auto h=flight->support(p,-1e6f);
     require(h>db.ground(p)+.014f,"lost contact at a stair joint");
     joints++;
+   }
+   if(run.id==148900162&&dist(run.a,{4295.7f,0,4148.19f})<.1f){
+    // Approaching from the nearly level Sir Cecil branch should yield a
+    // landing and regular risers. Equal spacing used to make 28 mm lips.
+    require(flight->steps.front().end*dist(run.a,run.b)>1.f,"no landing before hill");
+    for(int i=1;i<count;i++){
+     float rise=flight->steps[i].a.y-flight->steps[i-1].a.y;
+     require(rise>.07f&&rise<.21f,"uneven first stair flight");
+    }
    }
    for(auto&t:flight->steps){
     auto p=(t.a+t.b+t.c+t.d)*.25f;
@@ -149,7 +158,7 @@ void walking(){
  }
  std::cout<<pieces<<" stair runs, "<<treads<<" treads, "<<risers<<" risers, "<<misses<<" contact misses\n"
           <<joints<<" stair joints, including "<<shortRuns<<" short flights\n";
- require(joints>450000&&shortRuns>950,"incomplete stair joint coverage");
+ require(joints==pieces+treads&&shortRuns>950,"incomplete stair joint coverage");
  require(pieces>17000&&treads>350000&&risers>treads*2&&misses==0,"stair support mismatch");
 }
 }

@@ -225,6 +225,7 @@ struct Explore{
   return false;
  }
  void camera(){
+  r.optics.cabin={};
   city.stores.automaticDoors=automaticDoors;
   if(rooms.active())rooms.update(city,player);
   bool mounted=(surfaceActive()&&(!surfaceRide.ship()||surfaceRide.view!=0))||drive.active||gondola.aboard()||rail.seated;
@@ -237,6 +238,7 @@ struct Explore{
    surfaceDriver.camera(r.cam);
   }else if(surfaceRide.active){
    surfaceRide.camera(r.cam,player,bob);
+   surfaceRide.cabin(r.optics.cabin,r.cam);
   }else if(drive.active){
    drive.camera(r.cam);r.cam.fov=clamp(r.cam.fov+view-66.f,35.f,114.f);
   }else if(gondola.aboard()){

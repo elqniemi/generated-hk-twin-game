@@ -6,6 +6,68 @@ uniform vec2 size,readout;
 uniform float softness,shutter;
 uniform mat4 previousVP;
 uniform vec3 deltaEye;
+// The glass stays fixed to the vehicle when the passenger looks around.
+// Intersect the actual seat ray with the side or end of its cabin. Opaque
+// trim, seats and people have nearer scene depth and stop the ray first.
+uniform vec3 cabin;
+uniform mat4 vehicle;
+uniform float paneRain;
+float windowPosition(vec3 offset,out vec2 pane,out float metre){
+ vec3 d=mat3(vehicle)*offset;
+ vec3 eyeLocal=vehicle[3].xyz;
+ vec2 t=(cabin.xz-sign(d.xz)*eyeLocal.xz)/max(abs(d.xz),vec2(.0001));
+ float hit=min(t.x,t.y);
+ vec3 at=eyeLocal+d*hit;
+ pane=vec2(t.x<t.y?at.z:-at.x,-at.y);
+ metre=hit*length(d);
+ return hit<.985&&at.y>.31&&at.y<cabin.y-.09?1.:0.;
+}
+
+// A bead is a small convex secondary lens. It samples an inverted patch
+// of the *moving* street and has a lower rim, a meniscus and a lit cap.
+// The two size populations don't line up, even on a flat side window.
+vec4 condensation(vec2 pos,float aa,float density,float phase){
+ vec2 uv=pos*density+phase;
+ vec2 cell=floor(uv);
+ float a=hash(cell+phase),b=hash(cell.yx-7.9);
+ vec2 d=fract(uv)-(.16+vec2(a,b)*.68);
+ float r=.032+.092*hash(cell.yx+31.8);
+ d.y*=.67+.27*a;
+ d.x+=d.y*(.29-.58*b);
+ vec2 local=d/r;
+ float edge=clamp(aa*density/r,.045,1.25);
+ float m=(1.-smoothstep(1.-edge,1.+edge,length(local)))*smoothstep(.24,.91,hash(cell+12.4));
+ return m*vec4(local,1.,smoothstep(.47,1.,length(local)));
+}
+
+vec3 passengerGlass(vec3 col,vec2 p,vec2 st,float range){
+ if(paneRain<.01||range>4.)return col;
+ float pixel=max(.00039,range*.93/size.y);
+ vec4 drop=condensation(st,pixel,19.1,2.3)+.79*condensation(st,pixel,48.25,.331);
+ // Water moves in bursts. The head leaves a much thinner trail with a
+ // wavering highlight, always downhill in vehicle coordinates.
+ float lane=floor(st.x*9.78);
+ float seedling=hash(vec2(lane,3.54));
+ float y=st.y*1.78;
+ float x=fract(st.x*9.78)-.2-.60*seedling;
+ x+=sin(11.9*y+seedling*34.)*.034+sin(y*35.2+lane)*.012;
+ float age=time*(.161+.126*seedling)+seedling*17.82;
+ float head=fract(y-age+.107*sin(age*6.283)-.5)-.5;
+ float tail=exp(-abs(x)*85.)*smoothstep(-.44,-.01,head)*(1.-smoothstep(.0,.015,head));
+ vec2 q=vec2(x*19.,head*59.);
+ float m=(1.-smoothstep(.74,1.18,length(q)))*smoothstep(.29,.77,seedling);
+ drop+=m*vec4(q,1.,smoothstep(.43,1.,length(q)));
+ float coverage=clamp(drop.z+tail*.54,0.,1.)*paneRain;
+ if(coverage<.01)return col;
+ vec2 slope=drop.xy/max(.32,drop.z);
+ vec2 bend=vec2(slope.x,-slope.y);
+ vec3 other=textureLod(source,clamp(p-bend*.072,.002,.998),0.).rgb;
+ float glint=smoothstep(.22,.96,dot(slope,vec2(-.49,.8)));
+ vec3 rim=vec3(.50,.73,.81)*(.092+.78*glint)*min(1.,drop.w+tail*.55);
+ vec3 wet=other*vec3(.91,.966,1.02)+rim*.87;
+ return mix(col,wet,coverage*(.64-.19*smoothstep(.45,2.,range)));
+}
+
 
 float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
 
@@ -13,9 +75,17 @@ float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
 // undistorted scene coordinate for depth and velocity. All modes, including
 // Fast, need just the preceding camera transform, no extra history image.
 vec3 expose(vec3 centre,vec2 p){
- if(shutter<=.0)return centre;
+ if(shutter<=.0&&cabin.x<=.0)return centre;
  float d=textureLod(depthTex,p,0.).x;
- vec4 before=previousVP*vec4(pointAt(p,d)+deltaEye,1.);
+ vec3 ray=pointAt(p,d);
+ vec2 coord=vec2(0.);
+ float distanceToPane=0.,outside=1.;
+ if(cabin.x>.0){
+  outside=windowPosition(ray,coord,distanceToPane);
+  if(outside>.5)centre=passengerGlass(centre,p,coord,distanceToPane);
+ }
+ if(shutter<=.0)return centre;
+ vec4 before=previousVP*vec4(ray+deltaEye*outside,1.);
  if(before.w<=.01)return centre;
  vec2 v=(.5+.5*before.xy/before.w-p)*shutter;
  float pixels=length(v*size);

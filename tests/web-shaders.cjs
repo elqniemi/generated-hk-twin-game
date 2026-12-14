@@ -116,6 +116,24 @@ async function run(){
      const bare=centre(image(i,0,0)),soft=centre(image(i,1,0)),moving=centre(image(i,0,.7,16))
      if(bare-soft<22 || bare-moving<22)failed.push('Missing lens or motion diffusion '+i+' '+[bare,soft,moving])
     }
+    // A city moves past a vehicle window. The same transform applied to
+    // a nearer seat must leave it sharp. The vehicle origin is inside.
+    const cab=new Float32Array(matrix)
+    cab[13]=1.7
+    gl.uniformMatrix4fv(loc('vehicle'),false,cab)
+    gl.uniform3f(loc('cabin'),1,3,1)
+    const seat=centre(image(0,0,.7,16))
+    gl.uniform3f(loc('cabin'),1,3,.17)
+    const passing=centre(image(0,0,.7,16))
+    if(seat!==off||seat-passing<22)failed.push('Passenger and passing street motion '+[seat,passing])
+    gl.uniform1f(loc('paneRain'),1)
+    const shower=image(0,0,0)
+    gl.uniform1f(loc('paneRain'),0)
+    const dry=image(0,0,0)
+    let wetGlass=0
+    for(let i=0;i<W;i++)for(let j=0;j<H;j++)wetGlass+=Math.abs(shower(i,j)-dry(i,j))
+    if(wetGlass<120)failed.push('Missing rain on transit window '+wetGlass)
+    gl.uniform3f(loc('cabin'),0,0,0)
     // A close edge lit from behind must not collect light from the
     // adjacent far background just because the camera moved.
     setup('source',6,x=>x<W/2?27:232)
@@ -185,7 +203,7 @@ async function run(){
    return failed
   },[...programs,board])
   if(failures.length)throw Error(failures.join('\n'))
-  console.log(programs.length+' WebGL 2 shader programs compiled and linked, lens diffusion, camera motion, eye adaptation and 16 sign timings verified')
+  console.log(programs.length+' WebGL 2 shader programs compiled and linked, lens diffusion, passenger windows, camera motion, eye adaptation and 16 sign timings verified')
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

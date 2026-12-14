@@ -9,6 +9,15 @@ struct BusService {
  float doors;
  bool cab;
 };
+// Both passenger cameras use the left front pair on the top deck. Keep the
+// rider count and identities, moving that one person to the nearest free
+// row instead of putting the virtual camera inside their head.
+inline int upperWindowSeat(u32 id){
+ auto occupied=[&](int i){return hash32(id+u32(i+33))%5<2;};
+ if(!occupied(11))return -1;
+ for(int i=10;i>=0;--i)if(!occupied(i))return i;
+ return 12; // full window column, use its rear aisle seat
+}
 struct Vehicle:Frame {
  u32 id;
  int lod;
@@ -729,6 +738,7 @@ inline void Vehicle::bus(bool mini,const BusService*service){
    // Upper deck rows have a central aisle. Leave the left door wells,
    // driver, and the forward stairwell unoccupied on the lower deck.
    int rows=mini?6:12;
+   int transfer=service&&deck&&s<0?upperWindowSeat(id):-1;
    for(int i=0;i<rows;i++){
     float z=-half+.334f+i*.842f;
     if(!deck&&(z>half-1.6f||(s<0&&abs(z-(mini?1.041f:.739f))<.917f)))continue;
@@ -743,7 +753,10 @@ inline void Vehicle::bus(bool mini,const BusService*service){
     }
     if(i%3==1)box(s*(w-.912f),(floor+hi)*.5f,z,.036f,hi-floor,.036f,0xffb523);
     auto key=hash32(id+u32(i+33*deck+(s>0?17:0)));
-    if(key%5<2){
+    if(transfer==12&&i==0)
+     occupant(s*(w-.74f),floor+1.192f,z+.208f,hash32(id+44u),false,!close);
+    if(i==transfer)key=hash32(id+44u);
+    if(key%5<2&&!(i==11&&transfer>=0)){
      bool simple=(!mini&&i%3!=0)||!close;
      occupant(s*(w-.313f),floor+1.192f,z+.208f,key,false,simple);
     }

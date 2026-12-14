@@ -123,6 +123,13 @@ void benchmark(){
 }
 }
 int main(int argc,char**argv){
+ using namespace mobility::detail;
+ for(u32 id=0;id<32768;++id){
+  int empty=upperWindowSeat(id);
+  require((empty<0)==(hash32(id+44)%5>=2),"moved an empty window seat");
+  require(empty!=11&&empty<=12,"front passenger still clips side view");
+  if(empty>=0&&empty<11)require(hash32(id+33+empty)%5>=2,"passenger placed on another rider");
+ }
  try{
   db.init();roads();water();
   if(argc>1&&string(argv[1])=="--benchmark")benchmark();

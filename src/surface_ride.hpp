@@ -112,6 +112,16 @@ struct Passenger {
   cam.dir=unit((d*cos(relative)+r*sin(relative))*cos(w.pitch)+up*sin(w.pitch));
   cam.roll=heave*.0031f*wave;cam.nearPlane=.046f;
  }
+ void cabin(Optics::Cabin&pane,const Camera&cam)const{
+  if(!active||ship()||view==2)return;
+  auto&l=line();
+  auto d=l.dir(state.s),r=out(unit(horiz(d))),up=unit(cross(r,d));
+  auto size=dimensions(l.kind);
+  // Upper deck sill, side and forward corner in the very same frame as
+  // the rendered vehicle. Leave opaque pillars and people to the Z pass.
+  pane.place(r,up,d,cam.eye-l.pos(state.s),size.halfWidth-.012f,
+             size.halfLength-(l.kind==Kind::Tram?.058f:0.f),size.height);
+ }
  string prompt()const{
   if(ship()){
    string text=state.stop>=0&&state.doors>.64f?"E    Disembark    ·    ":"";

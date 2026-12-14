@@ -673,7 +673,7 @@ struct City{
   r.mark("land");
   if(!below)night.render(r,&damage);
   r.streetRain=!macchina::inside(c.eye);
-  r.covered=rail.riding>=0||(presets[r.weather].rain>.0f&&rainShadow::covered(c.eye));
+  r.covered=rail.riding>=0||r.optics.cabin.active()||(presets[r.weather].rain>.0f&&rainShadow::covered(c.eye));
   if(auto*shop=stores.inside(c.eye)){
    auto&v=shop->plan;
    r.rainFront=vec3(flat(v.n),dot(c.eye-v.p,v.n));

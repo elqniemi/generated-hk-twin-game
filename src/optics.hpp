@@ -31,6 +31,19 @@ struct Optics {
  int previousMode=-1;
  float lastFov=0,lastTime=-1;
  bool mounted=false;
+ // A seat inside a moving vehicle has two distinct velocities. Window
+ // trim and other passengers move with it. The street behind them does
+ // not. Map relative world positions back to the local saloon once.
+ struct Cabin {
+  mat4 local{1};
+  vec3 bounds{};
+  bool active()const{return bounds.x>0;}
+  void place(vec3 side,vec3 up,vec3 heading,vec3 eye,float w,float l,float top){
+   local=mat4(transpose(mat3(side,up,heading)));
+   local[3]=vec4(mat3(local)*eye,1.f);
+   bounds={w,top,l};
+  }
+ } cabin;
  // Any change of lens, cut, resize or jump in simulated time starts
  // with a clean exposure. Keep a single transform even on Fast.
  float shutter(int mode,float now,const Camera&c,bool still)const{
@@ -91,12 +104,19 @@ struct Optics {
   float angle=shutter(r.lens,r.visualTime(),c,r.temporal.still!=0);
   lens.set("softness",filters[r.lens].softness*.01f);
   lens.set("shutter",angle);lens.set("quality",r.quality);
-  if(angle>0){
+  lens.set("cabin",cabin.bounds);
+  if(angle>0||cabin.active()){
    lens.set("invVP",c.inv);lens.set("nearPlane",c.nearPlane);
+  }
+  if(cabin.active()){
+   lens.set("vehicle",cabin.local);
+   lens.set("paneRain",r.quality<2?0.f:r.climate().rain);
+  }
+  if(angle>0){
    lens.set("previousVP",lastVP);
    // A seated camera follows the carriage. Use its angular change only,
    // so crossing at 48x cannot smear a stationary cabin or gangway.
-   lens.set("deltaEye",mounted?vec3(0):c.eye-lastEye);
+   lens.set("deltaEye",mounted&&!cabin.active()?vec3(0):c.eye-lastEye);
   }
   remember(r.lens,r.visualTime(),c);
   lens.set("size",vec2(width,height));lens.set("readout",r.readout);

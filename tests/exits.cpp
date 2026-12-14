@@ -81,7 +81,8 @@ struct Audit {
   for(auto it=path.points.rbegin()+1;it!=path.points.rend();++it)if(!walk(w,m,*it))return 4;
   if(!walk(w,m,t.p)||distance(w.p,t.p)>.57f)return 4;
   returned++;
-  if(!walk(w,m,a.spawn,.067f)||distance(w.p,a.spawn)>.46f||w.mode>=0)return 5;
+  if(!walk(w,m,a.spawn,.067f)||distance(w.p,a.spawn)>.46f)return 5;
+  if(t.transfer>=0?w.mode!=t.transfer:w.mode>=0)return 5;
   street++;
   return 6;
  }

@@ -15,7 +15,17 @@ build/harbour --station SYP --exit C --weather 1
 build/harbour --station TSY --street --guide
 build/harbour --station WAC --street --guide
 build/harbour --station HOK --street --guide
+build/harbour --station TST --exit C1 --waypoint "East Tsim Sha Tsui L3" --via-mtr
+build/harbour --station ETS --exit L1 --waypoint "Tsim Sha Tsui A2" --via-mtr
 ```
+
+## Walk between connected stations
+
+The north and south pedestrian passages connect Tsim Sha Tsui and East Tsim Sha Tsui. Exit L opens directly onto the neighbouring concourse. The other connection is the stepped passage between Central and Hong Kong. Follow the bilingual signs in either direction. A trip between the connected stations uses the passage on foot. When changing trains, **G** guides you to the departing platform in the adjoining station. Choosing a particular exit in the city map instead gives a through walk to that exit.
+
+The game compares the endpoints of indoor pedestrian paths in nearby station surveys. A connection needs a common position, including elevation, and compatible approach directions. The engine opens the two end walls, fits a single signed opening to the passage and hands walking support across the boundary. Where several aisles converge under the head of a stair, a level cross-aisle and one shared flight replace the overlapping approaches. Nearby platforms on separate floors remain independent.
+
+The journey planner allows time for the walk before boarding, between trains and after alighting. It estimates that time from the position of each physical passage and the changes of level. The guide then follows the individual turns, lifts and stair landings in the two station plans.
 
 ## Replay a complete street-to-street walk
 
@@ -59,8 +69,8 @@ The map uses the data supplied for this project. Missing links across a landing 
 `tests/arrivals.cpp` uses the station and tile selection rules for two streaming radii. It constructs the CPU collision data, picks an entrance and walks in increments of at most 10 cm to a departure pad. Mapped lift journeys are transitions between their endpoints. The check fails for a blocked spawn, missing path, stuck walker or route that loses floor support. The default-arrival test covers all 98 stations. A separate `exits_world` regression walks from each of 639 physical openings to a platform and back to the same outdoor start. They cover 594 distinct station and exit labels. The audit exercises collision along chosen paths. It cannot certify every view or an arbitrary path through a station.
 
 ```sh
-cmake --build build --target harbour_arrivals harbour_transit harbour_exits harbour_entrance_strides harbour_door_to_door
-ctest --test-dir build -R 'arrivals|transit|exits' --output-on-failure
+cmake --build build --target harbour_arrivals harbour_transit harbour_exits harbour_entrance_strides harbour_door_to_door harbour_interchange
+ctest --test-dir build -R 'arrivals|transit|exits|interchange' --output-on-failure
 build/harbour_arrivals WAC
 build/harbour_arrivals --fast WAC
 build/harbour_exits SYP
@@ -70,6 +80,8 @@ build/harbour_exits --all raw/exits.txt && cp raw/exits.txt data/exits.txt
 ```
 
 The stride check repeats the two directions at 16 step lengths for each of the 594 names. The full [journey check](atlas.md) follows 594 station-to-station trips, including transfers.
+
+The interchange check builds both stations and checks the actual walking surfaces and clearance through each passage. It walks 36 platform combinations through the individual openings and boards the selected trains. The six street-to-street walks include Tsim Sha Tsui C1 to East Tsim Sha Tsui L3 and the reverse. It also checks the L, L1, L3 and L4 approaches, including glass panels at stair turns.
 
 To recompile the compact link records from the station and pedestrian packs, run `.venv/bin/python tools/access.py --verbose`. A route value of zero identifies an inferred landing.
 

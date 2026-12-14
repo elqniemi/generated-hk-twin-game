@@ -144,6 +144,9 @@ struct Interface:Canvas{
  }
  void fitTrip(const Railway&r,const Journey&trip){
   vec2 low(1e6f),high(-1e6f);
+  if(trip.active())for(auto id:{trip.origin,trip.destination}){
+   auto p=flat(db.stations[id].platform);low=min(low,p);high=max(high,p);
+  }
   for(auto&leg:trip.legs){
    auto&svc=r.services[leg.from.line];
    for(int k=leg.start(r).point;k<=leg.end(r).point;k+=4){
@@ -164,7 +167,16 @@ struct Interface:Canvas{
  // Draw the proposed ride over the geographic alignment, before station
  // dots and labels. Keep the line colour visible on the dark map.
  void tripTrace(const Railway&rail,const Journey&trip){
+  auto here=trip.origin;
+  auto passage=[&](int to){
+   if(!interchange::linked(here,to))return;
+   vec2 a=mapAt(db.stations[here].platform),b=mapAt(db.stations[to].platform);
+   float span=distance(a,b);
+   for(float h=0;h<span;h+=7.5f)dot(mix(a,b,h/span),2.6f,mint);
+  };
   for(const auto&leg:trip.legs){
+   if(rail.riding<0||&leg!=&trip.legs.front())passage(leg.start(rail).station);
+   here=leg.end(rail).station;
    auto&svc=rail.services[leg.from.line];
    int start=leg.start(rail).point,end=leg.end(rail).point;
    for(int pass=0;pass<2;pass++){
@@ -183,6 +195,7 @@ struct Interface:Canvas{
     auto p=mapAt(db.stations[i].platform);dot(p,10,amber);dot(p,8,ink);
    }
   }
+  if(trip.finalWalk>0)passage(trip.destination);
  }
  void tripPreview(const Railway&rail,const Journey&trip,bool moving){
   if(!trip.active())return;
@@ -191,19 +204,32 @@ struct Interface:Canvas{
   rect(x,y,w-x,1,0x375667);
   string origin=rail.riding>=0?"On this train":moving?"From here":"Start at "+db.stations[trip.origin].en+" entrance";
   int minutes=max(1,int(ceil(trip.duration()/60)));
-  string change=trip.changes()==0?"Direct":to_string(trip.changes())+(trip.changes()==1?" change":" changes");
+  string change=trip.walking()?"On foot":trip.changes()==0?"Direct":to_string(trip.changes())+(trip.changes()==1?" change":" changes");
   text(x+21,y+21,16,origin+"    ·    "+to_string(minutes)+" min    ·    "+change,paper,w-x-218);
   string steps;
+  int here=trip.origin;
   for(auto&leg:trip.legs){
    const auto&line=rail.services[leg.from.line];
    if(!steps.empty())steps+="    /    ";
+   if(here!=leg.start(rail).station&&(rail.riding<0||&leg!=&trip.legs.front()))
+    steps+="Walk to "+db.stations[leg.start(rail).station].en+"    /    ";
+   here=leg.end(rail).station;
    steps+=line.line+"   "+db.stations[leg.end(rail).station].en;
   }
+  if(trip.finalWalk>0)steps+=(steps.empty()?"":"    /    ")+string("Walk to ")+db.stations[trip.destination].en;
   text(x+21,y+48,15,steps,mint,w-x-218);
-  if(button(w-193,y+16,174,42,rail.riding>=0||moving?"Guide my ride":"Start at entrance",true))action=PLANTRIP;
+  if(button(w-193,y+16,174,42,rail.riding>=0||moving?(trip.walking()?"Guide my walk":"Guide my ride"):"Start at entrance",true))action=PLANTRIP;
  }
- void tripStatus(const Railway&rail){
+ void tripStatus(const Railway&rail,int station){
   if(!journey.active())return;
+  if(journey.walking()){
+   round(23,99,332,88,8,ink,.91f);
+   rect(23,111,3,64,mint);
+   text(41,118,17,"Walk to "+db.stations[journey.destination].en,paper,302);
+   text(41,143,16,"Connecting concourse",mint,302);
+   text(41,168,13,"G   Guide     /     J   End trip",muted,302);
+   return;
+  }
   auto&leg=journey.legs.front();auto&svc=rail.services.at(leg.from.line);
   bool aboard=rail.riding>=0;
   bool arrived=aboard&&rail.onboard.stop==leg.last;
@@ -221,9 +247,13 @@ struct Interface:Canvas{
   string note;
   if(aboard&&journey.legs.size()>1){
    auto&next=journey.legs[1];
-   note="Change to "+rail.services[next.from.line].line;
+   note=next.start(rail).station==leg.end(rail).station?"Change to "+rail.services[next.from.line].line:
+       "Walk to "+db.stations[next.start(rail).station].en;
    if(!next.start(rail).number.empty())note+="   P"+next.start(rail).number;
-  }else if(!aboard&&journey.changes())note="Change at "+dest;
+  }else if(aboard&&journey.finalWalk>0)note="Walk to "+goal;
+  else if(!aboard&&leg.start(rail).station!=(station>=0?station:journey.origin))
+   note="Walk to "+db.stations[leg.start(rail).station].en;
+  else if(!aboard&&journey.changes())note="Change at "+dest;
   else note=aboard?"Final leg":"Direct service";
   float widthPx=clamp(54.f+max(width(instruction)*16,width(goal)*18),248.f,370.f);
   round(23,99,widthPx,88,8,ink,.91f);
@@ -657,7 +687,7 @@ struct Interface:Canvas{
    m.tri({x0+18,58,0},{x0+38,58,0},{x0+28,71,0},{amber,UI,1});dot({x0+28,54},4,ink);
   }
   text(x0+58,45,22,name,paper,header-95);text(x0+58,70,14,sub,muted,header-94);
-  if(!player.flying&&!rooms.active())tripStatus(rail);
+  if(!player.flying&&!rooms.active())tripStatus(rail,player.mode);
   if(!player.flying&&!driving){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
   bool showPlan=player.mode>=0||rooms.active()||approachStation>=0;
   if(!touch&&rail.riding<0&&!driving){

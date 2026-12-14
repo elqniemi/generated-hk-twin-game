@@ -103,7 +103,73 @@ def approaches(grid):
                 grid[q,r]+=sign*rise*w*w*(3.-2*w)
     print('bridge approach pairs corrected',len(affected),flush=True)
 
-def clean(grid):
+def street_track_grade(grid,bare,raw):
+    """Stop hillside grade constraints from propagating across a flat tramway."""
+    import heapq
+    from scipy.spatial import cKDTree
+    from profiles import ground
+    rails=pickle.load(open('raw/rails.pickle','rb'))
+    network=[p for _,kind,bridge,p in rails if kind=='tram' and not bridge]
+    ends=Counter(tuple(t) for w in network for t in (w[0],w[-1]))
+    tracks=[sh.LineString(w) for w in network if max(ends[tuple(w[0])],ends[tuple(w[-1])])>1]
+    if not tracks:return
+    p=sh.get_coordinates(sh.segmentize(tracks,3))
+    # Compare street points to independent TIN and raster samples. The
+    # latter also sees overhead decks, so it cannot be a road height target.
+    # An isolated spur off the street network is not an anchor.
+    measured=ground(p,bare)
+    actual=ground(p,grid)
+    raster=ground(p,raw)
+    good=(measured>1.5)&(abs(measured-raster)<2.1)
+    # A distant grade projection can create an artificial crest with an
+    # impossible drop on a street-running tram. Fix only the uphill side.
+    low=(measured>1.5)&(abs(actual-measured)<1.6)
+    high=(good&(actual>measured+1.65))|((raster>measured+5)&(abs(actual-measured)<.86))
+    ix,iy=cKDTree(p[high]).sparse_distance_matrix(cKDTree(p[low]),95,output_type='coo_matrix').nonzero()
+    a=np.flatnonzero(high)[ix];b=np.flatnonzero(low)[iy]
+    distance=np.linalg.norm(p[a]-p[b],axis=1)
+    obstruction=(abs(measured[a]-measured[b])<3.)&(actual[a]-actual[b]>.09*distance+.46)
+    controls=np.unique(b[obstruction])
+    if not len(controls):return
+    # The rail and the road use the same terrain triangles. Limit the
+    # rise along the street and ease outward into the next road cells.
+    controls=np.flatnonzero(low&(cKDTree(p[controls]).query(p)[0]<70))
+    pairs=cKDTree(p).sparse_distance_matrix(cKDTree(p[controls]),230,output_type='coo_matrix')
+    bound=np.full(len(p),np.inf)
+    np.minimum.at(bound,pairs.row,actual[controls[pairs.col]]+.062*pairs.data)
+    decks=sh.STRtree([sh.LineString(xy).buffer(width*.5+1.) for _,cls,flags,width,_,xy
+                      in pickle.load(open('raw/roads.pickle','rb')) if cls<=6 and flags&96==32])
+    under=np.zeros(len(p),bool)
+    under[decks.query(sh.points(p),predicate='intersects')[0]]=True
+    active=np.flatnonzero((actual>bound+.05)&((measured<bound+2.)|under))
+    covered=set()
+    for k in active[under[active]]:
+        a,b=p[k]/5+[7000,5600]
+        for j in (int(b),int(b)+1):
+            for i in (int(a),int(a)+1):
+                covered.add((i,j))
+    work=[]
+    def lower(i,j,v):
+        # Allow more of the buried street to be recovered where the
+        # raster also contains a flyover. Preserve actual hillside faces.
+        slack=4.2 if raw[j,i]>bare[j,i]+5 else 1.95
+        if not (1.<bare[j,i]<v+slack or (i,j) in covered):return
+        if grid[j,i]>v+.0001 and grid[j,i]>.5:
+            grid[j,i]=v
+            heapq.heappush(work,(float(grid[j,i]),i,j))
+    for k in active:
+        a,b=p[k]/5+[7000,5600]
+        for j in (int(b),int(b)+1):
+            for i in (int(a),int(a)+1):
+                lower(i,j,bound[k]+.12*np.hypot(i-a,j-b))
+    while work:
+        level,i,j=heapq.heappop(work)
+        if grid[j,i]<level-.0001:continue
+        for da,db in ((1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)):
+            lower(i+da,j+db,level+(.76 if da*db==0 else 1.075))
+    print(len(controls),"street tram anchors",flush=True)
+
+def clean(grid, *, survey=False):
     orig=terrain()
     mask=streetMask()
     from shore import water
@@ -195,8 +261,16 @@ def clean(grid):
         use=mask.ravel()[fringe+d]>0
         slope+=np.where(use,flat[fringe+d]-flat[fringe],0);cnt+=use
     flat[fringe]+=.31*np.clip(slope/np.maximum(cnt,1),-8,8)
+    if survey:
+        # Determine pedestrian topology before terrain adjustments for
+        # entrances, vehicles and street access change the local grade.
+        grid[sea]=0
+        return grid
     from portal_grade import anchor_streets
     anchor_streets(grid, streetMask(), np.load('raw/bare.npy',mmap_mode='r'), walks())
+    street_track_grade(grid,np.load('raw/bare.npy',mmap_mode='r'),orig)
+    from urban_grade import urban_grade
+    urban_grade(grid,np.load('raw/bare.npy',mmap_mode='r'),streetMask(),walks())
     grid[sea]=0
     print(len(interior),'samples regularised, station thresholds',len(doors),flush=True)
     return grid

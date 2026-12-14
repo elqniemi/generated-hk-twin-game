@@ -8,9 +8,14 @@ static void validate(const Railway&r,const Journey&trip){
  check(trip.active(),"No route between two MTR stations");
  int origin=trip.origin;
  double time=trip.startTime;
+ auto pos=db.stations[origin].platform;
  for(auto&leg:trip.legs){
   auto&line=r.services.at(leg.from.line);
-  check(leg.start(r).station==origin,"Discontinuous transfer");
+  int from=leg.start(r).station;
+  if(from!=origin){
+   check(interchange::linked(origin,from),"Discontinuous transfer");
+   time+=Journey::passage(origin,from,pos,leg.start(r).pad);
+  }
   check(leg.from.index>=0&&leg.last>leg.from.index,"Wrong direction");
   check(leg.depart>time+1.4&&leg.arrive>leg.depart,"Impossible timetable");
   auto door=line.state(leg.depart-2.,leg.run);
@@ -18,9 +23,12 @@ static void validate(const Railway&r,const Journey&trip){
   auto arrival=line.state(leg.arrive+2.,leg.run);
   check(arrival.stop==leg.last&&arrival.open>.65f,"No door at alighting");
   origin=leg.end(r).station;
+  pos=leg.end(r).pad;
   time=leg.arrive;
  }
- check(origin==trip.destination,"Wrong final stop");
+ if(trip.finalWalk>0){
+  check(interchange::linked(origin,trip.destination)&&trip.finalWalk>60,"Invalid final concourse");
+ }else check(origin==trip.destination,"Wrong final stop");
 }
 int main(){
  db.init();Railway rail;rail.load();

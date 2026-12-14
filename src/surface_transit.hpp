@@ -1,5 +1,5 @@
 #pragma once
-#include "base.hpp"
+#include "rail_profiles.hpp"
 
 // One direction per service. s is measured along the track or lane, in metres.
 // Stop::p is the boarding platform. Route::pos(stop.s) is the vehicle centre.
@@ -180,7 +180,9 @@ template<class F> void forPickups(vec3 p,float radius,int filter,F visit){
   for(int j=0;j+1<int(line.stops.size());j++){
    auto q=line.stops[j].p;
    float gap=dist(q,p);if(gap>radius)continue;
-   if(radius<20&&abs(q.y-p.y)>7)continue;
+   // A map search may start on a different level. Street interactions
+   // with Light Rail require reaching the platform above the roadway.
+   if(radius<20&&abs(q.y-p.y)>(line.kind==Kind::LightRail?1.65f:7.f))continue;
    visit(Call{i,j},gap);
   }
  }
@@ -207,40 +209,6 @@ inline vector<Call> alternatives(vec3 p,Call current){
  });
  if(at!=calls.end())std::rotate(calls.begin(),at,calls.end());
  return calls;
-}
-// A service approaching a turnout on a bridge may share its last few
-// metres with a line arriving on a different grade. Match the upper
-// profile there, keeping genuine grade-separated crossings independent,
-// then feather the approach at the same grade limit as the importer.
-inline void joinTrackHeights(vector<Route>&services){
- struct Span{vec3 a,b;};
- auto tile=[](vec3 p)->Key{return {int(floor(p.x/8)),int(floor(p.z/8))};};
- map<Key,vector<Span>> cells;
- constexpr float margin=.12f;
- for(auto&line:services)if(line.kind==Kind::LightRail){
-  for(size_t j=1;j<line.path.size();j++){
-   auto a=line.path[j-1],b=line.path[j];
-   auto lo=tile(min(a,b)-margin),hi=tile(max(a,b)+margin);
-   for(int x=lo.first;x<=hi.first;x++)for(int z=lo.second;z<=hi.second;z++)
-    cells[{x,z}].push_back({a,b});
-  }
- }
- for(auto&line:services)if(line.kind==Kind::LightRail){
-  for(auto&p:line.path){
-   float high=p.y;
-   for(auto&e:cells.at(tile(p))){
-    auto q=foot(p,e.a,e.b);
-    if(q.y>high&&q.y-p.y<1.65f&&dist(q,p)<=margin)high=q.y;
-   }
-   if(high>p.y+.02f)p.y=high;
-  }
-  auto smooth=[&](int i,int j){
-   line.path[i].y=max(line.path[i].y,line.path[j].y-.065f*abs(line.chain[j]-line.chain[i]));
-  };
-  for(int j=1;j<int(line.path.size());j++)smooth(j,j-1);
-  for(int j=int(line.path.size())-2;j>=0;j--)smooth(j,j+1);
-  for(auto&stop:line.stops)stop.p.y=line.path[stop.point].y;
- }
 }
 inline void load(){
  if(!routes.empty())return;
@@ -285,6 +253,11 @@ inline void load(){
   check(line.stops.front().point==0&&last==n-1);
   line.origin=line.stops.front().name;line.destination=line.stops.back().name;
   line.destinationZh=line.stops.back().zh;
+  if(!isBus(line.kind)){
+   const auto&profiles=railProfiles();
+   for(auto&p:line.path)p.y=profiles.height(p);
+   for(auto&stop:line.stops)stop.p.y=line.path[stop.point].y;
+  }
   line.schedule();
  }
  check(!r.more());
@@ -292,9 +265,6 @@ inline void load(){
   for(int j=0;j<count;j++)if(services[j].id==reverse[i])services[i].reverse=j;
   check(services[i].reverse>=0&&reverse[services[i].reverse]==services[i].id);
  }
- // A second pass carries the fitted approach through the next turnout
- // on a shared track. Each pass reads one immutable set of grades.
- for(int pass=0;pass<2;pass++)joinTrackHeights(services);
  routes=std::move(services);
 }
 }

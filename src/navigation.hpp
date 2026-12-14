@@ -36,7 +36,8 @@ struct WalkGraph{
   }
  }
  WalkGraph()=default;
- explicit WalkGraph(const Metro&m){for(auto f:m.links)add(*f);}
+ void extend(const Metro&m){for(auto f:m.links)add(*f);}
+ explicit WalkGraph(const Metro&m){extend(m);}
  int nearest(vec3 p)const{
   int id=-1;float best=1e9;
   for(int i=0;i<int(nodes.size());i++){
@@ -295,6 +296,7 @@ struct Walker{
  }
  bool supports(City&city,vec3 q,float&y,int&next,float&stance){
   float ground=city.surfaceHeight(q);float current=p.y;
+  if(mode==-1&&!surface::trackMap().support(p,q,ground))return false;
   if(mode==-1&&lkf::blocked(q)&&!lkf::blocked(p))return false;
   if(mode==-1&&times_square::blocked(q)&&!times_square::blocked(p))return false;
   if(mode==-1&&temple_street::blocked(q)&&!temple_street::blocked(p))return false;
@@ -311,6 +313,18 @@ struct Walker{
   }
   next=mode;y=ground;
   if(mode>=0)if(auto station=city.station(mode)){
+   // Change ownership at the surveyed boundary, before a redundant
+   // landing cap or an exit label can keep us on the previous floor.
+   for(auto&join:interchange::joins(mode)){
+    if(abs(p.y-join.p.y)>.49f||dist(q,join.p)>2.3f)continue;
+    float z=join.along(q),x=abs(join.lateral(q));
+    if(z<=.001f||z<=join.along(p)||x>join.half()+.19f)continue;
+    auto other=city.station(join.other);if(!other)continue;
+    if(x>join.half()-.23f)return false;
+    auto hit=floorAt(*other,q,.49f,horiz(q-p));
+    if(hit.mode<0)return false;
+    y=hit.height;next=join.other;return true;
+   }
    if(portals::mappedStep(*station,p,q,y)){
     y=walkway::stationTread(*station,q,y);next=mode;return true;
    }
@@ -323,6 +337,7 @@ struct Walker{
     if(mode>=0&&mode!=m->id)continue;
     if(dist(q,m->s.platform)>620)continue;
     for(auto&t:m->doorways){
+     if(t.transfer>=0&&mode>=0&&city.station(t.transfer))continue;
      if((mode<-1||abs(current-ground)>=4.4f)&&!t.walkway)continue;
      if(t.guarded(p,q))return false;
      if(!t.includes(q)||abs(t.height(q)-current)>.52f)continue;
@@ -334,6 +349,14 @@ struct Walker{
    }
    if(hit){
     y=hit->height(q);float d=hit->along(q);
+    // Visiting an exit can place the walker just outside the named
+    // station, facing back in. Turning away should also lead into the
+    // adjoining concourse, not to the end of an artificial subway.
+    if(hit->transfer>=0&&mode==-2&&d>.13f&&d>=hit->along(p)-.0001f)
+     if(auto other=city.station(hit->transfer)){
+      auto h=floorAt(*other,q,.51f,horiz(q-p));
+      if(h.mode>=0){y=h.height;next=h.mode;return true;}
+     }
     if(hit->walkway){
      // An internal path can cross this link again before it reaches
      // the platform. Keep the station floor connected at side openings.
@@ -350,9 +373,6 @@ struct Walker{
    if(h.mode>=0){
     for(auto c:m->columns)if(abs(c.y-q.y)<1.9f&&dist(c,q)<.75f)return false;
     y=h.slope?walkway::stationTread(*m,q,h.height):h.height;return true;
-   }
-   for(auto&other:city.stations)if(other->id!=mode&&dist(other->s.platform,p)<350){
-    Hit h=floorAt(*other,q,.34f);if(h.mode>=0){y=h.height;next=h.mode;return true;}
    }
    bool exit=false;
    for(auto e:m->entries)if(dist(e->p[0],q)<6.5f&&abs(e->p[0].y-current)<1.5f)exit=true;
@@ -482,7 +502,11 @@ struct Walker{
     abs(current-pedestrian.height)<abs(current-hit.height)))hit=pedestrian;
   // Keep the actual top of an at-grade landing underfoot as it
   // merges into the street. A separate road above it isn't an exit.
-  if(leaving&&abs(current-ground)<.53f&&
+  // Two descending arms can meet end to end. The other arm's pavement
+  // reservation ends at the first tread of this one.
+  bool descending=support&&(support->flags&walkway::roadUnderpass)&&hit.mode==-2&&support->flight()&&
+      dot(heading,support->axis())*(support->b.y-support->a.y)<-.21f;
+  if(leaving&&!descending&&abs(current-ground)<.53f&&
      (hit.mode==-4||hit.height<ground+.46f)){
    if(hit.mode!=-1&&hit.height<ground+.46f)y=max(ground,hit.height);
    next=-1;
@@ -498,6 +522,7 @@ struct Walker{
   bool canDuck=jump==0&&(support||leaving||approaching||mode==-3);
   for(auto&[k,t]:city.tiles){
    if(t->lod!=2||dist(q,center(k))>245)continue;
+   if(next==-1&&t->bank.guarded(p,dest,head))return false;
    for(auto&bar:t->bridges.barriers)if(bar.blocks(p,dest,head))return false;
    // Check the underside separately from surface selection. A walking
    // player may pass below a high flight, but not through the low end.
@@ -615,8 +640,16 @@ struct Walker{
   eyeH=mix(eyeH,stance,1-exp(-15*dt));
   // A change of posture need not involve horizontal motion. Stop a
   // jump or standing up under a low stair before the camera reaches it.
-  if((jump>0||rising)&&(mode==-1||mode==-3||mode>=0)){
+  if((jump>0||rising)&&(mode>=-3)){
    float room=1e6f;
+   if(mode==-2){
+    auto&net=walkway::network();
+    for(u32 j:net.near(key(p))){
+     auto&s=net.strips[j];float a,b;
+     if(!s.tube()||s.portal()||!s.interval(p,p,.04f,.035f,-.08f,.22f,a,b))continue;
+     room=min(room,foot(p,s.a,s.b).y+walkway::subwayRoof-.30f-p.y);
+    }
+   }
    if(mode==-1||mode==-3){
     const auto&net=walkway::network();
     auto&near=net.near(key(p));

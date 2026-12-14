@@ -11,7 +11,9 @@ bool walk(Explore&g,const Metro&m,const Path&path,const string&label){
   vec3 start=w.p;
   if(abs(point.y-start.y)>.26f){
    bool elevator=false;
-   for(auto f:m.lifts)for(int side=0;side<2;side++)
+   // A through passage may have crossed into the next station already.
+   auto current=g.city.station(w.mode);
+   for(auto f:(current?current->lifts:m.lifts))for(int side=0;side<2;side++)
     if(distance(f->p[side],start)<.81f&&distance(f->p[1-side],point)<.15f)elevator=true;
    if(elevator){
     g.guide.points={point};g.interact();g.guide={};

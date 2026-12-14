@@ -1,4 +1,5 @@
 #include "navigation.hpp"
+#include "wayfinding.hpp"
 #include <iomanip>
 
 // Native CPU regression. Exercise the same tile geometry and movement code
@@ -58,6 +59,10 @@ const Feature& feature(City&city,u32 id){
 void route(City&city,u32 id,bool street=true){
  auto&f=feature(city,id);auto path=f.p;
  if(!underground(f))for(auto&p:path)walkway::railAccess(p);
+ if(underground(f))for(size_t i=0;i<path.size();i++){
+  auto axis=unit(horiz(path[i?i-1:1]-path[i]));
+  path[i]=walkway::network().subwayPoint(path[i],axis);
+ }
  if(street?(f.flags&32)!=0:path.back().y<path.front().y)std::reverse(path.begin(),path.end());
  int mode=underground(f)?-2:-3;
  auto&net=walkway::network();
@@ -90,6 +95,7 @@ void foldedRoutes(City&city){
  load(city,{-20195,5,-7785});route(city,180002252);
  load(city,{-19552,5,-7641});route(city,180026811);route(city,180014179);
  route(city,180014555); // Stacked stair returns beside On Ting Light Rail.
+ load(city,{-14864,6,-13896});route(city,190047535);route(city,190047919);
  // Both directions of the Causeway Bay stair beside the eastbound
  // tram remain walkable after the track-facing edge is inset.
  load(city,{2256,4.52f,4365});route(city,280009119);
@@ -193,6 +199,199 @@ void crossing(City&city){
  }
  w.place(node,0,-3);
  require(!w.move(city,dir*5.f+out(dir)*3.95f)&&distance(w.p,node)<.001f,"tunnelled through guard");
+}
+bool clipped(const City&city,vec3 at);
+void subways(City&city){
+ load(city,{818,4,2660});
+ auto&net=walkway::network();
+ auto fitted=[&](u32 id){
+  vector<vec3> path;
+  for(auto&s:net.strips)if(s.id==id&&s.tube()&&!s.portal()){
+   if(path.empty())path.push_back(s.a);
+   require(distance(path.back(),s.a)<.052f,"Detached underground floor");
+   path.push_back(s.b);clear(city,s);
+   if(s.type==4)require(walkway::cover(s)>=walkway::subwayRoof+.105f,"Roof above terrain");
+  }
+  require(path.size()>=2,"Missing subway "+to_string(id));
+  return path;
+ };
+ // Descend either Nathan Road escalator, take the dogleg under traffic
+ // and keep walking under the Salisbury Road junction. Test the fitted
+ // geometry at every join, including the return to street level.
+ auto corridor=fitted(240019202);
+ for(auto id:{240019023,240021801,240019243}){
+  auto next=fitted(id);
+  require(distance(corridor.back(),next.front())<.052f,"Disconnected passage");
+  corridor.insert(corridor.end(),next.begin()+1,next.end());
+ }
+ for(auto id:{240018789,240021665}){
+  auto path=fitted(id),link=fitted(id==240018789?240021664:240021663);
+  require(distance(path.back(),link.back())<.02f&&distance(link.front(),corridor.front())<.02f,
+          "Escalator misses underground landing");
+  auto street=city.surfacePoint(path.front()-unit(horiz(path[1]-path[0]))*1.14f);
+  path.insert(path.begin(),street);
+  path.insert(path.end(),link.rbegin()+1,link.rend());
+  path.insert(path.end(),corridor.begin()+1,corridor.end());
+  Walker w;w.place(street,0);
+  for(int dir:{1,-1}){
+   for(size_t i=1;i<path.size();i++){
+    advance(city,w,path[i],"Nathan Road subway");
+    require(distance(w.p,path[i])<.28f,"Wrong Nathan Road landing");
+   }
+   require(w.mode==(dir==1?-2:-1),"Wrong subway level");
+   std::reverse(path.begin(),path.end());walks++;
+  }
+ }
+ auto street=[&](vec3 a,vec3 b){
+  a=city.surfacePoint(a);b=city.surfacePoint(b);
+  Walker w;w.place(a,0);
+  int n=int(ceil(dist(a,b)/.15f));
+  for(int i=1;i<=n;i++){
+   auto q=city.surfacePoint(mix(a,b,float(i)/n));
+   require(w.move(city,horiz(q-w.p))&&w.mode==-1&&distance(w.p,q)<.025f,
+           "Subway stole street support");
+   samples++;
+  }
+  // Sweep from road height to head height through the generated panels,
+  // handrails and soffits as well as the separate collision model.
+  for(float h:{-.71f,0.f})clear(city,{a+Y*h,b+Y*h,.31f,0,4,4});
+  walks++;
+ };
+ for(float x=794.f;x<=810.f;x+=.8f)street({x,0,2643},{x,0,2656});
+ street({832.70f,0,2671.36f},{833.24f,0,2684.32f});
+ street({814.04f,0,2638.18f},{814.86f,0,2650.38f});
+ // Two opposed ramps east of the station meet a third path at an
+ // oblique angle. The walls must begin beyond the street junction.
+ load(city,{1126.13f,4,2581.50f});
+ auto toe=feature(city,240020533).p.front();
+ auto pavement=city.surfacePoint({1122.97f,0,2580.95f});
+ Walker w;w.place(pavement,0);
+ advance(city,w,toe,"subway side entrance");
+ advance(city,w,pavement,"subway side exit");
+ require(w.mode==-1&&distance(w.p,pavement)<.025f,"Wrong level leaving shared landing");
+ clear(city,{pavement,city.surfacePoint(toe),.31f,0,4,4});
+ // A measured last ascent here is tagged as ordinary pavement in the
+ // source. Verify the generated stair, including the guide on either
+ // side, so a route cannot jump straight through the roof.
+ wayfinding::Network network;network.walkways=&net;
+ route(city,240019361);
+ require(clipped(city,{1142.67f,.69f,2573.37f})&&!clipped(city,{1142.67f,4.2f,2573.37f}),
+         "Subway landing flooded or pavement cut open");
+ auto east=city.surfacePoint({1150.76f,0,2566.44f});
+ auto west=city.surfacePoint({1120.30f,0,2577.62f});
+ for(int i=0;i<2;i++){
+  auto path=network.plan(east,west);
+  require(bool(path),"No walking route through eastern subway");
+  w.place(east,0);bool below=false;
+  for(auto&step:path.points){
+   advance(city,w,step.p,"subway approach");
+   require(distance(w.p,step.p)<.38f,"Route above underground landing");
+   below|=w.mode==-2&&db.ground(w.p)-w.p.y>3.f;
+  }
+  require(below&&w.mode==-1&&dist(w.p,west)<.36f,"Missed underground approach");
+  std::swap(east,west);walks++;
+ }
+}
+// A through crossing can span many features. The two stair ends may be
+// in the opposite order to the fitted middle and belong to other tiles.
+void connectedUnderpass(City&city,std::set<u32> ids){
+ vector<const walkway::Strip*> parts;
+ for(auto&s:walkway::network().strips)
+  if(ids.count(s.id)&&s.tube()&&!s.portal())parts.push_back(&s);
+ require(!parts.empty(),"Missing crossing");
+ load(city,parts.front()->a);
+ vector<vec3> path;
+ for(auto*s:parts){
+  if(s->flags&16){path.push_back(s->a);break;}
+  if(s->flags&32){path.push_back(s->b);break;}
+ }
+ require(path.size()==1,"No exterior landing");
+ while(!parts.empty()){
+  auto p=path.back();
+  auto it=std::find_if(parts.begin(),parts.end(),[&](auto s){
+   return min(distance(p,s->a),distance(p,s->b))<.046f;
+  });
+  require(it!=parts.end(),"Broken crossing at "+to_string(*ids.begin()));
+  auto&s=**it;clear(city,s);
+  if(s.type==4&&(s.flags&walkway::roadUnderpass))
+   require(walkway::cover(s)>=walkway::subwayRoof+.10f,"Exposed through section");
+  path.push_back(distance(s.a,p)<.046f?s.b:s.a);
+  parts.erase(it);
+ }
+ path.insert(path.begin(),city.surfacePoint(path.front()+unit(horiz(path.front()-path[1]))*1.14f));
+ path.push_back(city.surfacePoint(path.back()+unit(horiz(path.back()-path[path.size()-2]))*1.14f));
+ Walker w;w.place(path.front(),0);
+ for(int i=0;i<2;i++){
+  bool buried=false;
+  for(size_t j=1;j<path.size();j++){
+   advance(city,w,path[j],"connected underpass "+to_string(*ids.begin()));
+   require(distance(w.p,path[j])<.31f,"Missed underground joint");
+   buried|=w.mode==-2&&db.ground(w.p)-w.p.y>2.5f;
+  }
+  require(buried&&w.mode==-1,"Missing crossing entrance");
+  std::reverse(path.begin(),path.end());walks++;
+ }
+}
+void underpasses(City&city,bool all){
+ connectedUnderpass(city,{190030912}); // Yuen Long Highway
+ connectedUnderpass(city,{150012816}); // Tai Chung Kiu Road
+ connectedUnderpass(city,{150012832,150012833,150012834,150012835,150012836}); // Sha Tin Road
+ load(city,{152,4,1442});route(city,240013682); // Ramp below Jordan Road
+ // At Tsing Wun Road a surveyed 61 cm rise in 12 cm of horizontal
+ // distance meets a second public deck below the nominal ground.
+ load(city,{-20381,6,-7702});route(city,180002039,false);
+ auto&net=walkway::network();
+ wayfinding::Network network;network.walkways=&net;
+ map<u32,vector<const walkway::Strip*>> crossings;
+ for(auto&s:net.strips)if(s.flags&walkway::roadUnderpass){
+  require(abs(s.b.y-s.a.y)<s.run()*.861f,"Unclimbable generated grade");
+  crossings[s.id].push_back(&s);
+ }
+ int complete=0,local=0;
+ for(auto&[id,parts]:crossings){
+  bool yuenLong=id==190021073||id==190023420||id==190023387||id==190030898;
+  if(!all&&!yuenLong)continue;
+  // A single through run with a stair on each side. Junctions with
+  // additional arms are exercised separately by the network survey.
+  if(parts.size()!=3||parts[0]->type!=4||!(parts[1]->flags&16)||!(parts[2]->flags&32))continue;
+  auto&a=*parts[1],&b=*parts[0],&c=*parts[2];
+  auto another=[&](vec3 p){
+   for(auto i:net.near(key(p))){
+    auto&s=net.strips[i];if(s.id==a.id)continue;
+    if(min(distance(p,s.a),distance(p,s.b))<.046f)return true;
+   }
+   return false;
+  };
+  if(another(a.a)||another(c.b))continue;
+  load(city,b.mid());clear(city,a);clear(city,b);clear(city,c);
+  require(distance(a.b,b.a)<.01f&&distance(b.b,c.a)<.01f,"Disconnected underpass");
+  require(walkway::cover(b)>walkway::subwayRoof+.105f,"Shallow road underpass "+to_string(id));
+  auto start=city.surfacePoint(a.a-a.axis()*1.34f),end=city.surfacePoint(c.b+c.axis()*1.34f);
+  Walker w;w.place(start,yawOf(a.axis()));
+  for(auto q:{a.a,a.b,b.b,c.b,end,c.b,b.b,a.b,a.a,start}){
+   advance(city,w,q,"underpass "+to_string(id));
+   require(distance(w.p,q)<.36f,"Wrong underpass level "+to_string(id));
+   if(q==end||q==start)require(w.mode==-1,"Underpass missing pavement");
+   if(q==a.b||q==b.b)require(w.mode==-2,"Missing underground stair landing");
+  }
+  if(yuenLong){
+   auto route=network.plan(start,end);
+   require(!route.points.empty(),"No Yuen Long walking directions");
+   bool buried=false;
+   for(auto&point:route.points){
+    auto q=point.p;
+    advance(city,w,q,"guided underpass "+to_string(id));
+    require(distance(w.p,q)<.44f,"Route above stair "+to_string(id));
+    buried|=w.mode==-2&&db.ground(w.p)-w.p.y>2.5f;
+   }
+   require(buried&&dist(w.p,end)<2.1f,"Missed guided crossing "+to_string(id));local++;
+   w.place(city.surfacePoint(b.mid()),0);
+   require(w.move(city,out(b.axis())*.11f)&&w.mode==-1,"Roadway attached to tunnel");
+  }
+  walks+=2;complete++;
+ }
+ require(local==4&&(!all||complete>=25),"Incomplete underpass survey");
+ std::cout<<complete<<" road underpass round trips, "<<local<<" guided Yuen Long crossings\n";
 }
 bool clipped(const City&city,vec3 at){
  for(auto&entry:city.tiles)for(auto&hole:entry.second->bridges.cuts){
@@ -459,7 +658,10 @@ void lowReturns(City&city){
  struct Case{u32 id;vec3 p;};
  for(auto item:{Case{120026350,{-3383,7,-4845}},Case{220021859,{490,36,-1952}},
                 Case{200022943,{2326,6,1894}},Case{210013745,{6688,10,306}},
-                Case{210012755,{6727,9,560}}}){
+                Case{210012755,{6727,9,560}},
+                // These two stairways wind back above their first
+                // approach with less than 1.45 m between lower turns.
+                Case{120025432,{-2736,86,-4818}},Case{140001429,{9665,8,-565}}}){
   load(city,item.p);auto&f=feature(city,item.id);auto path=f.p;
   if(f.flags&32)std::reverse(path.begin(),path.end());
   path.insert(path.begin(),city.surfacePoint(path.front()-unit(horiz(path[1]-path[0]))*.91f));
@@ -533,7 +735,12 @@ void survey(City&city,const char*file){
   };
   const char*issue=nullptr;
   for(auto q:path)if((issue=towards(q)))break;
-  if(!issue&&(w.mode!=(underground(f)?-2:-3)||abs(w.p.y-path.back().y)>.72f))issue="landing";
+  auto arrived=[&](vec3 at){
+   // A through path can meet another open pavement landing at its far end.
+   bool pavement=(f.flags&48)==48&&w.mode==-1&&abs(at.y-city.surfaceHeight(at))<.42f;
+   return (pavement||w.mode==(underground(f)?-2:-3))&&abs(w.p.y-at.y)<=.72f;
+  };
+  if(!issue&&!arrived(path.back()))issue="landing";
   const char*reverse="untried";
   if(!issue){
    forward++;street+=!inside;reverse=nullptr;
@@ -545,17 +752,22 @@ void survey(City&city,const char*file){
   if(file)out<<f.id<<'\t'<<int(f.sub)<<'\t'<<f.flags<<'\t'<<(inside?"toe":"street")
    <<'\t'<<(issue?issue:"ok")<<'\t'<<(reverse?reverse:"ok")<<'\t'<<w.p.x<<'\t'<<w.p.y<<'\t'<<w.p.z<<'\t'<<w.mode<<'\n';
   // Keep the original survey result above. Where the source elevation
-  // no longer matches a raised crossing, also walk its built centreline.
-  if(issue&&!underground(f)&&(string(issue)=="grade"||string(issue)=="landing")){
+  // no longer matches a raised crossing or an excavated subway, also
+  // walk the actual built centreline in both directions.
+  if(issue){
    auto fitted=path;auto&net=walkway::network();
+   bool shifted=false;
    for(auto&p:fitted){
-    walkway::railAccess(p);
+    auto old=p;
+    if(!underground(f))walkway::railAccess(p);
+    shifted|=dist(old,p)>.025f;
     float best=.04f;
     for(auto j:net.near(key(p)))if(net.strips[j].id==f.id){
      auto&s=net.strips[j];
      for(auto q:{s.a,s.b})if(float d=dist(q,p);d<best){best=d;p.y=q.y;}
     }
    }
+   if(string(issue)=="blocked"&&!shifted)continue;
    int originalSamples=samples;replayed++;
    prepare(fitted.front());
    auto p=city.surfacePoint(fitted.front()),axis=unit(horiz(fitted[1]-p));
@@ -565,10 +777,11 @@ void survey(City&city,const char*file){
    w.place(origin,yawOf(axis));
    bool ok=true;
    for(auto q:fitted)if(towards(q)){ok=false;break;}
-   if(w.mode!=-3||abs(w.p.y-fitted.back().y)>.72f)ok=false;
+   if(!arrived(fitted.back()))ok=false;
    for(size_t j=fitted.size()-1;ok&&j>0;j--)if(towards(fitted[j-1]))ok=false;
    if(ok&&!atFoot&&(towards(origin)||w.mode!=-1))ok=false;
    if(ok&&abs(w.p.y-origin.y)<=.48f)refitted++;
+   else std::cerr<<"Fitted route "<<f.id<<" stopped at "<<w.p.x<<" "<<w.p.y<<" "<<w.p.z<<" mode "<<w.mode<<"\n";
    samples=originalSamples;
   }
  }
@@ -578,7 +791,7 @@ void survey(City&city,const char*file){
           <<forward<<" reached the far landing, "<<back<<" returned to their starting level\n"
           <<count-fromToe<<" pavement starts, "<<street<<" reached the landing, "<<full<<" complete pavement round trips\n"
           <<fromToe<<" stair-foot starts, "<<forward-street<<" reached the landing, "<<back-full<<" returned to the foot\n"
-          <<refitted<<" of "<<replayed<<" grade or landing mismatches completed a separate round trip on the fitted path\n";
+          <<refitted<<" of "<<replayed<<" grade or alignment differences completed a separate round trip on the fitted path\n";
 }
 
 }
@@ -588,7 +801,8 @@ int main(int argc,char**argv){
   survey(city,argc>=3?argv[2]:nullptr);return 0;
  }
  std::cerr<<std::fixed<<std::setprecision(3);
- crossing(city);foldedRoutes(city);lowReturns(city);
+ crossing(city);subways(city);foldedRoutes(city);lowReturns(city);
+ underpasses(city,argc==2&&string(argv[1])=="--all");
  load(city,{-538,11,3876});route(city,250011887);route(city,250012063);
  load(city,{-213,13,4385});route(city,250016821);
  load(city,{744,4,4281});route(city,280004879);

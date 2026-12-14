@@ -64,7 +64,7 @@ inline bool Explore::warp(const Destination&d,bool interior){
   // Resolve free pins onto open pavement. A water or inaccessible pin
   // opens a drone view, retaining a valid return point for the player.
   if(d.at.x< -34900||d.at.x>28600||d.at.z< -27900||d.at.z>19900)return false;
-  auto p=db.floorPoint(d.at);
+  auto p=quays::mapPoint(d.at);
   Walker fallback;
   if(player.flying)fallback=anchor;
   else if(player.mode==-1&&!riding()&&!drive.active&&!gondola.aboard()&&!rooms.active())fallback=player;
@@ -128,6 +128,13 @@ inline void Explore::updateWaypoint(float dt){
   return;
  }
  if(player.mode>=0||riding()){
+  // An exit onto the next station's hall has no exterior street-mode
+  // interval. A walk from that hall can also end at the threshold
+  // without changing layer at all.
+  if(!riding()&&nav.goal.type==Destination::Exit&&distance(player.p,nav.goal.at)<4.7f&&
+     interchange::linked(player.mode,nav.goal.index)){
+   ui.notify("Arrived    /    "+nav.goal.title);endJourney(false);nav.clear();guide={};sound.tone=1;return;
+  }
   if(!changed)return;
   int origin=Journey::source(rail,player.mode,player.p);
   int dest=nav.goal.rail()?nav.goal.index:Guidance::accessStation(nav.goal.at);
@@ -137,6 +144,7 @@ inline void Explore::updateWaypoint(float dt){
    return;
   }
   if(auto*m=city.station(player.mode)){
+   if(ui.journey.walking())endJourney(false);
    auto e=nav.goal.type==Destination::Exit?nav.goal:Guidance::closestDoor(nav.goal.at,origin);
    auto gate=entrances.byName(origin,e.code);
    WalkGraph graph(*m);

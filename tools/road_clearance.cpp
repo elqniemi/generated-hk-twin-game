@@ -1,4 +1,5 @@
 #include "pavement.hpp"
+#include "highways.hpp"
 #include <iostream>
 // Audit final packed trajectories, including the smoothing and simplification
 // steps. Work tile by tile with the pedestrian collision map. Classify the
@@ -7,6 +8,38 @@ struct Count{
  int rows=0, measured=0, conflict[4]={};
 };
 struct Probe {vec3 p;u32 id;int row,kind;};
+// Ambient circuits were fitted to ground pavement. A flyover over a
+// circuit must clear the full body, including the corners on a bend.
+// Group by each tile physically spanned, not by the fragment owner.
+struct Span{
+ vec3 a,b,d;
+ float length,half,flare;
+ bool blocks(vec3 q,int body)const{
+  float s=dot(q-a,d);
+  if(s<0||s>length||abs(dot(q-a,out(d)))>half+flare*s/length)return false;
+  float rise=mix(a.y,b.y,s/length)-db.ground(q);
+  const float height[]={1.63f,1.63f,2.95f,4.52f};
+  return rise>.42f&&rise<height[body]+.85f;
+ }
+};
+map<Key,vector<Span>> overpasses(){
+ map<Key,vector<Span>> result;
+ for(auto&entry:db.streets.index)for(auto&f:highways::load(entry.first)){
+  if(f.k!=2||f.sub>6||(f.flags&96)!=32)continue;
+  auto plan=highways::plan(f);
+  for(size_t j=1;j<f.p.size();j++){
+   vec3 a=f.p[j-1],b=f.p[j];float l=dist(a,b);if(l<.05f)continue;
+   if(!(f.flags&2048)){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
+   float start=.5f*(f.a+(plan?abs(plan->gain(j-1)):0.f));
+   float end=.5f*(f.a+(plan?abs(plan->gain(j)):0.f));
+   float r=max(start,end);
+   auto lo=key(min(a,b)-vec3(r)),hi=key(max(a,b)+vec3(r));
+   for(int x=lo.first;x<=hi.first;x++)for(int z=lo.second;z<=hi.second;z++)
+    result[{x,z}].push_back({a,b,horiz(b-a)/l,l,start,end-start});
+  }
+ }
+ return result;
+}
 int main(int argc,char**argv){
  db.init();
  map<u32,Count> totals;
@@ -38,12 +71,15 @@ int main(int argc,char**argv){
  }
  std::map<u32,vector<u8>> flags;
  for(auto&[id,c]:totals)flags[id].resize(c.rows);
+ auto spans=overpasses();
  for(auto&[k,rows]:cells){
+  auto&above=spans[k];
   streets::Map map;map.load(k);
   for(auto&probe:rows){
    int type=map.atPoint(probe.p);
    if(type&&probe.kind==0)totals[probe.id].measured++;
-   if(streets::raised(type))flags[probe.id][probe.row]|=1<<probe.kind;
+   if(streets::raised(type)||std::any_of(above.begin(),above.end(),[&](const Span&s){return s.blocks(probe.p,probe.kind);}))
+    flags[probe.id][probe.row]|=1<<probe.kind;
   }
  }
  std::ofstream out;

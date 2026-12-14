@@ -144,6 +144,7 @@ void stair(Mesh&m,vec3 a,vec3 b,float w,bool escalator,bool tunnel=false){
 #include "fitout_access.hpp"
 #include "fitout_walls.hpp"
 #include "fitout_clearance.hpp"
+#include "interchange_mesh.hpp"
 #include "rail_screens.hpp"
 #include "bonham.hpp"
 #include "neighbourhood.hpp"
@@ -187,6 +188,7 @@ struct Metro{
   id=station;s=db.stations.at(id);tileColor=mosaic(s);
   survey.load(id);finish.choose(s,tileColor);
   data=db.metro.load({id,0});
+  for(auto&join:interchange::joins(id))interchange::fitLanding(join,data);
   if(s.code=="TWW"){
    // In plan, the walkway turns through the bottom of the ascending
    // flight. Offset the landing to the aisle on its right.
@@ -306,6 +308,10 @@ struct Metro{
    if(abs(t.p.y-p.y)>.48f)continue;
    auto q=foot(t.p,a,b);
    if(t.along(q)>-max(1.24f,t.depth)&&t.along(q)<t.run+2&&abs(t.lateral(q))<t.width*.5f+.64f)return;
+  }
+  for(auto&join:interchange::joins(id)){
+   auto q=foot(join.p,a,b);
+   if(abs(q.y-join.p.y)<.48f&&abs(join.along(q))<1.78f&&abs(join.lateral(q))<join.half()+.64f)return;
   }
   auto&detail=rooms.detail(p);
   for(auto&unit:survey.fixtures)if(unit.sub==5){
@@ -501,6 +507,7 @@ struct Metro{
   }
   fittings();
   for(auto&t:doorways){
+   if(t.transfer>=0)continue;
    if(t.walkway){
     auto center=(t.p+t.outer())*.5f;
     // Keep an elevated or underground connection visible from the street
@@ -540,6 +547,7 @@ struct Metro{
   for(auto f:ramps)if(dist(f->p[0],f->p[1])>.095f)cuts.emplace_back(*f);
   size_t stairCuts=cuts.size();
   for(auto&t:doorways){
+   if(t.transfer>=0)continue;
    cuts.emplace_back(t);
    cuts.emplace_back(t,true);
   }
@@ -549,8 +557,10 @@ struct Metro{
    fitout::Passage path(a,b);
    if(fitout::crossesWall(path,walls))cuts.push_back(path);
   }
+  for(auto&join:interchange::joins(id))interchange::opening(cuts,join);
   for(auto&item:rooms.parts)fitout::trim(item.second.m,cuts);
-  for(auto&t:doorways)if(t.walkway)thresholdMesh(rooms.get((t.p+t.outer())*.5f),t,s);
+  for(auto&join:interchange::joins(id))if(id<join.other)interchange::lintel(rooms.get(join.p),id,data,join);
+  for(auto&t:doorways)if(t.walkway&&t.transfer<0)thresholdMesh(rooms.get((t.p+t.outer())*.5f),t,s);
   // Some recorded stair approaches double back under the flight. Reserve
   // room only for a through route, never for a redundant survey spur.
   cuts.erase(cuts.begin()+stairCuts,cuts.end());
@@ -558,7 +568,10 @@ struct Metro{
   for(auto f:ramps){
    auto p=f->p[0],q=f->p[1],mid=(p+q)*.5f;
    Mesh flight;
-   fitout::flight(flight,rooms.detail(mid),p,q,f->a,f->sub==8,f->flags||abs(p.y-q.y)>3,tileColor);
+   auto&joins=interchange::joins(id);
+   bool through=std::any_of(joins.begin(),joins.end(),[&](auto&j){return j.stairs&&j.p==q;});
+   fitout::flight(flight,rooms.detail(mid),p,q,f->a,f->sub==8,!through&&(f->flags||abs(p.y-q.y)>3),tileColor,links);
+   if(through)interchange::lining(flight,*f,tileColor);
    fitout::trim(flight,cuts,f);
    if(abs(q.y-p.y)>2.4f)rooms.flights.emplace_back(p,q);
    auto&m=rooms.flight(mid);

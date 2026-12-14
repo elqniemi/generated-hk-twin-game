@@ -1,6 +1,7 @@
 #pragma once
 #include "pavement.hpp"
-#include "surface_transit.hpp"
+#include "quays.hpp"
+#include "surface_platforms.hpp"
 
 // Structures are stored under the first vertex of the source feature. A
 // junction, sometimes even the other end of a flight, can be in another tile.
@@ -17,11 +18,15 @@ namespace walkway {
 // The low six flag bits are the original kind, roof and external end bits.
 // A station link participates in clearance only. Metro draws its own floor.
 constexpr u16 stationLink=64,openLanding=128,sheltered=256,duplicateApron=512,steelReturn=1024,levelCrossing=2048;
+constexpr u16 roadUnderpass=4096;
+// The street crossing and its access flights share a shallow soffit.
+// The deepest light fitting hangs 17 cm below it.
+constexpr float subwayRoof=2.50f;
 
 // Two sets of folded stairways in the pedestrian survey lie directly on
 // the Light Rail centrelines. Move the whole return, including shared end
 // vertices on the next span, onto the adjacent strip of public pavement.
-inline void railAccess(vec3&p){
+inline void surveyedRailAccess(vec3&p){
  // Start the descent to Tuen Mun station on the unobstructed end
  // of the deck. This leaves 6 m of approach to the street landing.
  if(dist(p,{-19578.3f,0,-8280.76f})<.08f&&abs(p.y-11.78f)<.1f){
@@ -66,7 +71,12 @@ struct Strip{
  float thickness()const{return flags&steelReturn?.065f:.31f;}
  // Flat entrance and landing pieces retain the same public access as
  // their parent stair or escalator, including pieces under a podium.
- bool podiumPath()const{return (flags&8)||flight()||type==2||type==8||type==11||type==12||type==13;}
+ bool podiumPath()const{
+  // The survey can split a flat landing into short type-1 links
+  // between the staircase and the footbridge through a podium.
+  bool landing=type==1&&!tube()&&!(flags&48)&&run()<3.f;
+  return landing||(flags&8)||flight()||type==2||type==8||type==11||type==12||type==13;
+ }
  float run()const{return dist(a,b);}
  vec3 axis()const{return unit(horiz(b-a));}
  bool flight()const{
@@ -88,8 +98,10 @@ struct Strip{
  bool leaving(vec3 q,vec3 heading,float ground)const{
   for(int e:{0,1})if(flags&(16<<e)){
    auto toe=e?b:a;
-   if(abs(toe.y-ground)>.58f||abs(q.x-toe.x)>2.f||abs(q.z-toe.z)>2.f)continue;
+   bool pad=tube()&&(flags&openLanding);
+   if(abs(toe.y-ground)>.58f||(!pad&&(abs(q.x-toe.x)>2.f||abs(q.z-toe.z)>2.f)))continue;
    auto n=axis()*(e?1.f:-1.f);float along=dot(q-toe,n);
+   if(pad&&along<=.016f&&along>=-run()-.016f&&abs(dot(q-toe,out(n)))<=half+.02f)return true;
    if(along>.016f&&along<1.52f&&abs(dot(q-toe,out(n)))<min(half,.91f)&&
       dot(heading,n)>.46f)return true;
   }
@@ -166,6 +178,8 @@ struct Gaps{
 struct Network{
  vector<Strip> strips;
  map<Key,vector<u32>> tiles;
+ vector<pair<vec3,vec3>> platformJoints;
+ map<Key,vector<pair<vec3,float>>> railGrades;
  void add(Strip s){
   if(s.run()<.05f)return;
   // Include neighbours for rails and street furniture just across a seam.
@@ -201,7 +215,7 @@ struct Network{
   for(auto&tile:db.structures.index)for(auto&f:db.structures.load(tile.first)){
    // A lift shaft is not a sloping pedestrian deck.
    if(f.sub==10)continue;
-   if(!underground(f))for(auto&p:f.p)railAccess(p);
+   if(!underground(f))for(auto&p:f.p)surveyedRailAccess(p);
    // A sub-tolerance duplicate at either end would otherwise drop
    // the exterior flag along with the discarded sliver.
    while(f.p.size()>2&&dist(f.p[0],f.p[1])<.05f&&abs(f.p[0].y-f.p[1].y)<.05f)
@@ -221,6 +235,76 @@ struct Network{
   }
  }
  void addPortals();
+ // The pedestrian survey can describe a parallel walkway in the same
+ // strip as a boarding island. Keep its connected approaches, fitting
+ // the through path just behind the platform handrail. Do this before
+ // resolving the staircase landings or indexing the final geometry.
+ void fitRailPlatforms(){
+  if(surface::routes.empty())return;
+  for(auto&[tile,stops]:surface::trackMap().platforms)for(auto&v:stops){
+   if(!v.light())continue;
+   auto edge=v.axis*(v.depth*.5f),right=out(v.axis);
+   for(auto i:near(tile)){
+    auto&s=strips[i];float lo,hi;
+    if(s.tube()||s.portal()||s.run()<3.f||abs(dot(v.axis,s.axis()))<.91f)continue;
+    if(!s.interval(v.p-edge,v.p+edge,v.width()*.5f-.25f,.2f,-2.24f,2.1f,lo,hi))continue;
+    auto move=[&](vec3 p,vec3 q){
+     platformJoints.emplace_back(p,q);
+     for(auto j:near(key(p))){
+      auto&t=strips[j];if(t.tube()||t.portal())continue;
+      if(distance(p,t.a)<.046f)t.a=q;
+      if(distance(p,t.b)<.046f)t.b=q;
+     }
+    };
+    if(s.flight()&&(s.flags&48)){
+     // Keep the upper concourse fixed. Use the next landing on it
+     // where possible so the street end stays out of the carriageway.
+     bool first=s.flags&16;
+     auto toe=first?s.a:s.b;
+     auto&top=first?s.b:s.a;
+     auto original=top;
+     float best=3.1f;
+     for(auto j:near(key(original))){
+      auto&t=strips[j];if(t.tube()||t.flight())continue;
+      for(int e:{0,1}){
+       if(distance(e?t.b:t.a,original)>.046f)continue;
+       auto p=e?t.a:t.b,delta=p-original;
+       float side=-dot(delta,right);
+       if(side>1.3f&&side<best&&abs(dot(delta,v.axis))<.32f&&abs(delta.y)<.15f)
+        top=p,best=side;
+      }
+     }
+     s.half=min(s.half,.59f);
+     if(top!=original)platformJoints.emplace_back(original,top);
+     float along=dot(top-v.p,v.axis),extent=v.depth*.5f+v.ends[along>0].run+.68f;
+     float fraction=clamp((abs(along)-extent)/s.run(),.46f,1.f);
+     float shift=dot(mix(top,toe,fraction)-v.p,right)+v.width()*.5f+s.half+.12f;
+     move(toe,db.floorPoint(toe-right*(shift/fraction),.197f));
+    }else if(!s.flight()){
+     s.half=min(s.half,.56f);
+     float offset=v.width()*.5f+s.half+.16f;
+     for(auto p:{s.a,s.b})move(p,p-right*(dot(p-v.p,right)+offset));
+     // A folded path can occupy the outside of this same strip.
+     // Trim only that side of its deck, retaining its walking line.
+     for(auto j:neighbours(s)){
+      auto&t=strips[j];
+      if(t.tube()||abs(dot(t.axis(),s.axis()))<.93f||t.run()<3.f)continue;
+      if(!t.interval(s.a,s.b,s.half+.12f,0,-2.21f,2.21f,lo,hi))continue;
+      float side=dot(mix(s.a,s.b,(lo+hi)*.5f)-t.a,out(t.axis()));
+      float keep=abs(side)-s.half-.16f;
+      if(keep<.55f||keep>t.half)continue;
+      t.bias=sign(side)*(keep-t.half)*.5f;
+      t.half=(keep+t.half)*.5f;
+     }
+    }
+   }
+  }
+ }
+ static float subwayLanding(const Strip&s,vec3 p,vec3 d);
+ vec3 subwayPoint(vec3 p,vec3 direction)const;
+ void railAccess(vec3&p)const;
+ void fitCrossings();
+ void fitSubways();
  // The surveyed centreline runs to the middle of the crossing deck.
  // Keep a level head on a turning flight, starting the descent at the
  // fascia instead. Limit the setback on unusually short, steep surveys.
@@ -247,8 +331,12 @@ struct Network{
    if(s.portal()){add(s);continue;}
    // External nodes meet the rendered pavement. Do not bend a free
    // crossing of the terrain, an interior joint or a high podium to it.
-   auto seat=[&](vec3&v){
+   auto seat=[&](vec3&v,vec3 inward){
     float y=db.ground(v)+.197f;
+    if(!s.tube())if(auto bank=quays::cached(key(v))){
+     float landing=bank->pedestrian(v,db.ground(v),.197f);
+     if(landing>1.3f&&abs(v.y-landing)<1.24f)y=landing;
+    }
     // A first riser buried in the terrain cannot be reached on
     // descent. Seat a low end only if it still rises away from the
     // pavement. Leave short reversals and upper returns intact.
@@ -283,12 +371,12 @@ struct Network{
     v.y=y;
     // Two opposed flights can share one pavement vertex. They need a
     // level side entrance instead of two continuous runs of handrail.
-    if(shared)return 1.06f;
+    if(shared)return s.tube()?subwayLanding(s,v,inward):1.06f;
     // Leave room for a level warning tile before the first riser.
     // The pavement can meet a wall at this very same vertex.
     return !s.tube()&&s.flight()&&s.run()>2.2f?.589f:0.f;
    };
-   float streetA=s.flags&16?seat(s.a):0.f,streetB=s.flags&32?seat(s.b):0.f;
+   float streetA=s.flags&16?seat(s.a,s.axis()):0.f,streetB=s.flags&32?seat(s.b,-s.axis()):0.f;
    auto d=s.axis();float l=s.run(),rise=abs(s.a.y-s.b.y);
    if(rise<.16f||rise<l*.045f||l<.55f){add(s);continue;}
    float front=max(streetA,raw.landing(source.a,d,source));
@@ -384,7 +472,8 @@ struct Network{
  // The standard widths can overhang the lower flight of a switchback.
  // Inset each obstructing edge independently, retaining the original
  // walk lines. Resolve all widths against the unmodified survey first.
- void fitReturns(){
+ std::set<u32> fitReturns(){
+  std::set<u32> winding;
   struct Fit{u32 id;float left,right;};
   vector<Fit> fitted;
   for(u32 i=0;i<strips.size();i++){
@@ -413,7 +502,12 @@ struct Network{
     if(s.covered()&&s.run()<=24.f&&t.interval(s.a,s.b,s.half,.08f,-3.88f,-1.23f,x,y))s.flags|=sheltered;
     // A deep concrete section can obstruct the lower limb of a
     // folded stair. Use a shallow steel tray over the shared volume.
-    if(s.interval(t.a,t.b,.15f,.15f,-2.72f,-1.20f,x,y))s.flags|=steelReturn;
+    // A winding stair can loop directly above its own approach.
+    // Include the lowest returns before deciding which tray to fit.
+    bool stair=s.type==12&&s.id==t.id;
+    if(stair&&s.interval(t.a,t.b,.15f,.15f,-1.45f,-.95f,x,y))winding.insert(s.id);
+    float gap=stair?-.95f:-1.20f;
+    if(s.interval(t.a,t.b,.15f,.15f,-2.72f,gap,x,y))s.flags|=steelReturn;
     if(s.run()>48.f)continue;
     // At a folded return, a low stringer can hang over the pavement
     // one step before the surveyed beginning of the lower flight.
@@ -422,7 +516,7 @@ struct Network{
      auto toe=e?t.b:t.a;
      if(abs(toe.y-db.ground(toe))>.69f)continue;
      auto approach=toe+t.axis()*(e?1.52f:-1.52f);
-     if(s.interval(toe,approach,.15f,.15f,-2.42f,-1.20f,x,y))s.flags|=steelReturn;
+     if(s.interval(toe,approach,.15f,.15f,-2.42f,gap,x,y))s.flags|=steelReturn;
      if(!s.interval(toe,approach,.32f,.16f,-2.16f,-.41f,x,y))continue;
      auto r=out(s.axis());
      float a=dot(mix(toe,approach,x)-s.a,r),b=dot(mix(toe,approach,y)-s.a,r);
@@ -449,6 +543,7 @@ struct Network{
   for(auto f:fitted){
    auto&s=strips[f.id];s.half=(f.left+f.right)*.5f;s.bias=(f.right-f.left)*.5f;
   }
+  return winding;
  }
  // The terrain and the pedestrian survey use different surface heights.
  // Inset the near edge of a parallel stair and reserve room for the
@@ -528,20 +623,29 @@ struct Network{
    else if(s.flight())fall=q.y>p.y?(q.y-p.y)*.65f:max(0.f,s.run()*.94f+q.y-p.y);
    raise(e^1,h-fall);
   }
-  for(u32 e=0;e<lift.size();e++)endpoint(e).y+=lift[e];
+  for(u32 e=0;e<lift.size();e++)if(lift[e]>0){
+   auto&point=endpoint(e);
+   railGrades[key(point)].emplace_back(point,point.y+lift[e]);
+   point.y+=lift[e];
+  }
  }
  // A winding flight may have less than standing room under one of its
  // own turns. Redistribute up to three risers between the adjoining runs.
  // A complete level landing moves as a unit. Ends, branches and podium
  // connections are fixed, as are all horizontal survey coordinates.
- void fitHeadroom(){
-  struct Bend{float low=-.318f,high=.477f,shift=0;bool street=false;};
+ void fitHeadroom(const std::set<u32>&winding){
+  struct Bend{float low=-.318f,high=.477f,shift=0;bool fullRange=false;};
   vector<Bend> bends{{0,0,0}};
   map<u32,u32> owner;
   auto endpoint=[&](u32 e)->vec3&{return e%2?strips[e/2].b:strips[e/2].a;};
   auto bend=[&](u32 start)->u32{
    if(auto i=owner.find(start);i!=owner.end())return i->second;
    u32 index=bends.size();auto&limit=bends.emplace_back();
+   // A short riser at a tight turn can otherwise weld multiple floors
+   // together. Keep the actual flat landings rigid and allow both turns
+   // to contribute up to three risers to the headroom between them.
+   bool tight=winding.count(strips[start/2].id);
+   if(tight){limit.low=-.477f;limit.fullRange=true;}
    vector<u32> ends{start};owner[start]=index;
    for(size_t h=0;h<ends.size();h++){
     auto e=ends[h];auto&s=strips[e/2];auto p=endpoint(e);
@@ -557,7 +661,7 @@ struct Network{
     if(joined!=1||(s.flags&(16<<(e%2)))||s.portal()||s.tube()||
        (s.type!=12&&s.type!=13&&s.type!=11))limit.low=limit.high=0;
     float rise=endpoint(e^1).y-p.y;
-    if(abs(rise)<.25f||s.run()<.32f){include(e^1);continue;}
+    if(abs(rise)<(tight?.10f:.25f)||s.run()<.32f){include(e^1);continue;}
     // Two moving ends must neither reverse the grade nor make an
     // already steep flight steeper.
     float fall=.8f*abs(rise),lift=max(0.f,(s.run()*.95f-abs(rise))*.8f);
@@ -574,15 +678,16 @@ struct Network{
     auto&t=strips[j];if(t.tube()||t.portal())continue;
     auto reserve=[&](vec3 a,vec3 b,bool street){
      float lo,hi;
-     if(!s.interval(a,b,.14f,.14f,-2.25f,-1.24f,lo,hi))return;
+     float threshold=winding.count(s.id)&&s.id==t.id?.95f:1.24f;
+     if(!s.interval(a,b,.14f,.14f,-2.25f,-threshold,lo,hi))return;
      for(float v:{lo,hi}){
       auto q=mix(a,b,v);float u=proj(q,s.a,s.b);
       float nosing=s.flight()?min(.16f,.13f*abs(s.b.y-s.a.y)/s.run()):0;
       float need=1.89f+s.thickness()+nosing+(t.flight()&&!street?.16f:0.f);
       float gap=mix(s.a.y,s.b.y,u)-q.y;
-      if(gap<1.24f||gap>need+.24f)continue;
+      if(gap<threshold||gap>need+.24f)continue;
       auto x=bend(2*i),y=bend(2*i+1);
-      if(street)bends[x].street=bends[y].street=true;
+      if(street)bends[x].fullRange=bends[y].fullRange=true;
       auto z=street?0:bend(2*j),w=street?0:bend(2*j+1);
       gaps.push_back({{x,y,z,w},{1-u,u,v-1,-v},need-gap});
      }
@@ -595,9 +700,9 @@ struct Network{
     }
    }
   }
-  // Reserve the third riser for the upper turn above a fixed
-  // pavement. Elsewhere both limbs can contribute to the clearance.
-  for(auto&b:bends)if(!b.street)b.high=min(b.high,.318f);
+  // Reserve the third riser for unusually low returns and turns
+  // directly above a fixed pavement.
+  for(auto&b:bends)if(!b.fullRange)b.high=min(b.high,.318f);
   // Couple the two ends of the same inclined section. Keep its
   // direction, and never steepen a flight past its original pitch
   // if it already exceeds the normal maximum.
@@ -638,13 +743,31 @@ struct Network{
   for(auto [e,index]:owner)endpoint(e).y+=bends[index].shift;
  }
 };
+}
+#include "subway_clearance.hpp"
+namespace walkway {
 inline const Network& network(){
  static const Network index=[](){
-  Network raw,result;raw.read();result.resolve(raw);result.addPortals();result.gradeEnds();result.forecourts();
-  result.fitReturns();result.fitRailClearance();result.fitHeadroom();return result;
+  Network raw,result;raw.read();raw.fitRailPlatforms();result.resolve(raw);result.addPortals();result.gradeEnds();result.forecourts();
+  result.platformJoints=std::move(raw.platformJoints);
+  result.fitSubways();
+  auto winding=result.fitReturns();
+  result.fitRailClearance();result.fitHeadroom(winding);return result;
  }();
  return index;
 }
+// Convert a source footbridge point to the same landing used by the
+// generated panels and collision mesh, including shifted escalators.
+inline void Network::railAccess(vec3&p)const{
+ surveyedRailAccess(p);
+ for(auto&joint:platformJoints)if(distance(p,joint.first)<.046f){p=joint.second;break;}
+ // A shifted street landing can lead to a deck raised over the contact
+ // wire. Follow the same vertical correction at each shared vertex.
+ auto it=railGrades.find(key(p));
+ if(it!=railGrades.end())for(auto&grade:it->second)
+  if(distance(p,grade.first)<.046f){p.y=grade.second;return;}
+}
+inline void railAccess(vec3&p){network().railAccess(p);}
 // Some profiled pedestrian ways in the streets pack end above the
 // pavement at the entrance to a surveyed public stair. Rebuild only the
 // last few metres, leaving a clear turning space in front of the door.

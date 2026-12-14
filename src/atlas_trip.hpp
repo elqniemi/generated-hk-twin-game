@@ -57,6 +57,7 @@ struct AtlasTrip{
   if(start)point(flat(start.at));
  }
  string summary()const{
+  if(journey.walking())return "Walk through concourse   ·   "+wayfinding::timeText(seconds);
   string s=to_string(journey.stops())+(journey.stops()==1?" stop":" stops");
   if(journey.changes())s+="   ·   "+to_string(journey.changes())+(journey.changes()==1?" change":" changes");
   return s+"   ·   "+wayfinding::timeText(seconds);

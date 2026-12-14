@@ -37,6 +37,16 @@ void run(bool world){
  require(locate("西營盤站出口A2").same(syp),"Chinese query");
  require(locate("SYP A1").code=="A1","SYP A1 missing");
  require(locate("CEN J3").code=="J3","Central J3 missing");
+ auto avenue=locate("Avenue of Stars");
+ require(avenue.title=="Avenue of Stars"&&avenue.at.y>3.7f&&locate("星光大道").same(avenue),
+    "Avenue of Stars must resolve to the raised promenade in both languages");
+ auto boardwalk=locate("East Coast Boardwalk");
+ require(boardwalk.title=="East Coast Boardwalk"&&boardwalk.at.y>3.7f&&locate("東岸板道").same(boardwalk),
+    "East Coast Boardwalk must resolve to a walkable level in both languages");
+ map.filter=CityMap::Sights;map.query.clear();map.search(dir);
+ for(auto&pin:{avenue,boardwalk})require(std::any_of(map.results.begin(),map.results.end(),
+    [&](const auto&d){return d.same(pin)&&d.detail=="Promenade";}),"Missing promenade in Sights");
+ map.filter=CityMap::Discover;
  // Validate projected coordinates, including high DPI scale, tilted map
  // and heading-up transform. Zooming around a pointer fixes its world point.
  for(float yaw:{-2.65f,-.5f,0.f,.541f,2.4f})for(float zoom:{.015f,.8f,2.5f,8.f}){
@@ -95,6 +105,11 @@ void run(bool world){
  auto car=map.parked;
  require(game.warp(car,false)&&game.drive.active&&dist(parked,game.drive.p)<25.f,"Return to car in a different district");
  require(!game.rooms.active()&&!game.riding()&&!game.player.flying&&game.player.mode<0,"Mixed control modes");
+ for(int i:map.geo.promenades){
+  auto pin=map.feature(map.geo.names[i],i);
+  require(game.warp(pin,false)&&!game.player.flying&&distance(game.player.p,pin.at)<.04f,
+     "Waterfront label did not land on its deck at "+pin.title);
+ }
  require(game.warp(Destination::pin({357,0,2979}),false)&&game.player.flying,"Drone over water");
  require(game.warp(syp,false)&&!game.player.flying&&game.arrival==syp.index,"Leave drone for station");
  game.openAtlas();map.query.clear();map.filter=CityMap::Drives;map.search(dir);

@@ -65,7 +65,7 @@ struct Surface{
   groundPoly(m,{p-u,p+u,q+u,q-u},c,lift,.235f,bridge);
  }
  static void terrain(Mesh&m,Key k,bool city,int lod=2,const quays::Strip* bank=nullptr){
-  bool changed=bank&&!bank->lookup.empty();
+  bool changed=bank&&(!bank->lookup.empty()||!bank->decks.empty());
   vec3 o=corner(k);
   u32 start=m.v.size();
   const int step=lod==0&&!changed?2:1,span=32/step+1;
@@ -110,12 +110,8 @@ struct Surface{
     if(covered)quiet=true;
    }
    vec3 d=unit(horiz(b-a)),r=out(d),gradient=(b-a)/l;
-   auto normal=[&](vec3 v){auto t=unit(r+out(unit(horiz(v))),r);return t/max(.67f,dot(t,r));};
-   auto left=i<2?r:normal(a-f.p[i-2]);
-   auto right=i+1==int(f.p.size())?r:normal(f.p[i+1]-b);
-   auto section=[&](vec3 axis){return dot(axis,r)<0?-axis:axis;};
-   if(plan&&i==1&&len2(plan->first)>0)left=section(plan->first);
-   if(plan&&i+1==int(f.p.size())&&len2(plan->last)>0)right=section(plan->last);
+   auto cuts=highways::axes(f,plan,i,r);
+   vec3 left=cuts.first,right=cuts.second;
    float startGain=plan?plan->gain(i-1):0,endGain=plan?plan->gain(i):0;
    auto startAxis=left,endAxis=right;
    if(startGain)left*=1+abs(startGain)/width;
@@ -123,7 +119,7 @@ struct Surface{
    float w=width*.5f;
    // At-grade road arms may butt against another arm at an acute angle.
    // Extend the asphalt at an open junction. Paint uses unextended points.
-   float apron=quiet?min(1.46f,w*.34f):bridge?.09f:.15f;
+   float apron=bridge?.09f:quiet?min(1.46f,w*.34f):.15f;
    auto p=a-gradient*(i==1?apron:.007f),q=b+gradient*(i+1==int(f.p.size())?apron:.007f);
    auto band=[&](float x,float y,float off,Paint color,bool coating=false){
     vec3 u=coating?a:p,v=coating?b:q;
@@ -134,16 +130,29 @@ struct Surface{
    if(bridge){
     float slab=drive?.71f:.31f;
     for(float side:{-w,w}){
-     vec3 x=p+left*side,y=q+right*side;
-     m.quad(x-Y*slab,y-Y*slab,y+Y*.42f,x+Y*.42f,{0xa3a5a2,CONCRETE},{0,0},{l*.21f,.31f});
-     m.bar(x+Y*.73f,y+Y*.73f,.11f,.095f,chrome);
-     if(lod>0){
-      m.bar(x+Y*.51f,y+Y*.51f,.067f,.077f,chrome);
-      for(float t=2.4f-fmod(startPhase,2.4f);t<=l;t+=2.4f){
-       vec3 z=mix(x,y,t/l);
-       m.box(z+Y*.556f,d,.072f,.38f,.085f,chrome);
+     if(!drive&&surface::openCrossing(f,i))continue;
+     // Keep the side of the slab closed even at a break in the
+     // railing, especially on the last span before a ground landing.
+     vec3 u=p+left*side,v=q+right*side;
+     m.quad(u-Y*slab,v-Y*slab,v+Y*lift,u+Y*lift,{0xa3a5a2,CONCRETE},{0,0},{l*.21f,.21f});
+     highways::edgeRuns(plan,i,side,[&](float lo,float hi){
+      vec3 x=mix(u,v,lo),y=mix(u,v,hi);
+      if(dist(x,y)<.045f)return;
+      m.quad(x+Y*lift,y+Y*lift,y+Y*.42f,x+Y*.42f,{0xa3a5a2,CONCRETE},{0,.21f},{l*(hi-lo)*.21f,.31f});
+      m.bar(x+Y*.73f,y+Y*.73f,.11f,.095f,chrome);
+      if(lod>0){
+       m.bar(x+Y*.51f,y+Y*.51f,.067f,.077f,chrome);
+       for(float t=2.4f-fmod(startPhase,2.4f);t<=l*hi;t+=2.4f)if(t>=l*lo){
+        vec3 z=mix(u,v,t/l);
+        m.box(z+Y*.556f,d,.072f,.38f,.085f,chrome);
+       }
       }
-     }
+      if(lod>0&&drive&&!quiet&&cls<5){
+       float inner=side-sign(side)*.262f,outer=side-sign(side)*.16f;
+       vec3 c=a+left*inner,e=a+left*outer,g=b+right*inner,h=b+right*outer;
+       m.polygon({mix(e,h,lo),mix(c,g,lo),mix(c,g,hi),mix(e,h,hi)},{},0xecc34d,lift+.014f);
+      }
+     });
     }
     m.quad(p-left*w-Y*slab,p+left*w-Y*slab,q+right*w-Y*slab,q-right*w-Y*slab,{0x626963,CONCRETE},{0,0},{width*.26f,l*.26f});
    }
@@ -164,9 +173,9 @@ struct Surface{
        prev=next;
       }
      }
-     if(cls<5){
+     if(!bridge&&cls<5){
       band(s*(w-.16f),s*(w-.262f),lift+.014f,0xecc34d,true);
-      if(!bridge&&cls>1)band(s*(w-.345f),s*(w-.447f),lift+.014f,0xe3b842,true);
+      if(cls>1)band(s*(w-.345f),s*(w-.447f),lift+.014f,0xe3b842,true);
      }
     }
    }

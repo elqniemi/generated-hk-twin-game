@@ -3,6 +3,10 @@ from geo import *
 import osmium as osm, pickle, re
 from collections import Counter
 roads=[]; buildings=[]; parks=[]; shops=[]; points=[]; rails=[]
+# A named interchange outline is often kilometres long. Drawing it as a
+# narrow service road creates fake crossings across every arm of the junction.
+non_roads={'junction','traffic_island','traffic_signals','disused','ladder','bus_stop','trailhead',
+           'bridleway','proposed','construction','raceway','platform','corridor','steps','elevator'}
 def number(x,default=0):
     m=re.match(r'(\d+(?:\.\d+)?)',x or '')
     return float(m[1]) if m else default
@@ -65,7 +69,7 @@ class Extract(osm.SimpleHandler):
         if len(pts)<2:return
         x,z=xy(*map(np.array,zip(*pts)));p=np.column_stack([x,z])
         idx=w.id
-        if hw and t.get('area')!='yes' and hw not in ('proposed','construction','raceway','platform','corridor','steps','elevator') and t.get('indoor')!='yes':
+        if hw and t.get('area')!='yes' and hw not in non_roads and t.get('indoor')!='yes':
             cls={'motorway':1,'trunk':1,'primary':2,'secondary':3,'tertiary':4,'residential':5,'unclassified':5,'service':6,'living_street':6,'pedestrian':7,'footway':8,'path':8,'track':8,'cycleway':9}.get(hw.replace('_link',''),6)
             ow=t.get('oneway') in ('yes','1','-1') or hw=='motorway'
             if t.get('oneway')=='-1':p=p[::-1]

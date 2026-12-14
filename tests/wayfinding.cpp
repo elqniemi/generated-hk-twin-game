@@ -14,6 +14,20 @@ int main(int argc,char**argv){
   std::cout<<(motor?"Road ":"Foot ")<<network.xyz.size()<<" nodes, "<<network.to.size()<<" arcs, "<<ms()<<" ms load\n";
   check(network.xyz.size()>500000,"Incomplete route graph");
   check(network.names.size()>(motor?4000:6500)&&network.street.size()==network.to.size(),"Missing street names");
+  if(motor){
+   // The Arsenal Street deck crosses the lower street at this height.
+   // On Yuen Long Highway the climb begins before the OSM bridge tag.
+   for(auto q:{vec3(494.99f,0,4382.49f),vec3(-13833.98f,0,-12733.54f)}){
+    float best=1e6f;
+    for(size_t j=0;j<network.xyz.size();j++)if(dist(q,network.xyz[j])<8.f){
+     for(u32 k=network.first[j];k<network.first[j+1];k++)if(network.kind[k]&64){
+      auto x=foot(q,network.xyz[j],network.xyz[network.to[k]]);
+      if(x.y>db.ground(x)+1.f)best=min(best,dist(q,x));
+     }
+    }
+    check(best<.12f,"guidance missing elevated road or approach");
+   }
+  }
   if(!motor){
    auto it=std::find(network.names.begin(),network.names.end(),"彌敦道|Nathan Road");
    check(it!=network.names.end(),"Missing pedestrian street label");

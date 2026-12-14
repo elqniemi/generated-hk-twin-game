@@ -1,82 +1,8 @@
 #pragma once
 #include "surface_models.hpp"
-#include "surface_clearance.hpp"
+#include "surface_platforms.hpp"
 
 namespace surface {
-// Use one queryable profile for the visible rails and the fleet. A bridge
-// flag alone gives the old rail strip a vertical 5.4 m step at each end.
-struct TrackMap {
- struct Edge {vec3 a,b;};
- map<Key,vector<Edge>> profiles;
- struct Island {
-  Call call;
-  float depth,lo,hi;
-  float centre()const{return (lo+hi)*.5f;}
-  float width()const{return hi-lo;}
- };
- map<Key,vector<Island>> platforms;
- static Key cell(vec3 p){return {int(floor(p.x/24)),int(floor(p.z/24))};}
- TrackMap(){
-  load();
-  map<Key,vector<vec3>> rails;
-  for(int i=0;i<int(routes.size());i++){
-   auto&l=routes[i];if(isBus(l.kind))continue;
-   for(auto p:l.path)rails[cell(p)].push_back(p);
-   bool light=l.kind==Kind::LightRail;
-   float half=light?.895f:.695f;
-   for(int j=0;j<int(l.stops.size());j++){
-    auto p=l.stops[j].p;
-    auto&stops=platforms[key(p)];
-    if(std::none_of(stops.begin(),stops.end(),[&](const Island&v){return dist(v.call.platform().p,p)<3.15f;}))
-     stops.push_back({{i,j},light?19.f:9.f,-half,half});
-   }
-   // Include the line at street level as well. At a grade-separated
-   // crossing both centre lines can be within a centimetre in plan.
-   for(int j=1;j<int(l.path.size());j++){
-    auto a=l.path[j-1],b=l.path[j];
-    profiles[cell((a+b)*.5f)].push_back({a,b});
-   }
-  }
-  // Fit each island between its own track and any neighbouring track.
-  // Check the ends as well as the centre on bends. The 0.85 m allowance
-  // covers half a path sample beyond each end of the canopy.
-  for(auto&tile:platforms)for(auto&v:tile.second){
-   auto&l=v.call.line();auto&stop=v.call.platform();
-   auto axis=unit(horiz(l.dir(stop.s))),right=out(axis);
-   auto [x,z]=cell(stop.p);
-   float clearance=dimensions(l.kind).halfWidth+.105f;
-   for(int i=x-1;i<=x+1;i++)for(int j=z-1;j<=z+1;j++){
-    auto local=rails.find({i,j});if(local==rails.end())continue;
-    for(auto p:local->second){
-     auto delta=p-stop.p;
-     if(abs(delta.y)>3.5f||abs(dot(axis,delta))>v.depth*.5f+.85f)continue;
-     float side=dot(right,delta);
-     if(side<0)v.lo=max(v.lo,side+clearance);
-     else v.hi=min(v.hi,side-clearance);
-    }
-   }
-  }
- }
- vec3 rail(vec3 p,bool bridge,bool light)const{
-  auto [x,z]=cell(p);
-  float best=1.65f;
-  float ground=db.ground(p),head=light?.21f:.11f,height=ground+head;
-  for(int i=x-1;i<=x+1;i++)for(int j=z-1;j<=z+1;j++){
-   auto it=profiles.find({i,j});if(it==profiles.end())continue;
-   for(auto&e:it->second){
-    auto q=foot(p,e.a,e.b);float gap=dist(q,p);
-    if((q.y-ground>2.7f)!=bridge)gap+=.05f;
-    if(gap<best)best=gap,height=q.y;
-   }
-  }
-  if(best==1.65f&&bridge)height+=5.4f;
-  return at(p,max(ground+head-.01f,height));
- }
-};
-inline const TrackMap& trackMap(){
- static TrackMap table;
- return table;
-}
 // The rail passes through an open ground level. Clip the soffit beams to
 // each footprint, including concave wings, and support it at the backs of
 // the platforms so the roadway and both running tracks remain open.
@@ -126,7 +52,9 @@ inline void stationSoffit(Mesh&m,const Feature&f,int lod){
   auto&stop=call.platform();
   if(abs(stop.p.x-origin.x)>360||abs(stop.p.z-origin.z)>360)continue;
   auto d=unit(horiz(call.line().dir(stop.s)));
-  for(float run:{-6.93f,6.93f}){
+  // Keep the concourse columns behind the island and clear of both
+  // name boards at the ends of the shelter.
+  for(float run:{-4.45f,4.45f}){
    auto p=stop.p+d*run+out(d)*(island.lo+.22f);
    float t=dot(p-origin,normal);
    if(t<lo||t>hi)continue;
@@ -139,55 +67,53 @@ inline void stationSoffit(Mesh&m,const Feature&f,int lod){
  }
 }
 inline void tracks(Mesh&m,const Feature&f,int quality){
- const auto&profiles=trackMap();
+ const auto&track=railProfiles().tracks.at({f.id,f.b});
  bool light=f.sub==2;
  float gauge=light?.7175f:.5335f,phase=f.b;
  const Paint sleeper{0x756957,CONCRETE},web{0x544e49,METAL},wire{0x3f433e,METAL};
- auto anchor=profiles.rail(f.p.front(),f.flags!=0,light);
- for(size_t j=1;j<f.p.size();j++){
-  auto from=f.p[j-1],to=f.p[j];
-  float len=dist(from,to);int count=max(1,int(ceil(len/3.6f)));
-  auto axis=unit(horiz(to-from)),right=out(axis);
-  for(int k=1;k<=count;k++){
-   auto a=anchor,b=profiles.rail(mix(from,to,float(k)/count),f.flags!=0,light);anchor=b;
-   float step=dist(a,b);if(step<.001f)continue;
-   float lift=max(a.y-db.ground(a),b.y-db.ground(b));
-   if(lift>.25f){
-    float width=light?3.03f:2.24f;
-    m.bar(a-Y*.38f,b-Y*.38f,width,.60f,{0x96948d,CONCRETE});
-    if(lift>2.42f&&fmod(phase,24.f)+step>=24.f){
-     auto p=mix(a,b,(24.f-fmod(phase,24.f))/step);
-     m.bar(db.floorPoint(p,-.08f),p-Y*.45f,.85f,.85f,{0x96938c,CONCRETE});
-    }
-   }
-   if(light&&quality>0){
-    for(float s=.82f-fmod(phase,.82f);s<=step;s+=.82f)
-     m.box(mix(a,b,s/step)-Y*.061f,right,2.14f,.082f,.22f,sleeper);
-   }
-   for(float side:{-gauge,gauge}){
-    auto lateral=right*side;
-    m.bar(a+lateral-Y*.026f,b+lateral-Y*.026f,.107f,.065f,web);
-    m.bar(a+lateral,b+lateral,.073f,.022f,chrome);
-   }
-   if(quality>0){
-    m.bar(a+Y*5.62f,b+Y*5.62f,.029f,.029f,wire);
-    if(fmod(phase,31.f)+step>=31.f){
-     auto p=mix(a,b,(31.f-fmod(phase,31.f))/step);
-     auto contact=p+Y*5.62f;
-     if(light){
-      auto mast=p+right*1.72f;
-      m.bar(mast,mast+Y*6.28f,.118f,.118f,wire);
-      m.bar(mast+Y*5.97f,contact+Y*.35f-right*.56f,.063f,.063f,wire);
-      m.bar(contact,contact+Y*.36f,.04f,.04f,wire);
-     }else{
-      // Tram wires are normally suspended across the carriageway.
-      m.bar(contact-right*7.f+Y*.36f,contact+right*7.f+Y*.36f,.023f,.023f,wire);
-      m.bar(contact,contact+Y*.36f,.04f,.04f,wire);
-     }
-    }
-   }
-   phase+=step;
+ track.supports([&](vec3 base,vec3 top){
+  m.bar(base,top,.85f,.85f,{0x96938c,CONCRETE});
+ });
+ float start=0;
+ for(size_t j=1;j<track.path.size();j++){
+  auto a=track.path[j-1],b=track.path[j];
+  float step=dist(a,b);if(step<.001f)continue;
+  auto right=out(unit(horiz(b-a)));
+  float lift=max(a.y-db.ground(a),b.y-db.ground(b));
+  if(lift>.25f){
+   float width=light?3.03f:2.24f;
+   m.bar(a-Y*.38f,b-Y*.38f,width,.60f,{0x96948d,CONCRETE});
   }
+  if(light&&quality>0&&!(track.flags[j-1]&1)){
+   for(float s=.82f-fmod(phase,.82f);s<=step;s+=.82f)
+    m.box(mix(a,b,s/step)-Y*.061f,right,2.14f,.082f,.22f,sleeper);
+  }
+  for(float side:{-gauge,gauge}){
+   auto lateral=right*side;
+   m.bar(a+lateral-Y*.026f,b+lateral-Y*.026f,.107f,.065f,web);
+   m.bar(a+lateral,b+lateral,.073f,.022f,chrome);
+  }
+  if(quality>0){
+   m.bar(a+Y*5.62f,b+Y*5.62f,.029f,.029f,wire);
+   for(float s:track.masts)if(abs(s)>start&&abs(s)<=start+step){
+    auto p=mix(a,b,(abs(s)-start)/step),contact=p+Y*5.62f;
+    auto arm=s<0?-right:right,mast=p+arm*1.72f;
+    auto table=trackMap().nearby.find(key(mast));
+    if(table!=trackMap().nearby.end()&&std::any_of(table->second.begin(),table->second.end(),
+         [&](auto v){return v->floor(mast)>mast.y-.7f;}))continue;
+    if(lift>.25f)m.bar(p-Y*.20f,mast-Y*.20f,.2f,.19f,web);
+    m.bar(lift>.25f?mast-Y*.24f:db.floorPoint(mast),mast+Y*6.28f,.118f,.118f,wire);
+    m.bar(mast+Y*5.97f,contact+Y*.35f-arm*.56f,.063f,.063f,wire);
+    m.bar(contact,contact+Y*.36f,.04f,.04f,wire);
+   }
+   if(!light&&fmod(phase,31.f)+step>=31.f){
+    // Tram wires are normally suspended across the carriageway.
+    auto contact=mix(a,b,(31.f-fmod(phase,31.f))/step)+Y*5.62f;
+    m.bar(contact-right*7.f+Y*.36f,contact+right*7.f+Y*.36f,.023f,.023f,wire);
+    m.bar(contact,contact+Y*.36f,.04f,.04f,wire);
+   }
+  }
+  phase+=step;start+=step;
  }
 }
 inline void stops(Groups&groups,Key k,int quality){
@@ -196,23 +122,48 @@ inline void stops(Groups&groups,Key k,int quality){
  for(auto&island:it->second){
   if(island.width()<.72f)continue;
   auto&l=island.call.line();auto&stop=island.call.platform();
-  auto d=unit(horiz(l.dir(stop.s))),r=out(d),p=stop.p+r*island.centre();
+  auto d=island.axis,r=out(d),p=island.p;
   bool light=l.kind==Kind::LightRail;
   float depth=island.depth,width=island.width();
   auto&m=groups.get(p,22.f);
   // Preserve the kerb-side pedestrian access. The centre of the platform
   // is kept free for boarding, including at the short Island tram islands.
   Paint trim{light?0x823449u:0x15564bu,METAL},yellow{0xf6c346,PLAIN};
-  float base=db.ground(p);
-  if(light&&p.y-base>.4f){
-   m.box(p-Y*.29f,d,depth,.67f,width-.11f,{0xadaaa1,CONCRETE});
-  }else{
-   float rise=light?.25f:.185f;
-   p=db.floorPoint(p,rise);
-   m.box(p-Y*(rise*.5f),d,depth,rise,width-.11f,{0xb7b6ac,CONCRETE});
-  }
+  float thick=island.thickness();
+  m.box(p-Y*(thick*.5f),d,depth,thick,width-.11f,{0xb7b6ac,CONCRETE});
   float offset=width*.5f-.20f;
-  m.box(p+r*offset+Y*(light&&p.y-base>.4f?.058f:.014f),d,depth,.021f,.146f,yellow);
+  m.box(p+r*offset+Y*.014f,d,depth,.021f,.146f,yellow);
+  if(light){
+   m.bar(p-r*offset-d*depth*.5f+Y*.96f,p-r*offset+d*depth*.5f+Y*.96f,.065f,.068f,trim);
+   for(int i:{0,1}){
+    auto&end=island.ends[i];auto dir=i?d:-d;
+    auto start=p+dir*(depth*.5f);
+    if(!end.steps){
+     m.bar(start-r*offset+Y*.96f,start+r*offset+Y*.96f,.065f,.068f,trim);
+     m.bar(start+r*offset,start+r*offset+Y*.96f,.069f,.069f,trim);
+     continue;
+    }
+    float tread=end.run/end.steps;
+    auto foot=at(start+dir*end.run,end.toe);
+    m.bar(start-Y*.31f,foot-Y*.18f,width-.17f,.19f,{0x98968d,CONCRETE});
+    for(int j=0;j<end.steps;j++){
+     float run=(j+.5f)*tread;
+     auto centre=at(start+dir*run,island.height((i?1.f:-1.f)*(depth*.5f+run)));
+     m.box(centre-Y*.15f,d,tread+.008f,.30f,width-.11f,{0xa9a89f,CONCRETE});
+     if(quality)m.box(centre+Y*.006f+dir*(tread*.5f-.035f),d,.055f,.012f,width-.14f,yellow);
+    }
+    for(float side:{-1.f,1.f}){
+     auto a=start+r*(side*(width*.5f-.10f)),b=at(a+dir*end.run,end.toe);
+     m.bar(a+Y*.89f,b+Y*.89f,.055f,.055f,chrome);
+     if(end.run>2.f)m.bar(a+Y*.49f,b+Y*.49f,.043f,.043f,trim);
+     int parts=max(1,int(ceil(end.run/1.6f)));
+     for(int j=0;j<=parts;j++){
+      auto q=mix(a,b,float(j)/parts);
+      m.bar(q-Y*.13f,q+Y*.89f,.057f,.057f,trim);
+     }
+    }
+   }
+  }
   vec3 side=p-r*offset;
   for(float sign:{-1.f,1.f}){
    auto pillar=side+d*(sign*(depth*.5f-.85f));

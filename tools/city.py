@@ -11,6 +11,46 @@ def parts(g):
         for p in g.geoms:yield from parts(p)
 def valid(g):
     return g if g.is_valid else sh.make_valid(g)
+
+
+def paired_lanes(roads,deck):
+    """Detect a whole-bridge lane count attached to one of two directions.
+
+    Keep both mapped axes. Infer a per-direction count only where the
+    two bridges run side by side for the span and a connected deck of
+    the same name confirms the exact number of continuing lanes.
+    """
+    ways = [w for w in roads if w[0] in deck and w[1]<=3 and w[2]&16 and w[4]]
+    lines = STRtree([sh.LineString(w[-1]) for w in ways])
+    ends = defaultdict(list)
+    for uid,_,flags,width,name,p in ways:
+        for pt in (p[0],p[-1]):
+            ends[tuple(pt)].append((uid,name,flags&15))
+    result = {}
+    for i,(uid,_,flags,width,name,p) in enumerate(ways):
+        count = flags&15
+        line = lines.geometries[i]
+        if count<3 or abs(width-3.45*count)>.01 or line.length<18:
+            continue
+        for j in lines.query(line,predicate='dwithin',distance=.5*width+.6):
+            other,_,mask,w,label,q = ways[j]
+            if label!=name or other==uid or (p[-1]-p[0])@(q[-1]-q[0])>=0:
+                continue
+            lanes = count-(mask&15)
+            if lanes<1 or abs(w-3.45*(mask&15))>.01:
+                continue
+            if not any(len(ends[tuple(pt)])==2 and any(
+                    a!=uid and b==name and c==lanes for a,b,c in ends[tuple(pt)])
+                    for pt in (p[0],p[-1])):
+                continue
+            probes = sh.line_interpolate_point(line,np.linspace(.06,.94,10),normalized=True)
+            gap = sh.distance(lines.geometries[j],probes)
+            if np.all(abs(gap-.5*width)<.65):
+                result[uid] = lanes
+                break
+    return result
+
+
 def street():
     import junctions,profiles
     tiles=defaultdict(bytearray)
@@ -19,6 +59,7 @@ def street():
     cache='--cached-profiles' in sys.argv
     trim,devices=load('controls') if cache else junctions.layout(roads,points)
     deck,suppressed=load('profiles') if cache else profiles.run(roads)
+    paired = paired_lanes(roads,deck)
     def line(k,idx,sub,flags,a,b,n,p):
         # Split very long OSM ways into independently culled pieces. Keep
         # metric arclength for dash spacing and interpolate surveyed deck Z.
@@ -40,6 +81,9 @@ def street():
     for idx,cls,flags,width,name,p in roads:
         if idx in suppressed:continue
         if idx in deck:
+            if idx in paired:
+                flags = (flags & ~15) | paired[idx]
+                width = 3.45*paired[idx]
             line(2,idx,cls,flags|2048,width,0,name,deck[idx])
             continue
         for phase,quiet,path in junctions.sections(p,trim.get(idx)):

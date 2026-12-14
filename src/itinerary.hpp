@@ -81,9 +81,14 @@ struct Itinerary{
    summary=trip.summary();
    if(trip.start)steps.push_back({trip.start.at,"Enter "+db.stations.at(path.from).en,
      "Exit "+trip.start.code,"M",0xff726e});
+   auto passage=[&](int to){
+    auto&station=db.stations.at(to);
+    steps.push_back({station.platform,"Walk to "+station.en,"Connecting concourse","↑",mint});
+   };
    for(size_t j=0;j<trip.journey.legs.size();++j){
     auto&leg=trip.journey.legs[j];auto&svc=rail.services.at(leg.from.line);
     auto&origin=leg.start(rail);auto&dest=leg.end(rail);
+    if((rail.riding<0||j)&&trip.journey.before(rail,int(j))!=origin.station)passage(origin.station);
     auto colour=lineColor(svc.line);
     string start=rail.riding>=0&&j==0?"Stay aboard":db.stations.at(origin.station).en;
     string platform=origin.number.empty()?svc.line:"Platform "+origin.number;
@@ -92,6 +97,7 @@ struct Itinerary{
     steps.push_back({dest.pad,db.stations.at(dest.station).en,
       to_string(count)+(count==1?" stop":" stops")+(j+1<trip.sections.size()?"  /  Change trains":"  /  Alight"),"↓",colour});
    }
+   if(trip.journey.finalWalk>0)passage(trip.journey.destination);
    if(trip.exit){
     auto note=trip.onward?"Walk "+distanceText(trip.onward.total):"Back to street level";
     steps.push_back({trip.exit.at,"Exit "+trip.exit.code,note,"E",0x71c8f4});

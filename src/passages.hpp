@@ -1,6 +1,7 @@
 #pragma once
 #include "terrain.hpp"
 #include "walkway_mesh.hpp"
+#include "surface_platforms.hpp"
 #include "choi_hung_plan.hpp"
 struct Passages{
  vector<Feature> edges;
@@ -34,11 +35,15 @@ struct Passages{
    corners.push_back({p,a,b,s.tube()});
    m.tri(p,b,a,s.tube()?Paint(0xb7b9b5,TERRAZZO):paving);
    if(!s.tube())m.tri(p-Y*min(s.thickness(),next->thickness()),a-Y*s.thickness(),b-Y*next->thickness(),fascia);
-   if(s.covered()&&next->covered())m.tri(p+Y*roof,a+Y*roof,b+Y*roof,soffit);
+   if(s.covered()&&next->covered()){
+    auto lift=Y*(s.tube()?subwayRoof:roof);
+    m.tri(p+lift,a+lift,b+lift,soffit);
+   }
   }
   auto n=out(unit(b-a));if(dot(n,(a+b)*.5f-p)<0)n=-n;
   // A short inside arm can bring a third strip through this bevel.
   Gaps gaps;
+  if(!s.tube())quays::reserve(gaps,a,b);
   gaps.reserve(s,a,b,s.tube());
   for(u32 j:near){
    auto&t=network().strips[j];
@@ -333,6 +338,10 @@ struct Passages{
    }
    Panels floor,ceiling;
    Gaps sides[2];
+   if(!s.tube()){
+    quays::reserve(sides[0],a-u,b-u);
+    quays::reserve(sides[1],a+u,b+u);
+   }
    for(u32 j:near){
     auto&t=net.strips[j];
     bool overlaps=false;
@@ -355,6 +364,7 @@ struct Passages{
     if(!overlaps&&!t.interval(a,b,s.half,0,t.portal()?-1.75f:-.8f,2.4f,x,y))continue;
     bool prefer=t.portal()||(s.flight()!=t.flight()?t.flight():i>j);
     if(prefer){
+     if(s.tube()&&t.tube())subwayJoint(m,deck,t);
      floor.exclude(t,t.portal()?1.75f:.42f,t.portal()||t.flight()?2.45f:.61f);
      if(t.covered())ceiling.exclude(t,.7f,1.61f);
     }
@@ -391,8 +401,13 @@ struct Passages{
      m.quad(db.floorPoint(left,-.18f),db.floorPoint(right,-.18f),right,left,fascia);
    }
    if(s.tube()){
-    if((s.flight()||s.type==11)&&abs(max(a.y,b.y)-db.ground(a.y>b.y?a:b))<2.7f)
+    if((s.flight()||s.type==11||((s.flags&roadUnderpass)&&s.type==12))&&
+       abs(max(a.y,b.y)-db.ground(a.y>b.y?a:b))<2.7f)
      cuts.push_back({p,r,s.half+.022f,l*.5f+.18f,min(a.y,b.y)-.1f,max(a.y,b.y)+2.7f});
+    // At low-lying landings the harbour plane crosses the tunnel wall
+    // even when a full roof fits under the road. Cut only that plane.
+    else if(min(a.y,b.y)<.71f&&max(a.y,b.y)+subwayRoof>.67f)
+     cuts.push_back({at(p,.69f),r,s.half+.05f,l*.5f+.19f,.65f,.73f});
    }else{
     if(!s.folded())floor.quad(m,a+u,a-u,b-u,b+u,s.flags&steelReturn?frame:fascia,{w*.4f,l*.4f},-s.thickness());
     // Keep piers off other walking surfaces and out of traffic lanes.
@@ -401,6 +416,7 @@ struct Passages{
      for(float fraction:{.5f,.32f,.68f,.18f,.82f}){
       auto c=mix(a,b,fraction);if(key(c)!=k)continue;
       auto base=db.floorPoint(c);if(c.y-base.y<3.36f)continue;
+      if(surface::trackMap().occupied(base,.64f))continue;
       bool clear=true;
       for(auto j:net.near(key(c))){
        if(i==j)continue;
@@ -444,7 +460,8 @@ struct Passages{
    }
    turn(s,s.a,d,near,m,g);turn(s,s.b,-d,near,m,g);
    if(!s.covered())continue;
-   ceiling.quad(m,a+u,a-u,b-u,b+u,soffit,{.96f,l*.2f},roof);
+   float headroom=s.tube()?subwayRoof:roof;
+   ceiling.quad(m,a+u,a-u,b-u,b+u,soffit,{.96f,l*.2f},headroom);
    if(!s.tube())ceiling.quad(m,a-u,a+u,b+u,b-u,frame,{w*.62f,l*.26f},roof+.118f);
    if(!s.tube())for(int end:{0,1})if(s.flags&(16<<end)){
     auto z=(end?b:a)+Y*roof;
@@ -464,19 +481,21 @@ struct Passages{
      if(dist(x+t.offset(),q)<t.half+.08f&&abs(height)<1.86f&&(t.portal()||h<i))clear=false;
     }
     if(!clear)continue;
-    auto c=q+Y*roof;
+    auto c=q+Y*headroom;
     m.box(c-Y*.054f,r,w,.109f,.121f,frame);
     m.box(c-Y*.126f,r,min(w*.82f,1.77f),.083f,.267f,rim);
     for(float side:{-1.f,1.f})
      m.rect(c-Y*.171f+d*(side*.057f),r*min(w*.76f,1.66f),d*.079f,fluoro);
-    m.light(q+Y*2.612f,vec3(.64f,.68f,.68f),5.26f);
+    m.light(q+Y*(headroom-.508f),vec3(.64f,.68f,.68f),5.26f);
    }
   }
  }
  // CPU clients can load just the source edges. Prepare the same collision
  // surfaces once on first use and discard the unuploaded drawing data.
  void ensure(Key k){
-  if(prepared||edges.empty())return;
+  // The source is indexed by the first vertex. A fitted run can end
+  // in an adjoining tile without a single source vertex of its own.
+  if(prepared)return;
   compose(k);elevated.parts.clear();subways.parts.clear();
  }
  void build(Key k){

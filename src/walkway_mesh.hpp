@@ -68,6 +68,26 @@ struct Panels{
  }
 };
 
+// Where a ramp meets a level subway at an angle the two top faces
+// agree on the centreline but their edges meet at different heights.
+// Close the visible riser along the boundary of the retained panel.
+inline void subwayJoint(Mesh&m,const Strip&floor,const Strip&owner){
+ if(floor.flight()||owner.flight()||owner.portal())return;
+ auto close=[&](vec3 a,vec3 b){
+  float lo,hi;
+  if(!floor.interval(a,b,0,0,-.68f,.68f,lo,hi))return;
+  auto x=mix(a,b,lo),y=mix(a,b,hi);
+  auto p=at(x,foot(x,floor.a,floor.b).y),q=at(y,foot(y,floor.a,floor.b).y);
+  if(max(abs(x.y-p.y),abs(y.y-q.y))<.006f)return;
+  m.quad(x,y,q,p,fascia);
+  auto h=Y*subwayRoof;
+  m.quad(x+h,y+h,q+h,p+h,soffit);
+ };
+ auto u=out(owner.axis())*owner.half;
+ close(owner.a-u,owner.a+u);close(owner.b-u,owner.b+u);
+ close(owner.a-u,owner.b-u);close(owner.a+u,owner.b+u);
+}
+
 inline void treads(Mesh&m,const Strip&s){
  auto a=s.a,b=s.b;if(a.y>b.y)std::swap(a,b);
  auto d=unit(horiz(b-a)),r=out(d);
@@ -105,7 +125,7 @@ inline void edge(Mesh&m,Groups&group,const Strip&s,vec3 a,vec3 b,vec3 outward,
  bool tube=s.tube(),moving=s.escalator()&&s.flight();
  auto axis=unit(horiz(b-a)),mid=(a+b)*.5f;
  if(tube){
-  m.quad(a-Y*.16f,b-Y*.16f,b+Y*roof,a+Y*roof,{0xb7d0cc,MOSAIC},{0,0},{l*.65f,roof*.65f});
+  m.quad(a-Y*.16f,b-Y*.16f,b+Y*subwayRoof,a+Y*subwayRoof,{0xb7d0cc,MOSAIC},{0,0},{l*.65f,subwayRoof*.65f});
   a-=outward*.045f;b-=outward*.045f;
   m.bar(a+Y*.97f,b+Y*.97f,.071f,.073f,chrome);
   m.bar(a+Y*1.93f,b+Y*1.93f,.055f,.19f,0x236881);
@@ -113,7 +133,7 @@ inline void edge(Mesh&m,Groups&group,const Strip&s,vec3 a,vec3 b,vec3 outward,
    auto pos=mid-outward*.064f;
    m.image(pos+Y*1.47f,rightOf(-outward)*1.36f,Y*1.68f,POSTER,s.id%9,3,.4f);
   }
-  barriers.push_back({a,b,.055f,roof,-.15f});
+  barriers.push_back({a,b,.055f,subwayRoof,-.15f});
   return;
  }
  float slab=s.thickness();

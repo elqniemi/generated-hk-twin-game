@@ -22,9 +22,11 @@ inline vector<Feature> streetBlocks(Key k){
  return blocks;
 }
 struct Plan {
+ struct Opening {u16 edge;float lo,hi;};
  bool replace=false;
  vector<vec3> path;
  vector<float> piers;
+ vector<Opening> openings;
  // Extra lane width at each path point, signed towards its outer edge.
  vector<float> taper;
  float gain(size_t i)const{return taper.empty()?0.f:taper.at(i);}
@@ -49,10 +51,10 @@ inline float lampHeight(vec3 p){
  return it==limits.end()?6.3f:it->second;
 }
 inline const Plan* plan(const Feature&f){
- if(f.k!=2||f.sub>6||(f.flags&96)!=32)return nullptr;
+ if(f.k!=2||(f.flags&96)!=32)return nullptr;
  static const auto plans=[]{
   map<pair<u32,float>,Plan> result;
-  auto bytes=survey().decode({1000,0});Reader r(bytes);
+  auto bytes=survey().decode({1000,0})+surface::railSurvey().decode({1000,0});Reader r(bytes);
   while(r.more()){
    auto id=r.get<u32>();auto phase=r.get<float>();
    auto count=r.get<int16_t>();auto n=r.get<u8>();
@@ -76,16 +78,90 @@ inline const Plan* plan(const Feature&f){
    item.taper.resize(item.path.size());
    widths.bytes(item.taper.data(),item.taper.size()*sizeof(float));
   }
+  auto cuts=survey().decode({1000,5});Reader gaps(cuts);
+  while(gaps.more()){
+   auto id=gaps.get<u32>();auto phase=gaps.get<float>();
+   auto edge=gaps.get<u16>();float lo=gaps.get<u16>()/65535.f,hi=gaps.get<u16>()/65535.f;
+   result.at({id,phase}).openings.push_back({edge,lo,hi});
+  }
   return result;
  }();
  auto it=plans.find({f.id,f.b});
  return it==plans.end()?nullptr:&it->second;
 }
+// A connected slip lane cuts through both the crash barrier and shoulder
+// stripe. Use the same intervals for the solid edge and the rendered rail.
+template<class Emit>
+void edgeRuns(const Plan*data,size_t end,float side,Emit emit){
+ size_t edge=(end-1)*2+(side>0);
+ float start=0;
+ if(data)for(auto&cut:data->openings){
+  if(cut.edge>edge)break;
+  if(cut.edge==edge){
+   if(cut.lo>start)emit(start,cut.lo);
+   start=cut.hi;
+  }
+ }
+ if(start<1)emit(start,1.f);
+}
+// End normals must match for the rendered slab, metal guardrail and
+// collision boundary. Straighten tight bends before the miter folds.
+inline pair<vec3,vec3> axes(const Feature&f,const Plan*plan,size_t i,vec3 side){
+ auto normal=[&](vec3 v){
+  auto t=unit(side+out(unit(horiz(v))),side);
+  return t/max(.67f,dot(t,side));
+ };
+ auto section=[&](vec3 axis){return dot(axis,side)<0?-axis:axis;};
+ auto a=i==1?side:normal(f.p[i-1]-f.p[i-2]);
+ auto b=i+1==f.p.size()?side:normal(f.p[i+1]-f.p[i]);
+ if(plan&&i==1&&len2(plan->first)>0)a=section(plan->first);
+ if(plan&&i+1==f.p.size()&&len2(plan->last)>0)b=section(plan->last);
+ return {a,b};
+}
+// A bridge tag can cover only the short span between abutments. The
+// approach may start partway along the preceding ground way, even in a
+// different tile. Split at the fitted abutments before any consumer sees
+// the street, retaining the original dash phase on each remaining run.
+struct Approach {
+ float phase;
+ vector<vec3> ground; // empty for an elevated run with its own Plan
+};
 inline vector<Feature> load(Key k){
+ static const auto approaches=[]{
+  map<pair<u32,float>,vector<Approach>> result;
+  auto bytes=survey().decode({1000,4});Reader r(bytes);
+  while(r.more()){
+   auto id=r.get<u32>();auto phase=r.get<float>();
+   auto&runs=result[{id,phase}];runs.resize(r.get<u16>());
+   for(auto&run:runs){
+    run.phase=r.get<float>();run.ground.resize(r.get<u16>());
+    for(auto&p:run.ground)p=xyz(r.get<vec2>());
+   }
+  }
+  return result;
+ }();
  auto ways=db.streets.load(k);
- for(auto&f:ways)if(auto p=plan(f);p&&p->replace)f.p=p->path;
- ways.erase(std::remove_if(ways.begin(),ways.end(),[](auto&f){return f.p.empty();}),ways.end());
- return ways;
+ vector<Feature> result;result.reserve(ways.size());
+ auto append=[&](Feature&f){
+  if(auto p=plan(f);p&&p->replace)f.p=p->path;
+  if(!f.p.empty())result.push_back(std::move(f));
+ };
+ for(auto&f:ways){
+  if(f.k==2&&f.sub<=6&&!(f.flags&96)){
+   auto it=approaches.find({f.id,f.b});
+   if(it!=approaches.end()){
+    for(auto&run:it->second){
+     auto part=f;part.b=run.phase;
+     if(run.ground.empty())part.flags|=32|2048;
+     else part.p=run.ground;
+     append(part);
+    }
+    continue;
+   }
+  }
+  append(f);
+ }
+ return result;
 }
 // Both the mesh and the collision capsule use the same relocated supports.
 template<class Emit>

@@ -49,7 +49,9 @@ struct CityMap{
  }
  static D feature(const Feature&f,int index){
   const char*kind[]={"","City","District","Neighbourhood","Quarter","Village","Summit","Beach","Coast","Attraction","Pier","Park","Street"};
-  return {D::Label,db.floorPoint(f.p.front()),wayfinding::nameOf(f.name),localName(f.name),kind[min(int(f.sub),12)],index};
+  auto p=f.p.front();
+  const char*detail=f.sub==12&&p.y>0?"Promenade":kind[min(int(f.sub),12)];
+  return {D::Label,quays::mapPoint(p),wayfinding::nameOf(f.name),localName(f.name),detail,index};
  }
  static D address(const Directory&dir,Directory::Result r){
   auto&b=dir.rows.at(r.idx);auto*p=dir.label(r);
@@ -108,6 +110,8 @@ struct CityMap{
      auto d=D::place(id);
      row(d,d.code,k.empty()?float(list.size())*1.6f:2.f);
     }
+    if(filter==Sights||!k.empty())for(int i:geo.promenades)
+     row(feature(geo.names[i],i),"Promenade",7.f);
    }
    if(filter!=Sights){
     for(int j=0;j<int(db.stations.size());j++){
@@ -285,7 +289,7 @@ struct CityMap{
   c.center(p.x,p.y,size,text,color,limit);
  }
  D pointAt(vec2 w)const{
-  auto spot=db.floorPoint(xyz(w));auto pin=D::pin(spot);
+  auto spot=quays::mapPoint(xyz(w));auto pin=D::pin(spot);
   if(zoom<.57f)return pin;
   for(auto&[key,t]:geo.tiles)if(t.touch==geo.frame){
    for(auto&block:t.blocks){

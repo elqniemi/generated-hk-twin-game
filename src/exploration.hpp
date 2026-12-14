@@ -59,6 +59,7 @@ struct Explore{
  void leaveSurface();
  void init(){
   db.init();surface::load();ui.services.select(0);city.crowd.load();rail.load();rooms.init();ui.seedInput=to_string(seed);
+  ui.atlas.nav.network.walkways=&walkway::network();
  }
  void publishTraffic(){
   if(surfaceDriver.active)return;
@@ -211,7 +212,9 @@ struct Explore{
    r.cam.interior=.98f;
   }
   r.lens=lens;
-  city.update(r.cam.eye,reload,r.cam.interior>.99f);
+  // Public underpasses live in the detailed street tiles. Keep streaming
+  // them even when a deep descent has completely hidden the world above.
+  city.update(r.cam.eye,reload,r.cam.interior>.99f&&player.mode!=-2);
   if(player.flying){
    // Aerial lenses don't need to resolve the last few centimetres unless
    // close to a facade. Spend the 24-bit precision on distant roads and
@@ -541,18 +544,41 @@ struct Explore{
  }
  void walkToTrain(){
   if(!ui.journey.active()||riding()||rooms.active()||player.flying)return;
-  auto&leg=ui.journey.legs.front();
-  auto&svc=rail.services[leg.from.line];auto&stop=leg.start(rail);
-  chosen=leg.from;
-  if(player.mode!=stop.station&&arrival!=stop.station)return;
-  auto m=city.station(stop.station);if(!m)return;
-  bool outside=player.mode!=stop.station;
+  auto&trip=ui.journey;
+  chosen=trip.walking()?ServiceRef{}:trip.legs.front().from;
+  bool outside=player.mode<0;
+  int from=outside?arrival:player.mode;
+  int to=trip.walking()?trip.destination:trip.legs.front().start(rail).station;
+  auto m=city.station(from);if(!m)return;
+  if(from!=to&&!interchange::linked(from,to))return;
   vec3 start=outside?approachPoint:player.p;
   guide={};
-  if(!outside&&stop.platformDistance(start)<2.1f&&abs(start.y-stop.pad.y)<1.17f)return;
-  string title=svc.line+(stop.number.empty()?string():"    /    Platform "+stop.number);
   WalkGraph path(*m);
-  guide=path.toTrain(start,stop,title);
+  // An entrance at the far end of a long hall can be outside the other
+  // station's render radius. Only its indoor paths are needed to plan.
+  Metro survey;
+  auto target=city.station(to);
+  if(!target){survey.load(to,false);target=&survey;}
+  if(from!=to)path.extend(*target);
+  string title=db.stations[to].en;
+  if(trip.walking()){
+   // Select the passage leading to the requested exit. Heading for a
+   // train first can send a through walk to the far end of the hall.
+   auto&nav=ui.atlas.nav;
+   if(nav.active()&&(nav.goal.rail()?nav.goal.index:Guidance::accessStation(nav.goal.at))==to){
+    auto e=nav.goal.type==Destination::Exit?nav.goal:Guidance::closestDoor(nav.goal.at,to);
+    if(auto gate=entrances.byName(to,e.code))
+     guide=path.route(start,{{gate->at,"Exit "+gate->label}});
+   }
+   if(guide.points.empty())guide=path.departure(*target,start);
+   if(!guide.points.empty())guide.goal=title+"   /   "+guide.goal;
+  }else{
+   auto&svc=rail.services[chosen.line];auto&stop=svc.stops[chosen.index];
+   if(!outside&&from==to&&stop.platformDistance(start)<2.1f&&abs(start.y-stop.pad.y)<1.17f)return;
+   title=(from==to?"":title+"    /    ")+svc.line+
+         (stop.number.empty()?string():"    /    Platform "+stop.number);
+   guide=path.toTrain(start,stop,title);
+  }
   if(guide.points.empty()){ui.notify("Follow signs for "+title);return;}
   if(outside)guideFromStreet(city,player,start,guide);
   if(guide.lifts)ui.notify("Use E at the lift");
@@ -574,6 +600,7 @@ struct Explore{
  void boardGuide(){
   auto&trip=ui.journey;
   if(!trip.active()||!riding())return;
+  if(trip.walking()){routeTo(trip.destination);return;}
   auto&t=rail.onboard;
   auto&leg=trip.legs.front();
   if(leg.from.line!=t.line||t.next>leg.last){
@@ -628,7 +655,10 @@ struct Explore{
   size_t count=0;
   for(size_t i=0;i<guide.points.size();i++)if(distance(guide.points[i],player.p)<1.52f)count=i+1;
   if(count>0)guide.points.erase(guide.points.begin(),guide.points.begin()+count);
-  if(guide.points.empty())ui.notify("Reached "+guide.goal);
+  if(guide.points.empty()){
+   ui.notify("Reached "+guide.goal);
+   if(ui.journey.walking()&&player.mode==ui.journey.destination)endJourney(false);
+  }
  }
  void tick(Controls in,float dt){
   float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;

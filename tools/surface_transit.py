@@ -115,6 +115,7 @@ class Paths(osm.SimpleHandler):
 
 
 def extract(use_cache):
+    CACHE.mkdir(parents=True, exist_ok=True)
     cache = CACHE/"paths.pickle"
     if not use_cache or not cache.exists():
         r = Relations()
@@ -272,14 +273,20 @@ def elevations(kind,pieces,ways,s,points,decks):
         mask = on[np.minimum(np.searchsorted(to,s),len(on)-1)]
         y += 5.4*gaussian_filter1d(mask.astype(float),20,mode="nearest")
     if kind>=GREEN:
-        for k in set(bridges):
-            # Use the same surveyed bridge profile as the road importer.
-            deck = np.array(decks[k])
-            centre = sh.LineString(deck[:,:2])
-            candidates = np.flatnonzero(sh.distance(sh.points(points),centre)<5)
-            at = sh.line_locate_point(centre,sh.points(points[candidates]))
-            chain = np.r_[0,np.cumsum(np.linalg.norm(np.diff(deck[:,:2],axis=0),axis=1))]
-            y[candidates] = np.interp(at,chain,deck[:,2])
+        # A flyover can extend beyond its bridge tag. Match the closest
+        # fitted fragment of the actual route, never an unrelated road
+        # passing overhead. Supply this level to the game contact fitter.
+        probes = sh.points(points)
+        best = np.full(len(points),5.)
+        for k in sorted({k for k,_,_ in pieces} & decks.keys()):
+            for deck in decks[k]:
+                centre = sh.LineString(deck[:,:2])
+                distance = sh.distance(probes,centre)
+                candidates = np.flatnonzero(distance<best)
+                at = sh.line_locate_point(centre,probes[candidates])
+                chain = np.r_[0,np.cumsum(np.linalg.norm(np.diff(deck[:,:2],axis=0),axis=1))]
+                y[candidates] = np.interp(at,chain,deck[:,2])
+                best[candidates] = distance[candidates]
     # The terrain survey includes embankments and occasional abrupt changes
     # along the edges of viaducts. Approach them gradually, keeping both
     # ends of a rail car above the terrain instead of pitching into it.
@@ -360,10 +367,23 @@ def fit_lanes(program, plans, lanes, ways, decks):
     return corrected
 
 
+def service_lanes(paths, use_cache):
+    """Street-level bus alignment shared by grading and the vehicle fitter."""
+    lane_cache = CACHE/"lanes.pickle"
+    if not use_cache or not lane_cache.exists():
+        lanes = bus_lanes(paths)
+        with lane_cache.open("wb") as f:
+            pickle.dump(lanes,f)
+    with lane_cache.open("rb") as f:
+        lanes = pickle.load(f)
+    lanes[11746455] = lung_wah(lanes[11746455])
+    return lanes
+
+
 def compile_feed(use_cache,fit=None):
     relations,ways,nodes = extract(use_cache)
     feed = gtfs()
-    decks,_ = pickle.load(open("raw/profiles.pickle","rb"))
+    from highways import route_decks
     paths = {}
     plans = []
     for kind,key,code,relation,td,bound,reverse in patterns():
@@ -373,14 +393,8 @@ def compile_feed(use_cache,fit=None):
         if kind>=GREEN:
             paths[relation] = pieces
         plans.append((kind,key,code,relation,reverse,headway,stops,pieces))
-    lane_cache = CACHE/"lanes.pickle"
-    if not use_cache or not lane_cache.exists():
-        lanes = bus_lanes(paths)
-        with lane_cache.open("wb") as f:
-            pickle.dump(lanes,f)
-    with lane_cache.open("rb") as f:
-        lanes = pickle.load(f)
-    lanes[11746455] = lung_wah(lanes[11746455])
+    decks = route_decks({k for pieces in paths.values() for k,_,_ in pieces})
+    lanes = service_lanes(paths, use_cache)
     fitted = fit_lanes(fit,plans,lanes,ways,decks) if fit else {}
     data = bytearray(struct.pack("<4sH",b"HKS1",len(plans)))
     total = length = 0

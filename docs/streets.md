@@ -6,7 +6,11 @@ All coordinates are in metres in the Hong Kong 1980 grid, relative to 835000 E, 
 
 The source [3D-BIT00](https://data.gov.hk/en-data/dataset/hk-landsd-openmap-development-hkms-digital-3d-bit00/resource/678ff128-5a85-4268-9f4f-986c174894d1) archives separate terrain, infrastructure and individual buildings. The terrain importer reads the terrain mesh members from all 3,295 sheets. It rasterises the triangles before applying an OpenStreetMap coastline mask and adjusting road corridors to surveyed outdoor walk elevations. The older 5 m digital terrain model fills missing samples.
 
-The height field is smoothed in the road corridors with an upper and lower slope envelope. Eighteen pairs of bridge approaches in this snapshot also needed local corrections. Cliffs outside the road corridors retain the surveyed relief. The road renderer clips asphalt, lane paint and crossings to the ground triangles used for collision. This prevents a road from disappearing through a convex slope or hanging above a concave one.
+The height field is smoothed in the road corridors with an upper and lower slope envelope. Eighteen pairs of bridge approaches in this snapshot also needed local corrections. The road renderer clips asphalt, lane paint and crossings to the ground triangles used for collision. This prevents a road from disappearing through a convex slope or hanging above a concave one.
+
+The final pass in `tools/urban_grade.py` checks dense street blocks and station approaches. A road grade influenced by a distant hillside can leave an abrupt step across a narrow alley. When several outdoor path measurements agree with the bare terrain survey, the pass uses them to correct the street profile. It then distributes the change across nearby ground, allowing more adjustment below buildings than along footpaths. Station thresholds, arrival points, bridge approaches, tunnel mouths, tram and bus corridors and low coastal banks stay fixed.
+
+The generator checks both triangles of each affected 5 m cell after rounding heights to decimetres. It rejects changes that introduce a 45° slope in a previously gentler cell. Existing steep banks can remain where adjacent levels cannot be reconciled. Run `build/harbour_urban_grade` to check the packed ground around eight station entrances or groups of entrances and walk the passage between Central D2 and D1 in both directions.
 
 ## Bridges
 
@@ -16,11 +20,29 @@ Pedestrian structures prefer the separate 3D pedestrian network. Their geometry 
 
 ### Flyover joins and clearance
 
-After rebuilding the roads and street survey, run `python tools/highways.py` from the repository root with the cached ground grid available. It writes `data/highways.hk`. The overlay uses each way ID and its starting distance to keep the surface, deck collision, pedestrian routes and map in agreement.
+A junction outline can wrap around a whole interchange. The OSM import excludes these outlines and traffic islands from the service road network. On paired one-way bridges the street compiler checks for a lane count that includes both directions. It splits that count only when the spacing between the two mapped axes and the continuing lanes on a connected span agree. This keeps the Waterloo Road ramp out of the street beside it.
 
-The compiler fits 228 forks and merges to a shared cross section. At 81 of them a lane starts or ends. The road, shoulder lines, barriers and collision boundary taper together. Both edges must advance through every section, including on the inside of a turn. The compiler checks proposed pier footprints against street polygons and lower decks, moves supports along the span where possible and leaves a span open if the support would block traffic. Clearance underneath a deck limits lamp height. Near the level part of a ramp, railings and planter edges are clipped to leave the approach clear.
+The flyover compiler fits 228 forks and merges to a shared cross section. At 81 of them a lane starts or ends. It connects the road graph across tile boundaries and applies vertical constraints at intersecting roadways, railways and pedestrian bridges. The road-to-road target is 6 m between surfaces, including room for the 71 cm structural slab. The rail target is 7.25 m above the track. Measured walkway levels and roof status decide whether a road goes over or under a footbridge. OSM layers order stacked decks.
 
-The crossing on Gloucester Road uses an estimated smooth crest with both ground connections preserved. The extra rise reaches 5.85 m. These fits are game geometry. Complicated junctions and forks with incompatible widths can still have overlapping surfaces. The `highways` test drives over and under this crossing and follows two separate approaches through the eastern junctions.
+When a short bridge tag cannot fit the climb, the compiler follows connecting roads back towards grade and splits out the elevated part of each approach. Junctions shared with unchanged surface streets stay pinned. The two arms of a fork rise together while their lanes overlap. At a steep abutment the solver checks the height of the lower carriageway at its edge so an uphill bank outside the crossing does not force the ramp through its neighbour. A parallel street can also pass under the outside lane without crossing the centreline.
+
+An independent pass checks the left, centre and right portions of through streets at intervals of at most 75 cm and rejects surface gaps below 5.45 m. It repeats the check for stacked flyovers, using the lower deck's fitted height. These distances include the slab. The check excludes service lanes and shared junctions. Survey gaps, private parking ramps and multi-storey car parks can still have ambiguous heights.
+
+The asphalt, shoulder markings, parapets and collision boundaries share each taper. Guardrails open where another arm joins at the same height and stop as the abutment meets the street. Pier footprints must clear the street survey, lower decks, track reserve and public boardwalks. The generator moves a support along the span or leaves a span open if the support would block traffic. Clearance underneath a deck limits lamp height. Lamps projected onto a traffic lane are omitted when the centreline and pavement surveys agree that they would stand inside the carriageway. Driving guidance and the bus lane fitter read the same deck profiles as the renderer.
+
+After rebuilding the road, pedestrian structure and street surveys, run these steps from the repository root with the cached ground grid, source OSM extract and traffic circuits available. The [surface transit notes](surface_transit.md#rebuilding-and-checking) cover first-time setup of the bus feed.
+
+```sh
+.venv/bin/python tools/rail_profiles.py
+.venv/bin/python tools/highways.py
+.venv/bin/python tools/routes.py
+cmake --build build --target harbour_clearance harbour_surface_fit harbour_highways
+build/harbour_clearance data/vehicles.hk
+.venv/bin/python tools/surface_transit.py --cache --fit build/harbour_surface_fit
+build/harbour_highways
+```
+
+The highway test drives both levels of Gloucester Road, checks the camera against the underside of the Arsenal Street Flyover and follows both arms of a Wan Chai merge. It covers the outside lanes in Tsuen Wan, Light Rail and highway crossings in Yuen Long, the parallel street at Waterloo Road, the Po Kong slip road and the ground transitions at both ends of several flyovers.
 
 ## Pavement, markings and signs
 

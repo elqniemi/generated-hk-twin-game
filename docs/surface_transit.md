@@ -12,7 +12,7 @@ Try **Light Rail → 761P → Visit stop** to stand at Yuen Long. Press **T** to
 
 At a shared stop, the departures board highlights the selected line and shows up to two other arrivals. **X** cycles through the available services. On touchscreens choose **More → Change line**. Use **T** to wait and **E** to board the highlighted service. You can reach these stops on foot without opening Transit.
 
-While riding, **T** switches between normal speed and 4× speed between stops. **E** requests the next stop, cancels the request or lets you get off when the doors are open. At your chosen exit the game places you on the street automatically. Elevated Light Rail stops use the public street beneath the platform.
+While riding, **T** switches between normal speed and 4× speed between stops. **E** requests the next stop, cancels the request or lets you get off when the doors are open. At your chosen exit you get off automatically. Light Rail passengers arrive on the boarding platform. Follow the yellow-edged stairs at the end of the island to the street. At a few elevated stops only one end has room for a flight clear of traffic.
 
 ### Directions from the city map
 
@@ -85,20 +85,22 @@ Routes, stop locations and intervals come from these sources.
 
 Arrivals are simulated continuously. There is no live API, real-time delay information, fare calculation, operating calendar or complete bus network. Stop dwell, speeds, acceleration, departure phases, gradients, overhead clearances and platform access are approximations for gameplay. The timetable, map, visible fleet and passenger motion use the same clock and distances. Background traffic has its own circuits. Board services through the stop prompt or the planner.
 
-The turnout fit reconciles gradients where Light Rail services approach a common track. At a flyover the upper and lower lines keep separate profiles. Platform roofs and pedestrian approaches use the same running lines when checking clearances. The two pedestrian crossings at Shan King remain at rail level. See [walkways](walkways.md) for the footbridge and stair adjustments.
+The rail mesh, passenger services and driver use one fitted track profile. The generator joins mapped rail fragments across tile boundaries and preserves separate heights at flyovers. Paved crossings omit sleepers. Longer spans reserve room for the vehicles below, and the generator moves their piers and overhead wire masts away from roads. The road and footbridge generators use these same track heights to clear the contact wire. At shared crossings the pedestrian deck stays at rail level with an opening in each guardrail. See [walkways](walkways.md) for the public footbridge and stair survey.
 
 ## Rebuilding and checking
 
-The bundled pack works offline. To regenerate it, first prepare the project's terrain, OpenStreetMap road import, bridge profiles, pavement and street survey data. The importer needs `raw/hong-kong-latest.osm.pbf`, `raw/roads.pickle` and `raw/profiles.pickle`. Use the same Python environment as the road tools with Python 3.11+, NumPy, Shapely 2, pyproj, osmium, OpenCV and SciPy.
+The bundled packs work offline. To regenerate them, first prepare the project's terrain, OpenStreetMap road import, bridge profiles, pavement and street survey data. The importer needs `raw/hong-kong-latest.osm.pbf`, `raw/roads.pickle` and `raw/profiles.pickle`. Use the same Python environment as the road tools with Python 3.11+, NumPy, Shapely 2, pyproj, osmium, OpenCV and SciPy. Rebuild `rail_profiles.hk` before `highways.hk`. The lane fitter reads the rail stops from `surface_transit.hk` to avoid its platforms. When starting without this pack or changing the stop survey, run the feed generator once without `--fit` before fitting bus lanes.
 
 ```sh
+.venv/bin/python tools/rail_profiles.py
+.venv/bin/python tools/highways.py
 cmake --build build --target harbour_surface_fit
 .venv/bin/python tools/surface_transit.py --fit build/harbour_surface_fit
 cmake --build build --target harbour_surface_transit harbour_surface_driver
 ctest --test-dir build -R '^surface_(transit|driver|routes)$' --output-on-failure
 ```
 
-The driving checks include taking the wheel at an occupied stop, reversing, door interlocks and recovery on the route. The longer `surface_routes` check drives every direction to its terminus and checks the bus body for obstructions every half metre.
+The transit checks walk the generated stairs at all 144 Light Rail islands in both directions. They also check overhead and at-grade crossings, including Castle Peak Road, Eastern Street and Shau Kei Wan. The driving checks include taking the wheel at an occupied stop, reversing, door interlocks and recovery on the route. The longer `surface_routes` check drives every direction to its terminus and checks the bus body for obstructions every half metre.
 
 The native fitter checks bus lanes against the game's road, building and roadside collision data. The importer downloads missing source tables into `raw/surface-transit/` and prints source SHA-256 digests. To reuse locally generated relation and lane caches for the same source versions, add `--cache`. Refresh the source files and rebuild without that flag after changing the source survey. Updated service IDs or stop orders can require changes to the importer and coverage tests.
 

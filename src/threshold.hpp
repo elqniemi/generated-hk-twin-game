@@ -1,5 +1,6 @@
 #pragma once
 #include "walkway.hpp"
+#include "interchange.hpp"
 // A doorway uses the surveyed opening, which may be several metres away from
 // the catalogue label point. Its direction is the outward normal of the edge.
 // Decide which side faces outside from the floor footprint and the walking
@@ -13,6 +14,7 @@ struct Threshold{
  const Feature* flight=nullptr;
  bool surveyed=false;
  int walkway=0;
+ int transfer=-1; // the other station already supplies this passage
  bool anchored=false;
  vector<pair<float,float>> sideOpenings;
  bool linkContains(vec3 q,float margin=0)const{
@@ -83,18 +85,21 @@ struct Threshold{
   return t;
  }
  bool openMouth(float side)const{
+  if(transfer>=0)return true;
   for(auto [s,z]:sideOpenings)if(s==side&&z<.48f)return true;
   return false;
  }
  // At the outdoor end a branch can continue through the terminal
  // corner itself. A jamb there would stand on the tactile approach.
  bool openEnd(float side)const{
+  if(transfer>=0)return true;
   for(auto [s,z]:sideOpenings)if(s==side&&z>run-.48f)return true;
   return false;
  }
  int bays()const{return clamp(int(round(run/2.27f)),2,12);}
  bool openBay(float side,int j)const{
   if(j<0||j>=bays())return false;
+  if(transfer>=0)return true;
   float span=(run+.409f)/bays();
   for(auto [s,z]:sideOpenings)
    if(s==side&&z+.116f>j*span-.63f&&z+.116f<(j+1)*span+.63f)return true;
@@ -123,6 +128,7 @@ struct Threshold{
   gaps.solid([&](float a,float b){if((b-a)*run>.27f)emit(a,b);});
  }
  bool guarded(vec3 from,vec3 to)const{
+  if(transfer>=0)return false;
   if(!walkway&&!steps())return false;
   if(divided(from,to))return true;
   float d=along(to),u=lateral(to);
@@ -264,6 +270,19 @@ inline Threshold measureEntry(const Feature&f,const vector<const Feature*>&floor
  float rise=abs(db.ground(t.p)-t.p.y);
  t.run=clamp(.85f+rise*2.35f,.86f,6.45f);
  t.ground=db.ground(t.p+t.n*t.run)+.065f;
+ // A measured exterior flight ends at a public path that often turns
+ // immediately along the frontage. Do not extend the inferred last
+ // risers or their handrails over that pavement connection.
+ for(auto stair:ramps){
+  if(stair->sub!=12||!t.surveyed)continue;
+  auto a=stair->p[0],b=stair->p[1];if(a.y>b.y)std::swap(a,b);
+  if(b.y-a.y<.56f||b.y-a.y>3.32f||distance(t.p,b)>1.24f||
+     abs(t.p.y-b.y)>.16f||abs(t.lateral(a))>t.width*.5f-.19f||
+     abs(a.y-db.ground(a))>.42f||dot(t.n,unit(horiz(a-b)))<.94f)continue;
+  float run=t.along(a)-.45f;
+  if(run>=t.run||run<max(1.42f,rise/.72f))continue;
+  t.run=run;t.ground=db.ground(t.p+t.n*run)+.065f;
+ }
  // The measured indoor branch may run across one side of the
  // apron, or pass immediately behind a jamb. Reserve only that side.
  auto reserve=[&](vec3 a,vec3 b){
@@ -338,6 +357,7 @@ inline void walkway::Network::addPortals(){
   }
   auto doors=arrival::openings(i,plan,entries,floors,paths,ramps);
   for(auto&t:doors){
+   if(t.transfer>=0)continue;
    add({t.p-t.n*.53f,t.outer()+t.n*.293f,t.width*.5f+.12f,0,u8(t.walkway),u16(stationLink|8|t.walkway)});
   }
  }

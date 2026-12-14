@@ -13,7 +13,7 @@ inline bool Explore::takeSurface(Action action){
  if(!goal&&call.route==waitingFor.route&&call.stop==waitingFor.stop&&planner.to==waitingTo)goal=waitingGoal;
  if(action==WALKSURFACE){
   if(surfaceActive()){ui.notify("Leave the vehicle before starting a walk");return true;}
-  setWaypoint(Destination::pin(db.floorPoint(stop.p),line.code+"    /    "+stop.name));
+  setWaypoint(Destination::pin(surface::streetAccess(line,stop,player.p),line.code+"    /    "+stop.name));
   expectSurface(call,planner.to,goal);return true;
  }
  if(action==VISITSURFACE){

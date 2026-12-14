@@ -1,5 +1,7 @@
 #pragma once
 #include "base.hpp"
+#include "quays.hpp"
+#include "walkway.hpp"
 #include <limits>
 
 // The walking and road graphs are independent. They contain real measured
@@ -42,6 +44,7 @@ struct Path{
  explicit operator bool()const{return points.size()>=2;}
 };
 struct Network{
+ const walkway::Network* walkways=nullptr;
  // CSR representation with a shared name table. Only one graph is resident.
  vector<vec3> xyz;
  vector<u32> first,to,component;
@@ -60,7 +63,7 @@ struct Network{
  }
  void load(bool drive){
   if(!xyz.empty()&&motor==drive)return;
-  *this=Network{};motor=drive;
+  auto decks=walkways;*this=Network{};walkways=decks;motor=drive;
   string bytes;
   {Pack pack;pack.open("routes");bytes=pack.decode({int(motor),0});}
   Reader r(bytes);
@@ -100,6 +103,14 @@ struct Network{
   }
   for(u32 j=0;j<n;j++)component[j]=root(j);
   r.cur+=4*e;r.bytes(kind.data(),e);
+  // Use the physical height at underground graph nodes for routing and
+  // connection costs. Never join two arcs on the basis of XZ proximity.
+  if(walkways&&!motor)for(u32 j=0;j<n;j++)
+   for(u32 t=first[j];t<first[j+1];t++)if(kind[t]&192){
+    if(kind[t]&128)xyz[j]=walkways->subwayPoint(xyz[j],unit(horiz(xyz[to[t]]-xyz[j])));
+    else walkways->railAccess(xyz[j]);
+    break;
+   }
   if(named){
    street.resize(e);
    for(u32 j=0;j<e;j++){
@@ -131,6 +142,7 @@ struct Network{
   // Project onto the real arc. A one-way street only permits starting
   // towards its head, and arriving from its tail.
   float radius=motor?104.f:78.f;
+  bool streetLevel=!motor&&abs(p.y-quays::walkHeight(p))<1.46f;
   for(int i=axis(p.x-radius-21);i<=axis(p.x+radius+21);i++)
   for(int j=axis(p.z-radius-21);j<=axis(p.z+radius+21);j++){
    auto it=cells.find(cell(i,j));if(it==cells.end())continue;
@@ -139,9 +151,14 @@ struct Network{
     for(u32 k=first[a];k<first[a+1];k++){
      int b=to[k],stop=start?b:a;
      auto pos=foot(p,xyz[a],xyz[b]);
+     if(walkways&&!motor&&(kind[k]&128))
+      pos=walkways->subwayPoint(pos,unit(horiz(xyz[b]-xyz[a])));
      float dy=abs(pos.y-p.y);
      float gap=length(vec2(dist(pos,p),dy*(motor?3.5f:1.75f)));
      if(gap>radius)continue;
+     // A shortcut onto the middle of a bridge or subway can win over
+     // walking to its entrance, especially beside a wide waterfront road.
+     if(streetLevel&&dy>2.25f&&(kind[k]&192)&&abs(pos.y-quays::walkHeight(pos))>1.65f)continue;
      float facing=motor&&start?max(0.f,-dot(heading,unit(horiz(xyz[b]-xyz[a]))))*25.f:0;
      float extra=gap*(motor?4.8f:3.1f)+facing;
      result.push_back({stop,k,pos,gap,extra+distance(xyz[stop],pos)*weight(k)});
@@ -269,7 +286,19 @@ struct Network{
   auto add=[&](vec3 p,u32 k){
    // Surveyed bridge and subway levels must survive, even when a street
    // directly below the route paints the same pixels on the city map.
-   if(!(kind[k]&192))p.y=db.ground(p)+.13f;
+   if(!(kind[k]&192))p.y=motor?db.ground(p)+.13f:quays::walkHeight(p,.13f);
+   // The compact graph may span an entire new stair in one edge.
+   // Follow each fitted descent before reversing the backtracked route.
+   if(walkways&&!motor&&!path.points.empty()&&(kind[path.points.back().edge]&128)){
+    auto from=path.points.back();
+    int n=int(ceil(dist(from.p,p)/.71f));
+    auto d=unit(horiz(p-from.p));
+    for(int j=1;j<n;j++){
+     auto q=mix(from.p,p,float(j)/n);
+     auto surface=walkways->subwayPoint(q,d);
+     if(abs(surface.y-q.y)>.046f)path.points.push_back({surface,from.edge});
+    }
+   }
    if(path.points.empty()||distance(p,path.points.back().p)>.025f)path.points.push_back({p,k});
   };
   add(b[side].p,b[side].edge);

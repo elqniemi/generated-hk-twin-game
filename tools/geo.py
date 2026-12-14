@@ -45,8 +45,9 @@ def terrain():
         dem[dem<-10]=0
         np.save(f,dem)
     return np.load(f,mmap_mode='r')
-def ground(x,z):
-    return float(dem[max(0,min(9600,round(5600+z/5))),max(0,min(12750,round(7000+x/5)))])
+def ground(x,z,grid=None):
+    if grid is None:grid=dem
+    return float(grid[max(0,min(9600,round(5600+z/5))),max(0,min(12750,round(7000+x/5)))])
 dem=terrain()
 def write_terrain(dem):
     tiles={}

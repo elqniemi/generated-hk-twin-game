@@ -10,7 +10,9 @@ A three-by-three texture array holds only nearby sheets. When crossing a sheet b
 
 From the same imagery, `tools/gardens.py` extracts likely crowns by comparing green against red and blue in several neighbourhoods. It discards candidates in buildings, roads, paving, mapped park features, near known specimens and at station entrances. There are 163,392 additional tree locations and 17,853 shrub locations. These are estimates, separate from the public inventory. Some may be shadows, decorative green surfaces or vegetation which has since changed. The seed sets the resulting tree form. See also [estate walls and gardens](estates.md).
 
-The central harbour uses two 2,048 × 1,024 m windows from T11-SW-B at 0.5 m per texel, stored together in `basin.jpg`. Balanced and High load the atlas when approaching the harbour. The shoreline mesh cuts through 5 m terrain cells at coastline and pier boundaries from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Around 67.8 km of edge appears as seawall geometry. Player support uses the same clipped cell faces as the renderer. The mesh checks measure consistency with the model, not position error against a ground survey. Some overlapping piers, older structures and overhangs remain.
+The central harbour uses two 2,048 × 1,024 m windows from T11-SW-B at 0.5 m per texel, stored together in `basin.jpg`. Balanced and High load the atlas when approaching the harbour. The shoreline mesh cuts through 5 m terrain cells at coastline and pier boundaries from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Around 67.8 km of edge appears as seawall geometry. Player support uses the same clipped cell faces as the renderer. The mesh checks measure consistency within the model. Ground survey accuracy and outlying piers beyond the central harbour coverage remain unverified.
+
+Find **Avenue of Stars** (星光大道) and **East Coast Boardwalk** (東岸板道) under **Sights** on the map. The compiler joins outdoor pedestrian survey lines over water, preserving measured heights through junctions and matching the ground where a path reaches shore. Existing bridge decks keep their own stairs and ramps. Railings follow exposed edges and leave matching openings at shared landings. The generated widths, piles and finishes are estimates. Walking directions, map pins and player contact use the fitted surfaces. Vehicles retain the road and bank elevations.
 
 The [Central Harbourfront carnival](https://www.aiacarnival.com/getting-here) is a seasonal reconstruction. Its tents, kiosks and decorative rides are placed from the 2025 aerial view and filled out procedurally. The game keeps them in place year-round. The Observation Wheel is animated. A ride follows one of the same 42 cabin positions that are drawn for an observer on the ground. Press **P**, choose **Observation Wheel**, then use **E** to board or return to the pier and **T** to toggle faster time.
 
@@ -33,9 +35,10 @@ python tests/district.py
 python tools/harbour_photo.py
 # The garden compiler also needs the existing landscape and street surveys.
 python tools/gardens.py
-# Reuse the terrain and shoreline already built with tools/shore.py.
+# Reuse the terrain, shoreline and the paths, streets, blocks and
+# structures packs. Rebuild structures and routes after survey changes.
 python tools/quays.py
-ctest --test-dir build -R 'gardens|quays|waterfront' --output-on-failure
+ctest --test-dir build -R 'gardens|quays|waterfront|atlas' --output-on-failure
 ```
 
 The park compiler requires the original PBF, the terrain grid, the measured tree inventory and the generated building pack described in [sources](sources.md). It uses the grid coordinates from the source table to avoid rounding to the GeoPackage display precision.

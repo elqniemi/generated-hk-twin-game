@@ -1,5 +1,5 @@
 #pragma once
-#include "surface_transit.hpp"
+#include "surface_platforms.hpp"
 #include "guidance.hpp"
 
 namespace surface {
@@ -63,9 +63,9 @@ inline Connection suggest(wayfinding::Network&network,vec3 here,const Destinatio
    if(inserted)it->second=compute();
    return it->second;
   };
-  auto&a=check(first,board.p,[&]{return walk(network,here,db.floorPoint(board.p));});
+  auto&a=check(first,board.p,[&]{return walk(network,here,streetAccess(l,board,here));});
   if(a.points.empty()||a.metres>860.f)continue;
-  auto&b=check(last,exit.p,[&]{return walk(network,db.floorPoint(exit.p),goal.at);});
+  auto&b=check(last,exit.p,[&]{return walk(network,streetAccess(l,exit,goal.at),goal.at);});
   if(b.points.empty()||b.metres>860.f||a.metres+b.metres>span*.76f)continue;
   float ready=time+a.seconds;
   float wait=max(0.f,l.tripAt(leg.from,ready)+board.departure-ready);

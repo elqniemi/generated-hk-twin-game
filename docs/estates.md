@@ -1,6 +1,6 @@
 # Residential walls, gates and gardens
 
-The [estate pack](../data/estates.hk) covers clusters of low-rise homes on 21 map sheets, including Fairview Park and Hong Lok Yuen. The checked-in build occupies 792,468 bytes across 218 game tiles. It contains 17,147 wall runs, 4,840 fence runs, 5,454 gate openings, 5,193 inferred yard surfaces, 3,526 gate-to-door links, 5,351 planting groups and 524 wells for existing garden trees. Counts reflect clipping and joins. A single mapped wall can yield several runs.
+The [estate pack](../data/estates.hk) covers clusters of low-rise homes on 21 map sheets, including Fairview Park and Hong Lok Yuen. The checked-in build occupies 792,405 bytes across 218 game tiles. It contains 17,147 wall runs, 4,840 fence runs, 5,454 gate openings, 5,193 inferred yard surfaces, 3,520 gate-to-door links, 5,352 planting groups and 524 wells for existing garden trees. Counts reflect clipping and joins. A single mapped wall can yield several runs.
 
 ## Sources and credit
 

@@ -11,8 +11,10 @@ import math
 import pickle
 import struct
 import numpy as np
+import shapely as sh
 from scipy import sparse
 from geo import pack, string, dem
+from highways import route_decks, lengths
 from inspect_tile import all_tiles
 from road_tunnels import profiles as tunnel_profiles
 
@@ -132,15 +134,20 @@ def street_names():
 
 
 def footways():
-    structures={uid:(flags&7) for _,rows in all_tiles('structures') for _,t,flags,uid,*_ in rows}
+    structures={uid:(flags&7,t) for _,rows in all_tiles('structures') for _,t,flags,uid,*_ in rows}
     labels=street_names()
     g=Graph()
     for _,rows in all_tiles('paths'):
         for k,kind,flags,uid,_,_,_,pts,_ in rows:
-            mode=structures.get(uid,0)
+            mode,fitted=structures.get(uid,(0,kind))
             if flags&8 or (flags&7)!=1 and not mode or kind in (10,14) or len(pts)<2:continue
             if mode==2:kind|=64
-            if mode==4:kind|=128
+            if mode==4:
+                # The last measured descent is sometimes tagged as an
+                # outdoor footway in the source. Keep its generated stairs
+                # or ramp in both the directions and the 3-D route profile.
+                if kind==1 and fitted in (11,12):kind=fitted
+                kind|=128
             ref=g.names.setdefault(labels.get(uid,''),len(g.names))
             original=pts.tolist()
             a,b=original[0],original[-1]
@@ -156,6 +163,42 @@ def footways():
     return g.output(False)
 
 
+def fit_road(path,parts,bridge):
+    """Sample the final decks without disconnecting the original road graph.
+
+    At a tapered fork the physical lane noses can be metres apart. Keep the
+    shared OSM vertex and project its height onto the closest lane. At a new
+    ramp insert the fitted grade changes, including both ends of a partial
+    approach. Inserted vertices are private to the way, even at a crossing.
+    """
+    path=np.asarray(path)
+    if bridge:
+        xy=path[:,:2]
+        chain=lengths(xy)
+        original=np.ones(len(path),bool)
+    else:
+        axis=sh.LineString(path[:,:2])
+        s=lengths(path)
+        extra=sh.line_locate_point(axis,sh.points(np.vstack(parts)[:,:2]))
+        j=np.searchsorted(s,extra).clip(1,len(s)-1)
+        keep=np.minimum(extra-s[j-1],s[j]-extra)>.01
+        chain=np.union1d(s,extra[keep])
+        original=np.isin(chain,s)
+        xy=np.column_stack([np.interp(chain,s,column) for column in path[:,:2].T])
+    p=sh.points(xy)
+    y=np.full(len(p),np.nan)
+    closest=np.full(len(p),np.inf)
+    for part in parts:
+        line=sh.LineString(part[:,:2])
+        distance=sh.distance(line,p)
+        match=distance<closest
+        if not bridge:match&=distance<.01
+        at=sh.line_locate_point(line,p[match])
+        y[match]=np.interp(at,lengths(part),part[:,2])
+        closest[match]=distance[match]
+    return np.column_stack((xy,y)),original
+
+
 def roadways():
     g=Graph()
     with Path('raw/profiles.pickle').open('rb') as f:deck,suppressed=pickle.load(f)
@@ -163,33 +206,40 @@ def roadways():
     # Only the six driven harbour bores have a modelled floor. Include
     # their open approaches and reuse the graph's shared OSM endpoints.
     _,tunnels=tunnel_profiles(roads)
+    fitted=route_decks()
     for uid,kind,flags,width,name,path in roads:
         if uid in suppressed or kind>6 or (flags&64 and uid not in tunnels) or width<2.1:continue
         bridge=uid in deck
+        original=None
         if uid in tunnels:path=tunnels[uid]
-        elif bridge:path=deck[uid]
+        else:
+            if bridge:path=deck[uid]
+            if uid in fitted:path,original=fit_road(path,fitted[uid],bridge)
         ref=g.names.setdefault(name or '',len(g.names))
         prev=None
         last_profiled=False
-        for p in path:
+        last_deck=False
+        for index,p in enumerate(path):
             x,z=float(p[0]),float(p[2] if uid in tunnels else p[1])
             profiled=uid in tunnels and p[1] is not None
+            raised=bridge or (original is not None and math.isfinite(p[2]))
             if profiled:
                 y=p[1]
-            elif bridge:
+            elif raised:
                 y=float(p[2])
             else:
                 i=max(0,min(dem.shape[0]-1,round(5600+.2*z)))
                 j=max(0,min(dem.shape[1]-1,round(7000+.2*x)))
                 y=float(dem[i,j])+(5.4 if flags&32 else 0.)
-            key=(round(x*1000),round(z*1000))
+            key=(round(x*1000),round(z*1000)) if original is None or original[index] else None
             v=g.vertex((x,y,z),key)
-            if profiled:g.nodes[v]=(x,y,z)
+            if profiled or raised:g.nodes[v]=(x,y,z)
             if prev is not None:
                 # The upper bits preserve the level in Network::plan.
-                level=128 if profiled and last_profiled else 64 if flags&32 else 0
+                level=128 if profiled and last_profiled else 64 if flags&32 or (raised and last_deck) else 0
                 g.segment(prev,v,kind|level,ref,bool(flags&16))
             prev,last_profiled=v,profiled
+            last_deck=raised
     return g.output(True)
 
 

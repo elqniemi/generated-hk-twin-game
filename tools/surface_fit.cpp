@@ -55,7 +55,9 @@ struct Fitter {
  // The lane survey is planar. Snap each sample to its actual carriageway,
  // retaining a higher deck only if the column above the street contains it.
  bool seat(vec3&q,vec3 d)const{
-  bool high=abs(q.y-world.ground(q))>.48f;
+  // The route seed already follows the packed deck. Select it before
+  // the lateral crossfall exceeds the ground-to-ramp step tolerance.
+  bool high=q.y-world.ground(q)>.21f;
   auto floor=world.support(q,d,high,.69f);
   q.y=floor.valid?floor.height:world.ground(q);
   return floor.valid&&floor.deck;

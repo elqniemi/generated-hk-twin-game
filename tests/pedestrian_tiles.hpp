@@ -8,8 +8,9 @@ inline void pedestrianTiles(City&city,vec3 focus){
    Key k{x,z};if(city.tiles.count(k))continue;
    auto t=std::make_unique<Tile>();t->k=k;t->lod=2;
    t->survey.load(k);t->survey.discardVectors();t->bank.load(k);
-   t->roads=db.streets.load(k);t->paths=db.paths.load(k);t->bridges.edges=db.structures.load(k);
-   t->buildings=db.blocks.load(k);
+   t->roads=db.streets.load(k);t->bank.filter(t->roads);
+   t->paths=db.paths.load(k);t->bridges.edges=db.structures.load(k);
+   t->buildings=db.blocks.load(k);t->bank.fit(t->buildings);
    auto&b=t->buildings;b.erase(std::remove_if(b.begin(),b.end(),natureOpenBay),b.end());
    city.tiles.emplace(k,std::move(t));
   }

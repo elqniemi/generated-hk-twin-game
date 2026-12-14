@@ -83,9 +83,12 @@ struct Tile{
   if(!loaded){
    loaded=true;
    roads=highways::load(key);
+   auto bank=quays::cached(key);
+   if(bank)for(auto&f:bank->segments)if(f.k==92)
+    for(size_t j=1;j<f.p.size();j++)routes.push_back({flat(f.p[j-1]),flat(f.p[j]),f.a,7|32});
    for(auto&f:roads){
     if(f.k==5&&f.p.size()>=3)parks.emplace_back(f,-1,max(u8(1),f.sub));
-    if(f.k!=2||f.sub>9||(f.flags&64))continue;
+    if(f.k!=2||f.sub>9||(f.flags&64)||(bank&&bank->suppresses(f)))continue;
     int type=f.sub|(f.flags&32?32:0)|(f.flags&16?16:0);
     auto plan=highways::plan(f);
     for(size_t j=1;j<f.p.size();j++){
@@ -95,6 +98,7 @@ struct Tile{
     }
    }
    auto source=db.blocks.load(key);
+   if(bank)bank->fit(source);
    for(int i=0;i<int(source.size());i++)if(source[i].p.size()>2&&source[i].id!=highways::princeEdward)
     blocks.emplace_back(source[i],i);
   }
@@ -111,12 +115,20 @@ struct Tile{
 struct Geography{
  Pack reference;
  vector<Feature> names;
+ vector<int> promenades;
  map<Key,vector<Stroke>> network;
  map<Key,Tile> tiles;
  int frame=0;
  void open(){
   if(!names.empty())return;
   reference.open("atlas");names=reference.load({1000,1000});
+  for(int i=0;i<int(names.size());i++){
+   auto&f=names[i];if(f.sub!=12)continue;
+   auto bank=quays::cached(key(f.p.front()));if(!bank)continue;
+   for(auto&walk:bank->segments)if(walk.k==90&&walk.id==f.id&&!walk.p.empty()){
+    f.p.front()=walk.p.front();promenades.push_back(i);break;
+   }
+  }
  }
  // Outside stations the closest platform may be a kilometre inland
  // or across the harbour. Resolve an OSM place label at the centre of

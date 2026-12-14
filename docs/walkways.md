@@ -2,6 +2,12 @@
 
 The offline structures pack supplies XYZ centre lines for pedestrian decks, subways and their approaches. The pack still uses its original feature IDs, widths by feature type and external endpoint flags. All additions are generated locally in the same order on desktop and WebAssembly. Guard patterns, finishes, brackets, lamps and warning strips are inferred details.
 
+## Rebuild the pedestrian survey
+
+After preparing the GIS sources and generating `raw/bare.npy` with `tools/grade.py`, run `.venv/bin/python tools/structures.py` from the project root. Run `.venv/bin/python tools/routes.py` afterwards so that directions use the same structure types.
+
+The generator uses `grade.clean(..., survey=True)` to measure the difference between the ground and the surveyed route before applying the local corrections for station entrances, tram tracks and urban streets. This keeps the classification of an approach independent of later pavement smoothing. At runtime the engine fits the resulting stairs and tunnel clearances to the finished terrain. The intermediate survey grid is computed in memory.
+
 ## How a crossing is assembled
 
 The first detailed tile builds the shared index in `src/walkway.hpp`. A long way can start in a different tile from its stair, so each strip is indexed along its entire length with a neighbour margin. Only the tile containing its midpoint draws it. The original source feature remains in `Passages::edges`. Rendering and movement share the resolved strips.
@@ -14,9 +20,19 @@ The first detailed tile builds the shared index in `src/walkway.hpp`. A long way
 
 Some straight approaches have several survey vertices within one footstep. If seating the end makes that first segment steeper than a one-to-one slope, the index spreads the change in height along the straight run. It stops at a corner, landing, change of grade direction or side connection.
 
+## Public subways
+
+`tools/structures.py` follows a subway past the last explicitly tagged underground segment when an ordinary footway starts at that same buried vertex and climbs continuously to the pavement. The generator retains these approaches as ramps or stairs. The walking graph carries the same level and type information, so route markers descend with the walker.
+
+`src/subway_clearance.hpp` measures cover across the full width of a tunnel, including bends in the terrain between the two survey endpoints. At crossings with a pedestrian bridge, it also measures headroom beneath the bridge deck. The tiled roof is 2.50 m above the walking surface. Where the roof needs more cover the engine lowers connected landings together. It reserves 11 cm above the roof and spreads the change of grade along the approaches. The fixed pavement ends and station thresholds limit that adjustment.
+
+Some underpasses are surveyed as a straight line between two pavements at almost the same height. The engine intersects their footprints with the road geometry and fits a buried span between the approaches. The stair treads, collision surfaces and directions use this fitted profile. At low-lying landings the renderer cuts the harbour plane inside the tunnel without opening the road above it.
+
+## Elevated approaches
+
 Tram and Light Rail approaches use the running paths in the [surface transit feed](surface_transit.md). The index sets back the track-facing edge of a parallel stair and lifts a crossing deck to clear the contact wire. The change follows the connected joints into the approach. At Town Centre and On Ting, some surveyed stair returns overlap the track centreline. Their fitted stair and landing vertices move together onto the adjacent pavement. The Tuen Mun station approach starts its descent earlier and the head of the On Ting escalator stays fixed. Ground-level crossings at Shan King retain paving with an opening through the guardrails. The mesh and pedestrian movement share the fitted geometry.
 
-The shared index fits headroom once, after it has resolved the landing widths. Where a pair of overlapping runs lacks standing room, it can redistribute up to two risers of height at an interior bend, or raise a turn by up to three risers above a fixed pavement. A flat landing moves as a unit. The fit keeps every horizontal survey coordinate, the seated endpoints and the heights at branches and connections to other ways. It preserves the direction of each slope and leaves a low ceiling solid if the available rise is insufficient. Neither the source features nor the pack change.
+The shared index fits headroom once, after it has resolved the landing widths. Where a pair of overlapping runs lacks standing room, it can redistribute up to two risers of height at an interior bend, or raise a turn by up to three risers above a fixed pavement. When a stair winds back above its own approach with 0.95 to 1.45 metres between floors, the solver can move each of the tight turns by three risers. It treats a 10 cm rise as a separate step on these turns. A flat landing moves as a unit. The fit keeps every horizontal survey coordinate, the seated endpoints and the heights at branches and connections to other ways. It preserves the direction of each slope and leaves a low ceiling solid if the available rise is insufficient. Neither the source features nor the pack change.
 
 A staircase can also lead up through the roof of a low building. The well opens only the part of the roof that crosses the walking volume. The incoming steps and the final full-height tread define the two ends of the well. Where a facade runs along a flight, a thin cut on the actual wall plane removes the remaining masonry between the wider stepped openings. The entrance frame, overhead light and concrete returns are omitted where they would interfere with another path.
 
@@ -61,13 +77,15 @@ The inventory includes stairs, ramps and escalators with a flagged exterior endp
 
 Each move covers at most 11.3 centimetres. A departure must reach the far landing on its intended bridge or subway layer. A return must reach the original level and a street start must return to street mode. `blocked` means a movement check failed. `grade` means the walker departed from the survey height by more than 1.46 metres while following the line. `landing` records a final level or layer mismatch. For example, another road bridge can overlap the starting pavement. This diagnostic follows the measured line without steering around obstacles.
 
-The native replay includes 2,768 routes, of which 440 approach subways. Against the original survey it reaches 2,745 far landings and completes 2,744 round trips. Of the 2,713 pavement starts, 2,690 return to the street. Of the 55 stair-foot starts, 54 return to the foot.
+The native replay includes 2,807 routes, of which 481 approach subways. Against the original survey it reaches 2,736 far landings and completes 2,735 round trips. Of the 2,751 pavement starts, 2,680 return to the street. Of the 56 stair-foot starts, 55 return to the foot.
 
-The original survey predates the adjusted rail crossings. The replay records nine grade differences and eight landing differences against those coordinates. It then tests the built path separately, using the same walking controls in both directions. All 17 complete this second round trip. The tab-separated rows and totals above retain the original survey results.
+The original survey predates the fitted road underpasses and adjusted rail crossings. The replay records 66 differences in grade, landing or alignment against those coordinates. It then tests the built path separately, using the same walking controls in both directions. All 66 complete this second round trip. The tab-separated rows and totals above retain the original survey results.
 
-Seven other encounters still block movement, six on departure and one on return. They involve overlapping flights or approaches with insufficient headroom. The affected feature IDs are 180027535, 180026299, 180026770, 210020521, 210023557, 210023467 and 140001429.
+Six other encounters still block movement, five on departure and one on return. They involve overlapping flights or approaches with insufficient headroom. The affected feature IDs are 180027535, 180026299, 180026770, 210020521, 210023557 and 210023467.
 
-The fixed regressions include a probe of the folded underside on both sides of successive nosings, a crossing of a 14-centimetre approach segment in a single footfall and five routes that require a change of stance in motion.
+The fixed regressions include a probe of the folded underside on both sides of successive nosings, a crossing of a 14-centimetre approach segment in a single footfall and seven routes that require a change of stance in motion.
+
+The required subway checks walk the two Nathan Road escalators and the tunnel junction under Salisbury Road, then cross the same area at street level. They test the stair east of East Tsim Sha Tsui and four guided road crossings around Yuen Long in both the street and subway layers. The extended run also walks the isolated two-ended underpasses in the rest of the city.
 
 ## Visual checks
 
@@ -78,7 +96,7 @@ mkdir -p shots
 capture_walkway() {
   local name=$1
   shift
-  LP_NUM_THREADS=3 SDL_AUDIODRIVER=dummy xvfb-run -a build-walk87/harbour --seed 852 --quality 2 --time 42 --weather 0 --samples 1 --size 1120 700 --mute --no-hud "$@" --capture "shots/walkway-$name.png"
+  LP_NUM_THREADS=3 SDL_AUDIODRIVER=dummy xvfb-run -a build-walk87/harbour --seed 852 --quality 2 --time 42 --weather 1 --samples 1 --size 1120 700 --mute --no-hud "$@" --capture "shots/walkway-$name.png"
 }
 capture_walkway ferry --at 189.69 8.55 442.1 3.042 .18 --drone
 capture_walkway ferry-down --at 190.46 10.46 449.83 -.099 -.42 --drone
@@ -96,6 +114,13 @@ capture_walkway clocktower-down --at 501.41 10.501 2829.025 -.344 -.38 --drone
 capture_walkway fan --ground -2688.031 -19230.559 -2.403 .19
 capture_walkway tko-c --ground 9822.033 1269.986 -.352 .16
 capture_walkway tko --at 9740.35 6.95 1303.74 2.785 -.18 --layer TKO
+capture_walkway nathan --ground 792.5 2635.8 3.04 -.06
+capture_walkway yuen-long --ground -12549.5 -14381.25 1.52 -.035
+capture_walkway yuen-long-underpass --at -12522.1 3.93 -14389.6 -.03 -.07
+capture_walkway ets-l4 --at 745.507 -4.470 2579.088 -2.652 .004 --layer ETS
+capture_walkway ets-transfer --at 796.52 -4.5 2591.44 -.055 -.01 --layer ETS
+capture_walkway tst-transfer --at 838.53 -4.5 2437.55 1.49 -.04 --layer TST
+capture_walkway hok-transfer --at -674.74 -9.87 4003.56 2.405 .16 --layer HOK
 ```
 
 ## Limits

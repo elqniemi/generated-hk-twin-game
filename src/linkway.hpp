@@ -13,6 +13,13 @@ inline void linkwayMesh(Mesh&m,const Threshold&t,const Station&s){
  float top=bridge?3.5f:3.37f;
  // A sloping deck with separate fascias, open ends and slip-resistant inlays.
  m.box3(c-Y*.132f,r*w,Y*.248f,d,granite);
+ // On an oblique underground threshold the two jambs meet the edge of
+ // the station slab at different depths. Bed the sill into the floor so
+ // the corners between the two finishes never open into the void below.
+ if(subway){
+  float back=min(2.6f,half+.62f);
+  m.box3(a-n*(back*.5f)-Y*.148f,r*(w+.29f),Y*.234f,n*(back+.18f),granite);
+ }
  m.rect(c+Y*.006f,r*w,d,{0xdbd6c7,TERRAZZO,.23f},{0,0},{w*.68f,length*.68f});
  m.rect(c+Y*.017f,r*.336f,d,{0xe1b441,TACTILE,.1f},{0,0},{.674f,length*1.6f});
  for(float u:{-1.f,1.f}){

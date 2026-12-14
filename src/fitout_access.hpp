@@ -8,7 +8,22 @@ void stringer(Mesh&m,vec3 p,vec3 q,vec3 r,float w,float h,Paint mat){
  m.quad(p-x+y,q-x+y,q+x+y,p+x+y,mat);
  m.quad(p+x-y,q+x-y,q-x-y,p-x-y,mat);
 }
-void flight(Mesh&m,Mesh&detail,vec3 a,vec3 b,float w,bool moving,bool enclosed,u32 hue){
+// A switchback can reach the next flight through the side of the upper
+// well. End that one rail and its glass return before the measured turn.
+// Only level approaches crossing the end post need a setback.
+inline float turnInset(vec3 post,vec3 inward,float run,const vector<const Feature*>&links){
+ float inset=0;
+ for(auto f:links)for(size_t j=1;j<f->p.size();j++){
+  auto a=f->p[j-1],b=f->p[j];
+  if(abs(a.y-post.y)>.13f||abs(b.y-post.y)>.13f||dist(a,b)<.06f)continue;
+  auto q=foot(post,a,b);
+  if(dist(post,q)>.32f||abs(dot(unit(horiz(b-a)),inward))>.71f)continue;
+  inset=max(inset,dot(q-post,inward)+.38f);
+ }
+ return min(inset,min(.5f,run*.36f));
+}
+void flight(Mesh&m,Mesh&detail,vec3 a,vec3 b,float w,bool moving,bool enclosed,u32 hue,
+            const vector<const Feature*>&links){
  if(b.y<a.y)std::swap(a,b);
  float l=dist(a,b),rise=b.y-a.y;
  if(l<.05f)return;
@@ -37,6 +52,7 @@ void flight(Mesh&m,Mesh&detail,vec3 a,vec3 b,float w,bool moving,bool enclosed,u
  }
  for(float side:{-1.f,1.f}){
   vec3 v=r*side,off=v*(w*.5f-.063f),p=a+off,q=b+off;
+  float start=moving?0.f:turnInset(p,d,l,links),end=moving?0.f:turnInset(q,-d,l,links);
   stringer(m,p,q,r,.159f,.446f,moving?stainless:edge);
   if(moving){
    m.pane((p+q)*.5f+Y*.555f,q-p,Y*.744f,{0x527777,47});
@@ -61,17 +77,19 @@ void flight(Mesh&m,Mesh&detail,vec3 a,vec3 b,float w,bool moving,bool enclosed,u
    }
   }else{
    vec3 grip=Y*.967f-v*.069f;
-   m.rod(p+grip,q+grip,.033f,stainless,8);
-   m.bar(p+grip-Y*.37f,q+grip-Y*.37f,.037f,.041f,edge);
+   auto from=mix(p,q,start/l),to=mix(p,q,1.f-end/l);
+   m.rod(from+grip,to+grip,.033f,stainless,8);
+   m.bar(from+grip-Y*.37f,to+grip-Y*.37f,.037f,.041f,edge);
    int posts=clamp(int(ceil(l/1.76f)),1,52);
    for(int j=0;j<=posts;j++){
-    auto base=mix(p,q,float(j)/posts)-v*.069f;
+    auto base=mix(from,to,float(j)/posts)-v*.069f;
     m.bar(base+Y*.21f,base+Y*.952f,.039f,.046f,stainless);
    }
-   for(float end:{-1.f,1.f}){
-    auto c=(end<0?p:q)+grip;
-    m.rod(c,c+d*end*.174f,.033f,stainless,7);
-    m.rod(c+d*end*.174f,c+d*end*.174f-Y*.219f,.033f,stainless,7);
+   for(float sign:{-1.f,1.f}){
+    if((sign<0?start:end)>0)continue;
+    auto c=(sign<0?p:q)+grip;
+    m.rod(c,c+d*sign*.174f,.033f,stainless,7);
+    m.rod(c+d*sign*.174f,c+d*sign*.174f-Y*.219f,.033f,stainless,7);
    }
   }
   if(enclosed&&rise>3.18f){
@@ -83,7 +101,7 @@ void flight(Mesh&m,Mesh&detail,vec3 a,vec3 b,float w,bool moving,bool enclosed,u
           {0,0},{dist(p,top),3.42f});
    m.quad(top+t-Y*.225f,q+t-Y*.225f,q+t,soffit+t,lining,{0,0},{dist(q,top),3.42f});
    m.quad(p+t-v*.01f+Y*2.88f,top+t-v*.01f+Y*2.88f,top+t-v*.01f+Y*2.985f,p+t-v*.01f+Y*2.985f,edge);
-   auto u=soffit+t,z=q+t;
+   auto u=soffit+t,z=q+t-d*min(end,dist(soffit,q)*.6f);
    m.pane((u+z)*.5f+Y*.541f,z-u,Y*.913f,{0x677d81,47});
    m.bar(u+Y*.101f,z+Y*.101f,.081f,.196f,stainless);
    m.rod(u+Y*1.009f,z+Y*1.009f,.039f,stainless,7);

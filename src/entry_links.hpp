@@ -116,6 +116,12 @@ inline vector<Threshold> openings(int station,vector<Feature>&plan,
    f.p[1]=at(f.p[0]+d*cos(.55f)+out(d)*sin(.55f),f.p[1].y);f.p[2]=f.p[1];
   }
   auto t=preferred?Threshold::link(f,links):Threshold::linkBase(f,links);
+  // A named exit onto a second surveyed concourse already has a floor,
+  // walls and a direction. A synthetic vestibule would bisect that hall.
+  for(auto&join:interchange::joins(station))if(!join.stairs&&distance(t.p,join.p)<.42f){
+   t.transfer=join.other;t.n=join.axis;t.r=rightOf(t.n);
+   t.run=min(t.run,3.8f);t.ground=t.p.y;t.width=2*join.half();t.anchored=true;
+  }
   t.label=label;doors.push_back(std::move(t));
   if(!extra&&preferred)*preferred=doors.size();
  }

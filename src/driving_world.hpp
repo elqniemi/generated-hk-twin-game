@@ -22,6 +22,7 @@ struct Barrier {
  float radius,low,high;
  bool groundFixture=false;
  const streets::Post* post=nullptr;
+ bool roadEdge=false;
 };
 struct Solid {
  vec2 lo,hi;
@@ -52,7 +53,15 @@ struct District {
    }
    buildings.push_back({lo,hi,f.a,f.b,std::move(f.p)});
   }
+  surface::platformWalls(k,[&](vec3 a,vec3 b,float radius,float low,float high){
+   walls.push_back({a,b,radius,low,high});
+  });
   for(auto&f:highways::load(k)){
+   if(f.k==3&&f.sub==2){
+    surface::railProfiles().tracks.at({f.id,f.b}).supports([&](vec3 base,vec3 top){
+     walls.push_back({base,base,.46f,base.y,top.y});
+    });
+   }
    // Supported bores use their own continuous grade and parapets.
    // Never project an unmodelled tunnel onto the terrain above it.
    if(f.k!=2||f.sub>6||(f.flags&64))continue;
@@ -66,6 +75,17 @@ struct District {
     float l=dist(a,b);if(l<.05f)continue;
     if((f.flags&32)&&!(f.flags&2048)){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
     vec3 d=horiz(b-a)/l;
+    if(f.flags&32){
+     auto cuts=highways::axes(f,plan,j,out(d));
+     float w0=.5f*(f.a+(plan?abs(plan->gain(j-1)):0.f));
+     float w1=.5f*(f.a+(plan?abs(plan->gain(j)):0.f));
+     for(float side:{-1.f,1.f})highways::edgeRuns(plan,j,side,[&](float lo,float hi){
+      vec3 u=a+cuts.first*(w0*side),v=b+cuts.second*(w1*side);
+      auto x=mix(u,v,lo),y=mix(u,v,hi);
+      // The slab face is flush with the edge of the lane.
+      if(dist(x,y)>.045f)walls.push_back({x,y,0,min(x.y,y.y)-.71f,max(x.y,y.y)+.79f,false,nullptr,true});
+     });
+    }
     roads.push_back({a,b,d,f.a*.5f,l,f.flags,f.sub,f.id});
     if(plan){
      auto&road=roads.back();
@@ -288,10 +308,15 @@ struct Streets {
     // have a few more centimetres of crossfall by the outside kerb.
     if(abs(level-y)>.28f&&(end<-.7f||abs(near.y-db.ground(near))>.14f))continue;
    }
+   // At a merge the lip of the adjoining ramp can be a few centimetres
+   // closer to the axle than the lane under both wheels. Keep that lip
+   // only as a boundary fallback if no full-width support is available.
+   bool supported=gap<-.94f;
+   if(bridge.valid&&!supported)continue;
    float score=diff+.32f*max(gap+.98f,0.f)+.008f*abs(dot(q-near,out(r->d)));
-   if(score>=match)continue;
+   if(supported==bridge.valid&&score>=match)continue;
    match=score;
-   bridge={gap<-.94f,true,level,0,unit(delta,-facing)};
+   bridge={supported,true,level,0,unit(delta,-facing)};
   }
   if(bridge.deck&&(bridge.valid||abs(y-q.y)>.33f))return bridge;
   bool road=type==1||type==2||type==10;
@@ -349,6 +374,12 @@ struct Streets {
    // Surveyed posts belong to the street underneath an overpass.
    // No tall post at a crossing should become an invisible deck wall.
    if(deck&&w->groundFixture&&p.y-w->low>1.55f)continue;
+   if(w->roadEdge){
+    // Test the elevation alongside the chassis, not the low end of a
+    // long ramp. A vehicle below it keeps its full crossing clearance.
+    float level=foot(p,w->a,w->b).y;
+    if(level-.71f>=p.y+body.height||level+.79f<=p.y+.11f)continue;
+   }
    if(!removed(*w))hit(w->a,w->b,w->radius,vec3(0),w->post);
   }
   if(vehicles&&!(bore.level(p)&&bore.depth()>=0))for(auto&c:cars)

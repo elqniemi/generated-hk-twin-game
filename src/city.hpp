@@ -58,7 +58,12 @@ struct Tile{
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),natureOpenBay),buildings.end());
   vec3 mid=center(k);
   bool harbour=quality>0&&mid.z>1730&&mid.z<4780&&abs(mid.x-125)<1860;
-  if(lod>=1||harbour)roads=highways::load(k);
+  bank.load(k);
+  bank.fit(buildings);
+  if(lod>=1||harbour){
+   roads=highways::load(k);
+   bank.filter(roads);
+  }
   if(lod>=2){paths=db.paths.load(k);loops=db.traffic.load(k);bridges.build(k);if(!std::getenv("HARBOUR_NO_SURVEY"))survey.load(k);}
   for(auto&f:buildings){
    if(skyline.has(f.id))continue;
@@ -87,7 +92,6 @@ struct Tile{
    if(found!=cuts.end())for(auto&item:shells.parts)fitout::trim(item.second.m,found->second);
   }
   auto&g=ground.get(center(k),160.f);
-  bank.load(k);
   Surface::terrain(g,k,buildings.size()>=4||roads.size()>8,lod,&bank);
   if(harbour&&lod==0)for(auto&f:roads){
    if(f.k==2&&f.sub<=5)Surface::road(g,f,0);
@@ -193,7 +197,7 @@ struct City{
  }
  void reset(){skyline.reset();tiles.clear();faces.clear();stations.clear();origin=focus=vec3(1e6);}
  static vec3 focusOf(vec3 p){return round(p/vec3(4,16,4))*vec3(4,16,4);}
- static constexpr float stationRadius=522.f;
+ static constexpr float stationRadius=interchange::radius;
  static int tileLevel(float d,int quality){
   return d<(quality==0?219:248)?2:d<(quality==0?294:420)?1:0;
  }
@@ -283,7 +287,7 @@ struct City{
  float surfaceHeight(vec3 p)const{
   auto it=tiles.find(key(p));
   float y=db.ground(p);if(it==tiles.end())return y;
-  return it->second->bank.onBank(p,y)+streets::top(it->second->survey.atPoint(p));
+  return it->second->bank.pedestrian(p,y,streets::top(it->second->survey.atPoint(p)));
  }
  vec3 surfacePoint(vec3 p)const{return at(p,surfaceHeight(p));}
  Railway rail;
@@ -355,6 +359,7 @@ struct City{
     float phase=time*speed/2.6f+random.f();
     if(!inside){
      float y=surfaceHeight(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.013f;
+     if(!surface::trackMap().pedestrian(p,d))continue;
     }else p.y+=.018f;
     float dis=distance(eye,p);
     if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||

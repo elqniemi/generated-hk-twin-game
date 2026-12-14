@@ -85,6 +85,11 @@ struct Trip{
   int count=0;
   while(w.mode!=to&&++count<=7){
    require(g.ui.journey.active(),"Guide lost at interchange");
+   if(g.ui.journey.walking()){
+    walkGuide();
+    require(w.mode==to&&!g.riding(),"Did not walk to the adjoining station");
+    break;
+   }
    auto leg=g.ui.journey.legs.front();
    auto&service=rail.services[leg.from.line];
    walkGuide();
@@ -105,7 +110,8 @@ struct Trip{
   }
   require(w.mode==to&&!g.guide.points.empty()&&g.guide.goal=="Exit "+exit,"Last exit "+g.guide.goal);
   require(distance(g.guide.points.back(),b->spawn)<.05f,"Guide does not reach pavement");
-  walkGuide();require(w.mode<0&&distance(w.p,b->spawn)<.57f&&!nav.active(),
+  int transfer=g.city.station(to)->doorways[b->door].transfer;
+  walkGuide();require((transfer>=0?w.mode==transfer:w.mode<0)&&distance(w.p,b->spawn)<.57f&&!nav.active(),
    "Final pavement, mode "+to_string(w.mode)+", gap "+to_string(distance(w.p,b->spawn))+", nav "+to_string(nav.active()));
   std::cout<<count<<" rides\n";
  }

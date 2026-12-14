@@ -2,6 +2,7 @@
 #include "pavement.hpp"
 #include "roadside.hpp"
 #include "walkway_mesh.hpp"
+#include "surface_platforms.hpp"
 
 // Road markings follow the layer and RM symbol in the Traffic Aids Drawings.
 // Labels and arrows stay geometric in world coordinates and follow the grade.
@@ -43,8 +44,20 @@ struct Layout {
  // stair or ramp that reach head height here. Keep a turning space at
  // the foot and include the actual station aprons.
  vector<walkway::Strip> approaches;
+ bool onRailTile=false;
  void reserveApproaches(){
   auto k=key(map.origin);auto&net=walkway::network();
+  onRailTile=surface::railProfiles().tiles.count(k)!=0;
+  const auto&platforms=surface::trackMap().nearby;
+  if(auto found=platforms.find(k);found!=platforms.end())for(auto v:found->second){
+   auto edge=v->axis*(v->depth*.5f);
+   approaches.push_back({v->p-edge,v->p+edge,v->width()*.5f,0,0,0});
+   for(int i:{0,1})if(auto&end=v->ends[i];end.steps){
+    auto d=i?v->axis:-v->axis;
+    auto a=v->p+d*(v->depth*.5f);
+    approaches.push_back({a,at(a+d*end.run,end.toe),v->width()*.5f,0,0,0});
+   }
+  }
   // Ground drawings can close the full width of a ramp with a planter
   // or grille. Clip only panels that actually meet its inclined surface.
   auto bytes=highways::survey().decode(k);Reader data(bytes);
@@ -70,7 +83,27 @@ struct Layout {
    }
   }
  }
+ // Test the footprint at its actual elevation. Short furniture can remain
+ // underneath a viaduct. A taller mast may reach into its concrete bed.
+ bool railConflict(vec3 a,vec3 b,float margin,float height,walkway::Gaps*cuts=nullptr)const{
+  if(!onRailTile)return false;
+  const auto&profiles=surface::railProfiles();
+  auto lo=profiles.cell(min(a,b)-margin-1.6f),hi=profiles.cell(max(a,b)+margin+1.6f);
+  for(int x=lo.first;x<=hi.first;x++)for(int z=lo.second;z<=hi.second;z++){
+   auto it=profiles.cells.find({x,z});if(it==profiles.cells.end())continue;
+   for(auto&e:it->second){
+    auto size=surface::dimensions(e.light?surface::Kind::LightRail:surface::Kind::Tram);
+    walkway::Strip corridor{e.a,e.b,size.halfWidth+.125f,0,0,0};
+    float u,v;
+    if(!corridor.interval(a,b,margin,margin+.14f,-height-.69f,size.height+.16f,u,v))continue;
+    if(!cuts)return true;
+    cuts->add(u,v);
+   }
+  }
+  return false;
+ }
  bool inApproach(vec3 p,float margin)const{
+  if(railConflict(p,p,margin,1.71f))return true;
   for(auto&s:approaches){
    float a,b;
    if(s.interval(p,p,margin,.82f,-2.36f,1.71f,a,b))return true;
@@ -84,6 +117,7 @@ struct Layout {
    for(int j=0;j<n;j++){
     auto p=seat(mix(a,b,float(j)/n)),q=seat(mix(a,b,float(j+1)/n));
     walkway::Gaps gaps;
+    railConflict(p,q,f.layer==Planter?.38f:.17f,1.1f,&gaps);
     for(auto&s:approaches){
      float lo,hi;
      if(s.interval(p,q,f.layer==Planter?.38f:.17f,1.13f,-1.47f,1.71f,lo,hi))
@@ -105,7 +139,12 @@ struct Layout {
     item.mast=highways::lampHeight(item.p);
     if(!item.mast)return;
    }
-   if(!inApproach(item.p,.16f))result.push_back(std::move(item));
+   if(inApproach(item.p,.16f))return;
+   // The road name plate projects up to 1.26 m each side of its pole.
+   auto span=item.kind==NamePlate?item.face*1.26f:vec3(0);
+   float margin=item.kind==Signal?.48f:item.radius();
+   if(railConflict(item.p-span,item.p+span,margin,item.height()))return;
+   result.push_back(std::move(item));
   };
   for(auto&f:map.marks){
    if(f.layer!=Lamp&&f.layer!=Signal&&f.layer!=NamePlate)continue;

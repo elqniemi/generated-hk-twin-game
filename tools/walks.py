@@ -13,6 +13,7 @@ from urllib.parse import parse_qsl
 ROOT = Path(__file__).resolve().parents[1]
 GALLERY = ROOT/'web'/'walks'
 OUTPUT = ROOT/'dist'/'Harbour-Walks.html'
+NATIVE = ROOT/'src'/'scene_list.inc'
 
 # id, district filter, name, Traditional Chinese, subtitle, launcher query, directions.
 SCENES = [
@@ -22,6 +23,9 @@ SCENES = [
     ('nathan','Streets','Nathan Road','彌敦道','Rain on the upper deck',
      'surface=bus-2-2&mode=ride&surface-time=450&yaw=-.258&pitch=-.119&fov=49&weather=5',
      'Ride toward the Star Ferry. On High or Ultra, press 2 to focus on the rain. Press it again to bring the shop signs back into focus.'),
+    ('uphill','Streets','Lan Kwai Fong','蘭桂坊','From cool light to neon',
+     'ground=-904.6004,4171.6377,-2.198,.06&weather=5&fov=65&walk',
+     'Walk straight uphill. Cross Wo On Lane on the stripes and follow the rail to the glowing signs. Turn to look back at the cool light below.'),
     ('street','Streets','Mong Kok','旺角','Neon rain',
      'place=mong-kok&weather=5',
      'Follow the brick pavement past the red bus stop. Press 1 to slow to a walk and B to try the camera lenses.'),
@@ -104,11 +108,8 @@ SCENES = [
      'ground=593.28,-15.98,2.98053,.45058&fov=56&weather=5&walk',
      'Walk under the cooler LED street light. Press V to compare the rain with a clear evening.'),
     ('lane','Streets','Mong Kok back lane','旺角後巷','Between shop rows',
-     'ground=540.466,18.552,2.788,-.289&weather=5&time=17&fov=62&walk',
+     'ground=540.466,18.552,2.956,-.191&weather=5&time=17&fov=62&walk',
      'Follow the drainage channel past the tiled returns. Watch the light from the street reach into the passage as you go.'),
-    ('uphill','Streets','Lan Kwai Fong','蘭桂坊','From cool light to neon',
-     'ground=-903,4174,-2.08,.04&weather=5&fov=65&walk',
-     'Step onto the right-hand pavement and walk uphill. Look back from the projecting signs toward the cooler light below.'),
     ('shop','Streets','Yiu Fung Store','么鳳士多','Roadside shop',
      'at=-1151.88025,8.36770,3792.65503,-2.40286,.12&weather=5&walk',
      'Go up to the shopfront and step inside. Use L to find more shops or R to return to the pavement.'),
@@ -133,6 +134,20 @@ def arguments(query):
     return args
 
 
+def native_scenes():
+    """Keep package shortcuts and the browser catalogue on the same starts."""
+    data = ['// Generated from tools/walks.py --write-native. Each argument is one token.']
+    names = set()
+    for name, category, title, zh, label, query, note in SCENES:
+        args = arguments(query)
+        if name in names or '--scene' in args or any(len(word.split())!=1 for word in args):
+            raise ValueError(f'Bad scene arguments for {name}')
+        names.add(name)
+        record = (name,title+' - '+label,' '.join(args))
+        data.append('{'+','.join(json.dumps(value,ensure_ascii=False) for value in record)+'},')
+    return '\n'.join(data)+'\n'
+
+
 def capture(binary, selected, missing_only):
     GALLERY.mkdir(parents=True, exist_ok=True)
     for name, category, title, zh, label, query, note in SCENES:
@@ -142,10 +157,12 @@ def capture(binary, selected, missing_only):
         print('Capturing', title, flush=True)
         # Show the middle of the filmed shot on the guide card. The
         # playable ride starts earlier with manual focus on the street.
+        start = ['--scene',name]
         if name == 'nathan':
             query = 'surface=bus-2-2&mode=ride&surface-time=453.5&yaw=-.089&pitch=-.055&fov=47&weather=5&focus=glass'
+            start = arguments(query)
         cmd = [binary.resolve(), '--no-hud','--mute','--quality','3','--samples','5',
-               '--size','1440','810',*arguments(query),'--capture',image]
+               '--size','1440','810',*start,'--capture',image]
         subprocess.run(cmd,cwd=ROOT,check=True)
         if not image.read_bytes().startswith(b'\xff\xd8'):
             raise RuntimeError(f'No capture for {title}')
@@ -173,11 +190,19 @@ if __name__ == '__main__':
     parser.add_argument('--only',choices=[s[0] for s in SCENES],action='append')
     parser.add_argument('--missing',action='store_true',help='Only capture missing pictures')
     parser.add_argument('--pictures-only',action='store_true')
+    parser.add_argument('--write-native',action='store_true',help='Regenerate native --scene shortcuts')
+    parser.add_argument('--check-native',action='store_true',help='Check the generated native shortcuts')
     parser.add_argument('output',type=Path,nargs='?',default=OUTPUT)
     options = parser.parse_args()
+    if options.write_native:
+        NATIVE.write_text(native_scenes(),encoding='utf-8')
+        print(NATIVE,len(SCENES),'shortcuts')
+    if options.check_native or options.capture:
+        if NATIVE.read_text(encoding='utf-8') != native_scenes():
+            raise SystemExit('Regenerate scene shortcuts with tools/walks.py --write-native, then rebuild')
     if options.capture:
         capture(options.capture,options.only,options.missing)
-    if not options.pictures_only:
+    if not options.pictures_only and not (options.write_native or options.check_native):
         options.output.parent.mkdir(exist_ok=True,parents=True)
         options.output.write_bytes(render())
         print(options.output,len(SCENES),'scenes')

@@ -30,6 +30,13 @@ async function test(){
   for(let i=0;i<32;i++){
    await rows.nth(i).click()
    const id=await active()
+   if(i<3)assert.equal(id,['harbour','nathan','uphill'][i])
+   if(id==='uphill'){
+    const params=(await launch()).searchParams
+    assert.ok(params.has('walk'))
+    assert.equal(params.get('ground'),'-904.6004,4171.6377,-2.198,.06')
+    assert.equal(params.get('weather'),'5')
+   }
    assert.equal(new URL(page.url()).hash,'#'+id)
    assert.ok(await page.locator('#photograph').evaluate(async img=>{
     await img.decode()

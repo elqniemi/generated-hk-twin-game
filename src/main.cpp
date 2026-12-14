@@ -6,8 +6,19 @@
 #include <iomanip>
 #include <limits>
 #include <optional>
+#include <sstream>
+
+#ifndef __EMSCRIPTEN__
+// The same initial conditions used by the photographic route guide.
+// Only static arguments from the build are expanded, never shell commands.
+struct SceneStart {const char*id,*title,*args;};
+static constexpr SceneStart sceneStarts[]={
+#include "scene_list.inc"
+};
+#endif
 
 struct Options {
+ bool listScenes=false;
  bool cityMap=false,viaMTR=false,viaSurface=false,floorPlan=false,itinerary=false,autoScale=false;
  string locate,waypoint,driveRoute,driveLead,surfaceId;
  hillside::Timetable::Mode escalator=hillside::Timetable::Local;
@@ -29,15 +40,26 @@ struct Options {
 #ifdef __EMSCRIPTEN__
   quality=1;
 #endif
-  int i=1;
-  auto value=[&]()->string{if(i>=argc)throw std::runtime_error(string("Missing argument after ")+argv[i-1]);return argv[i++];};
+  vector<string> args(argv,argv+argc);
+  size_t i=1;
+  auto value=[&]()->string{if(i>=args.size())throw std::runtime_error("Missing argument after "+args[i-1]);return args[i++];};
   auto number=[&](){auto f=stof(value());if(!std::isfinite(f))throw std::runtime_error("Expected a finite number");return f;};
-  while(i<argc){
+  while(i<args.size()){
    string opt=value();
    if(opt=="--size"){width=clamp(stoi(value()),320,8192);height=clamp(stoi(value()),240,8192);}
    else if(opt=="--help"||opt=="-h")help=true;
    else if(opt=="--capture")capture=value();
 #ifndef __EMSCRIPTEN__
+   else if(opt=="--scenes")listScenes=true;
+   else if(opt=="--scene"){
+    string id=value();
+    auto it=std::find_if(std::begin(sceneStarts),std::end(sceneStarts),[&](const auto&s){return id==s.id;});
+    if(it==std::end(sceneStarts))throw std::runtime_error("Unknown scene "+id+" (see --scenes)");
+    std::istringstream read(it->args);
+    vector<string> start;
+    for(string word;read>>word;)start.push_back(word);
+    args.insert(args.begin()+i,start.begin(),start.end());
+   }
    else if(opt=="--drive-lead")driveLead=value();
    else if(opt=="--film"){film=value();audio=value();}
    else if(opt=="--film-fps"){
@@ -128,13 +150,15 @@ struct Options {
  bool batch()const{return frames>0||!capture.empty()||!film.empty();}
 };
 const char* usage=R"(Harbour   香港
+  --scenes             List native guide starts
+  --scene ID           Start a guide scene, e.g. harbour, nathan or uphill
   --window-focus MODE  Rainy passenger view, street or glass
   --shutter DEGREES  Override motion blur, 0 (off) to 360
   --softness PERCENT Lens softness when still or moving, 0 (off) to 100
   --directory        Browse buildings, shops and street addresses
   --find NAME        Go to a matching interior, or use --street for outside
   --floor-plan    Inspect the current building or selected station
-  --surface ID        Tram / Light Rail / bus planner, e.g. lrt-761p-1
+  --surface ID        Tram / Light Rail / bus / ferry, e.g. ferry-star-1
   --surface-stop N [--surface-to N]   Select stops, numbered from 1
   --surface-visit | --surface-ride | --surface-drive    Begin at this stop
   --surface-time S    Advance a passenger ride by S seconds
@@ -1041,6 +1065,12 @@ int run(int argc,char**argv){
  auto g=std::make_unique<Harbour>();
  auto&o=g->options;o.parse(argc,argv);
  if(o.help){std::cout<<usage;return 0;}
+#ifndef __EMSCRIPTEN__
+ if(o.listScenes){
+  for(auto&s:sceneStarts)std::cout<<s.id<<'\t'<<s.title<<'\n';
+  return 0;
+ }
+#endif
  glfwSetErrorCallback([](int code,const char*description){std::cerr<<"GLFW "<<code<<"  "<<description<<"\n";});
  if(!glfwInit())throw std::runtime_error("Unable to start GLFW. Use a graphical session or xvfb-run for captures.");
 #ifndef __EMSCRIPTEN__

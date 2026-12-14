@@ -243,8 +243,10 @@ int main(int argc,char**argv){
  try{
   db.init();surface::load();
   if(argc>1&&string(argv[1])=="--all"){
-   for(auto&line:surface::routes){drive(line.id);traverse(line.id);}
-   std::cout<<surface::routes.size()<<" directions checked\n";
+   int drivable=0;
+   for(auto&line:surface::routes)if(line.kind!=surface::Kind::Ferry){drive(line.id);traverse(line.id);drivable++;}
+   require(drivable==44,"street vehicle directions");
+   std::cout<<drivable<<" directions checked\n";
   }else for(string id:{"tram-kt-skw-1","lrt-761p-1","gmb-27m-1","bus-2-1"})drive(id);
   manual("gmb-27m-1");manual("bus-2-1");queueStart();impact();following();sound();grouped();services();
   std::cout<<"Surface driving passed\n";

@@ -26,7 +26,7 @@ inline bool Explore::takeSurface(Action action){
   ui.notify(line.code+"    /    "+stop.name+"    ·    T   Wait for service");
   return true;
  }
- if(action==DRIVESURFACE){
+ if(action==DRIVESURFACE&&line.kind!=surface::Kind::Ferry){
   reset();ui.atlas.nav.clear();
   surfaceDriver.start(call.route,call.stop,player);
   ui.notify(line.code+"    /    "+surface::direction(line)+"    ·    W   Accelerate     S   Brake",3.f);

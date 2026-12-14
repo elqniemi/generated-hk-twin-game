@@ -1,10 +1,11 @@
 #pragma once
 #include "rail_profiles.hpp"
+#include "ferry_schedule.hpp"
 
 // One direction per service. s is measured along the track or lane, in metres.
 // Stop::p is the boarding platform. Route::pos(stop.s) is the vehicle centre.
 namespace surface {
-enum class Kind { Tram, LightRail, Minibus, DoubleDecker };
+enum class Kind { Tram, LightRail, Minibus, DoubleDecker, Ferry };
 // Body dimensions are shared with the camera, traffic and contact solvers.
 // Origin at rail head or tyre contact, longitudinal centre of the body.
 struct Dimensions {
@@ -14,10 +15,12 @@ inline Dimensions dimensions(Kind kind){
  switch(kind){
   case Kind::Tram:return {4.50f,1.f,4.70f,1.75f};
   case Kind::LightRail:return {10.10f,1.325f,3.65f,2.2f};
+  case Kind::Ferry:return {20.f,5.5f,10.f,7.5f};
   case Kind::Minibus:return {3.47f,1.012f,2.64f,1.63f};
   default:return {5.56f,1.235f,4.334f,1.59f};
  }
 }
+inline bool isRail(Kind k){return k==Kind::Tram||k==Kind::LightRail;}
 inline bool isBus(Kind k){return k==Kind::Minibus||k==Kind::DoubleDecker;}
 
 inline const char* mode(Kind k){
@@ -25,6 +28,7 @@ inline const char* mode(Kind k){
   case Kind::Tram:return "Island tram";
   case Kind::LightRail:return "Light Rail";
   case Kind::Minibus:return "Green minibus";
+  case Kind::Ferry:return "Ferry";
   default:return "Double-decker";
  }
 }
@@ -54,6 +58,18 @@ struct Route {
  vec2 low{1e6f},high{-1e6f};
  struct Sample {float speed,arrival,departure;};
  vector<Sample> timing;
+ int crossing=-1;
+ bool inbound=false;
+ vector<vec3> axes;
+ array<float,2> side{};
+ const ferry::Pier& pier(int end)const{return ferry::routes()[crossing].stops[end^int(inbound)];}
+ vec3 heading(float s)const{
+  if(axes.empty())return dir(s);
+  if(s<=0)return axes.front();
+  if(s>=length)return axes.back();
+  auto i=std::upper_bound(chain.begin(),chain.end(),s)-chain.begin();
+  return unit(mix(axes[i-1],axes[i],(s-chain[i-1])/(chain[i]-chain[i-1])));
+ }
 
  vec3 pos(float s)const{
   if(s<=0)return path.front();
@@ -140,6 +156,7 @@ struct Route {
   int last=int(floor((time-phase)/interval));
   for(int i=first;i<=last;i++){
    float start=phase+i*interval;
+   if(kind==Kind::Ferry&&i!=last)continue;
    emit(start,state(time-start));
   }
  }
@@ -152,7 +169,7 @@ void nearbyRuns(vec3 origin,float time,float radius,Visit visit){
  auto eye=flat(origin);
  for(int i=0;i<int(routes.size());i++){
   auto&line=routes[i];
-  if(distance(eye,clamp(eye,line.low,line.high))>radius)continue;
+  if(line.kind==Kind::Ferry||distance(eye,clamp(eye,line.low,line.high))>radius)continue;
   line.runs(time,[&](float trip,State st){
    auto p=line.pos(st.s);
    if(dist(origin,p)<=radius)visit(i,trip,st,p);
@@ -176,7 +193,7 @@ struct Call {
 template<class F> void forPickups(vec3 p,float radius,int filter,F visit){
  for(int i=0;i<int(routes.size());i++){
   auto&line=routes[i];
-  if((filter>=0&&int(line.kind)!=filter)||distance(flat(p),clamp(flat(p),line.low,line.high))>radius+8)continue;
+  if((filter>=0&&int(line.kind)!=filter)||distance(flat(p),clamp(flat(p),line.low,line.high))>radius+(line.kind==Kind::Ferry?18:8))continue;
   for(int j=0;j+1<int(line.stops.size());j++){
    auto q=line.stops[j].p;
    float gap=dist(q,p);if(gap>radius)continue;
@@ -253,7 +270,7 @@ inline void load(){
   check(line.stops.front().point==0&&last==n-1);
   line.origin=line.stops.front().name;line.destination=line.stops.back().name;
   line.destinationZh=line.stops.back().zh;
-  if(!isBus(line.kind)){
+  if(isRail(line.kind)){
    const auto&profiles=railProfiles();
    for(auto&p:line.path)p.y=profiles.height(p);
    for(auto&stop:line.stops)stop.p.y=line.path[stop.point].y;
@@ -264,6 +281,12 @@ inline void load(){
  for(int i=0;i<count;i++)if(!reverse[i].empty()){
   for(int j=0;j<count;j++)if(services[j].id==reverse[i])services[i].reverse=j;
   check(services[i].reverse>=0&&reverse[services[i].reverse]==services[i].id);
+ }
+ services.reserve(count+2*ferry::routes().size());
+ for(int i=0;i<int(ferry::routes().size());i++)for(bool back:{false,true}){
+  auto&line=services.emplace_back();
+  line.kind=Kind::Ferry;line.reverse=count+i*2+!back;
+  ferry::sailing(line,i,back);
  }
  routes=std::move(services);
 }

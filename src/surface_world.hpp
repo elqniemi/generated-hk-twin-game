@@ -244,6 +244,7 @@ struct Fleet {
   if(driver>=0)keep(routes[driver].kind,driverP,driverDir,true);
   auto add=[&](int i,State st,vec3 p,bool ridden){
    auto&line=routes[i];
+   if(line.kind==Kind::Ferry)return;
    float range=distance(p,cam.eye);
    if(!ridden&&(range>169.f||!cam.intersects(p-vec3(11,2,11),p+vec3(11,6,11))))return;
    if(driver==i&&distance(driverP,p)<28.f)return;

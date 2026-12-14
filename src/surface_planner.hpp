@@ -4,7 +4,7 @@
 // Canvas and Action are shared with the existing MTR and street maps.
 namespace surface {
 inline u32 colour(Kind k){
- const u32 swatch[]={0x77decd,0xffac66,0xa7df83,0x92c4ff};
+ const u32 swatch[]={0x77decd,0xffac66,0xa7df83,0x92c4ff,0x6fdcff};
  return swatch[int(k)];
 }
 inline string concise(string text){
@@ -149,7 +149,7 @@ struct Planner{
    boundsLow=min(boundsLow,flat(p));boundsHigh=max(boundsHigh,flat(p));
   }
   float zoom=min((span.x-104)/max(boundsHigh.x-boundsLow.x,1.f),(span.y-178)/max(boundsHigh.y-boundsLow.y,1.f));
-  chart::Projection v((boundsHigh+boundsLow)*.5f,(low+high)*.5f+vec2(0,8),span*.5f,clamp(zoom,.012f,.28f));
+  chart::Projection v((boundsHigh+boundsLow)*.5f,(low+high)*.5f+vec2(0,8),span*.5f,clamp(zoom,.005f,.28f));
   geo.open();geo.streets(c,v,false);
   c.rect(left,header,span.x,span.y,0x03121f,.31f);
   // Scatter only the major place labels, leaving the route and endpoints
@@ -236,14 +236,14 @@ struct Planner{
   c.rect(0,header-1,w,1,0x324855);
   c.text(21,29,25,"Transit",paper);
   c.text(22,53,13,"HONG KONG    /    香港",muted);
-  float tab=(w-292)/4;
-  for(int i=0;i<4;i++){
+  float tab=(w-292)/5;
+  for(int i=0;i<5;i++){
    float x=173+tab*i;auto k=Kind(i);
    bool on=k==line().kind,hot=c.hover(x,9,tab-5,58);
    if(on||hot)c.round(x,9,tab-5,58,8,on?0x28414f:0x1d3443);
    c.dot({x+17,30},4.6f,colour(k));
    c.text(x+30,30,17,mode(k),on?paper:muted,tab-40);
-   static const char*names[]={"香港電車","輕鐵","專綫小巴","雙層巴士"};
+   static const char*names[]={"香港電車","輕鐵","專綫小巴","雙層巴士","渡輪"};
    c.text(x+30,51,13,names[i],on?colour(k):muted,tab-40);
    if(on)c.rect(x+10,header-3,tab-25,3,colour(k));
    if(c.click&&hot)switchMode(i);
@@ -339,6 +339,7 @@ struct Planner{
   float action=w-419;
   c.text(261,bottom+(linked()?20:30),18,a.name+"  →  "+b.name,paper,action-276);
   auto ride=to_string(to-from)+(to-from==1?" stop":" stops")+"    ·    "+duration(b.arrival-a.departure)+" ride";
+  if(l.kind==Kind::Ferry)ride=string(ferry::spec(l.crossing).name)+"    ·    "+duration(b.arrival-a.departure);
   if(linked()){
    c.text(261,bottom+44,14,"Walk "+CityMap::units(connection.approach.metres)+"    ·    "+ride,muted,action-276);
    c.text(261,bottom+67,14,"Walk "+CityMap::units(connection.onward.metres)+" to "+connection.goal.title,amber,action-276);
@@ -346,8 +347,10 @@ struct Planner{
   c.text(21,h-16,12,"© OpenStreetMap contributors    /    Lands & Transport Departments, HKSAR    /    MTR",muted,w-468);
   c.text(w-20,h-16,12,c.touch?"Choose stops on the map or in the list":finding?"↑ ↓  Match       Enter  Select       Esc  Clear search":"← →  Route       ↑ ↓  Stop       Tab  Board / exit       R  Reverse       Enter  Ride",muted,423,1);
   if(c.button(action,bottom+20,85,49,linked()?"Guide":"Walk"))return WALKSURFACE;
-  if(c.button(action+92,bottom+20,103,49,"Visit stop"))return VISITSURFACE;
-  if(c.button(action+202,bottom+20,90,49,"Drive"))return DRIVESURFACE;
+  if(c.button(action+92,bottom+20,103,49,l.kind==Kind::Ferry?"Visit pier":"Visit stop"))return VISITSURFACE;
+  if(l.kind==Kind::Ferry){
+   if(c.button(action+202,bottom+20,90,49,"Reverse")){reverse();return NONE;}
+  }else if(c.button(action+202,bottom+20,90,49,"Drive"))return DRIVESURFACE;
   if(c.button(action+299,bottom+20,100,49,"Ride now",true))return RIDESURFACE;
   return NONE;
  }

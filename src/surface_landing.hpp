@@ -7,6 +7,11 @@ namespace surface {
 // and rail stops whose boarding area is obstructed by a local fixture.
 inline bool land(City&city,Walker&w,const Route&line,int stopIndex){
  const auto&stop=line.stops.at(stopIndex);
+ if(line.kind==Kind::Ferry){
+  auto&pier=line.pier(stopIndex);
+  w.place(stop.p,yawOf(unit(horiz(pier.boardingPoint(ferry::spec(line.crossing))-stop.p))));
+  return true;
+ }
  auto p=line.pos(stop.s),d=unit(horiz(line.dir(stop.s))),left=-out(d);
  auto size=dimensions(line.kind);
  auto island=isBus(line.kind)?nullptr:trackMap().platform(stop.p);

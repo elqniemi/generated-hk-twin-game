@@ -577,7 +577,7 @@ struct Network{
    lift[e]=h;todo.emplace(h,e);
   };
   for(auto&line:surface::routes){
-   if(surface::isBus(line.kind))continue;
+   if(!surface::isRail(line.kind))continue;
    float rail=surface::dimensions(line.kind).halfWidth;
    for(size_t n=1;n<line.path.size();n++){
     auto a=line.path[n-1],b=line.path[n];

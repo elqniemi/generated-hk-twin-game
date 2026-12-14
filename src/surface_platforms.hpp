@@ -51,7 +51,7 @@ struct TrackMap {
   load();
   map<Key,vector<vec3>> rails;
   for(int i=0;i<int(routes.size());i++){
-   auto&l=routes[i];if(isBus(l.kind))continue;
+   auto&l=routes[i];if(!isRail(l.kind))continue;
    for(auto p:l.path)rails[cell(p)].push_back(p);
    bool light=l.kind==Kind::LightRail;
    float half=light?.895f:.695f;
@@ -200,6 +200,7 @@ template<class Emit>void platformWalls(Key k,Emit emit){
  }
 }
 inline vec3 streetAccess(const Route&line,const Stop&stop,vec3 from){
+ if(line.kind==Kind::Ferry)return line.pier(stop.point!=0).shore;
  if(line.kind==Kind::LightRail)
   if(auto island=trackMap().platform(stop.p))return island->entrance(from);
  return db.floorPoint(stop.p);

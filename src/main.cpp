@@ -617,7 +617,7 @@ struct Harbour: Explore {
    else if(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN)plan.move(code==GLFW_KEY_UP?-1:1);
    else if(code==GLFW_KEY_LEFT||code==GLFW_KEY_RIGHT)plan.change(code==GLFW_KEY_LEFT?-1:1);
    else if(code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)plan.move(code==GLFW_KEY_PAGE_UP?-plan.visible:plan.visible);
-   else if(code>=GLFW_KEY_1&&code<=GLFW_KEY_4)plan.switchMode(code-GLFW_KEY_1);
+   else if(code>=GLFW_KEY_1&&code<=GLFW_KEY_5)plan.switchMode(code-GLFW_KEY_1);
    else if(code==GLFW_KEY_TAB&&!repeat)plan.toggleEnd(!plan.choosingTo);
    else if(code==GLFW_KEY_R&&!repeat)plan.reverse();
    else if(code==GLFW_KEY_HOME)plan.nearMe(player.p,r.time);

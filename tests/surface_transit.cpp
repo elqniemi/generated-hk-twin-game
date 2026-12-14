@@ -4,7 +4,7 @@ namespace {
 void require(bool ok,const string&what){if(!ok)throw std::runtime_error(what);}
 void feed(){
  using surface::Kind;
- array<int,4> count{};
+ array<int,5> count{};
  int calls=0;float km=0,grade=0;
  for(int i=0;i<int(surface::routes.size());i++){
   auto&l=surface::routes[i];auto&key=l.id;
@@ -22,7 +22,7 @@ void feed(){
    if(j)require(s.arrival>l.stops[j-1].departure&&s.s>l.stops[j-1].s+20,"order "+key);
    auto state=l.state(s.arrival+.8f);
    require(state.stop==j&&state.next==j&&state.speed==0&&abs(state.s-s.s)<.01f&&state.doors>.6f,"door "+key);
-   require(dist(s.p,l.pos(s.s))<7.f&&dist(s.p,l.pos(s.s))>1.5f,"boarding distance "+key);
+   require(dist(s.p,l.pos(s.s))<(l.kind==Kind::Ferry?16.f:7.f)&&dist(s.p,l.pos(s.s))>1.5f,"boarding distance "+key);
    if(j+1==int(l.stops.size()))continue;
    for(float t:{0.f,12.5f,900.f,8321.f}){
     float trip=l.tripAt(j,t);
@@ -39,7 +39,7 @@ void feed(){
   float prev=0,velocity=0;
   for(int j=1;j<int(l.path.size());j++){
    float step=l.chain[j]-l.chain[j-1];
-   require(step>.01f&&step<3.f,"path step "+key);
+   require(step>.01f&&step<(l.kind==Kind::Ferry?8.2f:3.f),"path step "+key);
    if(l.kind==Kind::LightRail||l.kind==Kind::Tram)
     grade=max(grade,abs(l.path[j].y-l.path[j-1].y)/step);
   }
@@ -52,9 +52,9 @@ void feed(){
    velocity=state.speed;prev=state.s;
   }
  }
- require(count==array<int,4>{12,20,6,6},"missing transport directions");
+ require(count==array<int,5>{12,20,6,6,6},"missing transport directions");
  require(grade<.091f,"rail slope exceeds ramp envelope");
- require(calls==1056&&km>360,"incomplete service feed");
+ require(calls==1068&&km>430,"incomplete service feed");
  std::cout<<surface::routes.size()<<" directions, "<<calls<<" stop calls, "<<km<<" km, max rail grade "<<grade<<"\n";
 }
 void infrastructure(){
@@ -63,7 +63,7 @@ void infrastructure(){
  int count=0;float narrow=10,vertical=0;
  std::set<u32> crossings;
  for(auto&line:surface::routes){
-  if(surface::isBus(line.kind))continue;
+  if(!surface::isRail(line.kind))continue;
   auto car=surface::dimensions(line.kind);
   for(size_t j=0;j<line.path.size();j++){
    auto p=line.path[j];
@@ -263,6 +263,7 @@ void landings(Explore&g){
  auto&city=g.city;
  map<Key,vector<surface::Call>> positions;
  for(int i=0;i<int(surface::routes.size());i++)for(int j=0;j<int(surface::routes[i].stops.size());j++){
+  if(surface::routes[i].kind==surface::Kind::Ferry)continue; // Pier access is tested with the vessel decks.
   auto&s=surface::routes[i].stops[j];positions[key(s.p)].push_back({i,j});
  }
  int count=0,shared=0,islands=0;float worst=0;

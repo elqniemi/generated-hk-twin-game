@@ -64,7 +64,12 @@ struct SurfaceAudio {
    current.train=1;
    Stereo sound;
    left.filter(rng.noise());right.filter(rng.noise());
-   if(bus){
+   if(target.line==int(surface::Kind::Ferry)){
+    float moving=sat(speed/11.f),hz=24.f+moving*14.f;
+    sound.add((motor.wave(hz)+.38f*firing.wave(hz*2.013f)+.52f*fan.wave(hz*1.019f))*(.013f+.024f*moving));
+    sound.l+=moving*(.058f*left.body+.021f*left.air);
+    sound.r+=moving*(.058f*right.body+.021f*right.air);
+   }else if(bus){
     float load=sat(current.accel),moving=sat(speed/18.f);
     float hz=(target.line==int(surface::Kind::Minibus)?44.f:32.f)+speed*2.7f+load*18.f;
     float firingOrder=motor.wave(hz)+.56f*firing.wave(hz*2.01f)+.23f*fan.wave(hz*4.02f);

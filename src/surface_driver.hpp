@@ -259,6 +259,7 @@ struct SurfaceDriver {
    case surface::Kind::LightRail:top=19.44f;accel=1.31f;break;
    case surface::Kind::Minibus:top=20.f;accel=2.62f;break;
    case surface::Kind::DoubleDecker:top=18.f;accel=1.83f;break;
+   case surface::Kind::Ferry:return;
   }
   power=driving_detail::approach(power,throttle-pedal,7.4f,dt);
   braking=pedal>.02f;

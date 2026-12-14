@@ -86,8 +86,10 @@ struct Furniture : FixtureFrame {
   if(f.kind==Jeweller){Stock(*this).jewel(true);return;}
   if(f.kind==Produce){Stock(*this).produce();return;}
   bool phone=f.kind==Electronics,apparel=f.kind==Fashion;
-  box(0,.431f,0,w,.862f,d,trim);
-  box(0,.881f,0,w+.022f,.062f,d+.025f,phone?Paint(0xf6f4eb):wood);
+  if(phone||apparel){
+   box(0,.431f,0,w,.862f,d,trim);
+   box(0,.881f,0,w+.022f,.062f,d+.025f,phone?Paint(0xf6f4eb):wood);
+  }
   if(apparel){
    for(int j=0;j<3;j++)for(float s:{-1.f,1.f})
     soft(pos(s*w*.241f,.954f+j*.076f,0),r,w*.418f,.076f,d*.62f,j==2?cloth:Paint(0xdfd5c9,PLASTER));
@@ -104,21 +106,11 @@ struct Furniture : FixtureFrame {
    }
    return;
   }
-  float dz=d*.5f;
-  for(float side:{-1.f,1.f}){
-   auto patch=f.kind==Pharmacy?Stock::Sample{0,34,101,176,328}:Stock::Sample{1,153,155,264,279};
-   Stock(*this).stock(pos(0,.465f,side*(dz+.008f)),r*w*side,Y*.731f,patch,.89f);
-   for(int j=0;j<3;j++)box(0,.124f+j*.248f,side*dz,w,.032f,.037f,chrome);
-  }
-  int count=clamp(int(w/.143f),2,12);
-  for(int i=0;i<count;i++){
-   float x=(i+.5f-count*.5f)*w/count;
-   Paint c=f.kind==Pharmacy?Paint(0xf2f5ee):i%2?Paint(0xa32e2a):Paint(0x1d6153);
-   m.tube(pos(x,.913f,0),pos(x,1.095f,0),.049f,.047f,c,8);
-   m.tube(pos(x,1.095f,0),pos(x,1.141f,0),.048f,.025f,c,8);
-   m.tube(pos(x,1.141f,0),pos(x,1.164f,0),.028f,.028f,chrome,8);
-   rect(x,1.03f,.051f,.059f,.067f,0xf4deae);
-  }
+  // The mapped island's footprint stays authoritative for collisions.
+  // Lower, double-sided gondolas let the player see the next aisle.
+  for(float side:{-1.f,1.f})
+   retail::Goods(m,p+n*(side*d*.25f),r*side).shelving(w,d*.5f,1.198f,id+(side>0?1401u:0u),
+                                                    glass?1:0,false,f.kind==Pharmacy?4:-1,glass);
  }
  void desk(){
   bool meeting=f.type==Conference;
@@ -408,6 +400,10 @@ struct Furniture : FixtureFrame {
  // Keep the depth, silhouette and principal material of distant displays
  // without thousands of book spines, crockery, slats or chair legs.
  void proxy(){
+  if((f.type==Shelf||f.type==Display)&&f.service!=Bookshop&&
+     (f.kind==Market||f.kind==Pharmacy||f.kind==Produce||f.kind==Electronics)){
+   Stock(*this).miniature();return;
+  }
   switch(f.type){
    case BellCart:
     box(0,.533f,0,w,.979f,d,trim);

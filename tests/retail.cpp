@@ -148,6 +148,31 @@ void singleLeaf(){
  }
 }
 
+void mappedStock(){
+ // Mall and upper-floor shops share physical stock with street rooms.
+ // Test the reduced economy mesh as well as both streamed cell LODs.
+ for(int kind:{indoor::Market,indoor::Pharmacy,indoor::Produce,indoor::Electronics})
+  for(int object:{indoor::Shelf,indoor::Display}){
+   indoor::Fixture item{{0,0,0},X,1.756f,.782f,object,kind,81173};
+   for(bool detail:{true,false})for(bool glass:{true,false}){
+    Mesh m;
+    indoor::Furniture(m,item,detail,glass).draw();
+    int packs=0;
+    for(auto&v:m.v){
+     auto material=v.color>>24;
+     check(material!=SHOP,"photographed stock in mall");
+     packs+=material==packageMat;
+    }
+    if(detail&&(kind==indoor::Market||kind==indoor::Pharmacy))
+     check(packs>70,"empty market shelf");
+    if(!glass)check(m.transparent.empty(),"glass present on economy shelf");
+    if(!detail)check(m.idx.size()/3+m.boxes.size()*12<200,"distant market cell budget");
+    if(object==indoor::Display&&(kind==indoor::Market||kind==indoor::Pharmacy))
+     for(auto&b:m.boxes)check(length(b.u)<.82f||length(b.n)<.08f||length(b.r)<.08f||!detail,"pedestal obscures island stock");
+   }
+  }
+}
+
 void walk(Explore&game,retail::Shop&shop,bool automatic){
  auto&city=game.city;auto&w=game.player;auto&v=shop.plan;
  auto&door=shop.door;door={};
@@ -201,6 +226,7 @@ void local(){
  Explore game;auto&city=game.city;
  game.rooms.init();surface::load();
  singleLeaf();
+ mappedStock();
  for(int market=0;market<2;market++){
   vec3 p=market?vec3(490.175f,0,-120.942f):vec3(509.261f,0,-19.958f);
   neighbourhood(city,p);

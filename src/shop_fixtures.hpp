@@ -85,45 +85,6 @@ struct FixtureMesh:Goods {
    }
   }
  }
- void produce()const{
-  RNG rng(piece.id);
-  float limit=min(d,.81f);
-  int bins=clamp(int(round(w/.515f)),1,7);
-  float pitch=w/bins;
-  constexpr u32 skin[]={0xeb7023,0xa6231d,0x92b846,0xffc149,0x794729,0xb6cb43};
-  constexpr const char*names[]={"ORANGE","APPLE","PEAR","MANGO","KIWI","LIME"};
-  box(0,.21f,0,w,.419f,d-.014f,{0x435d4b,PLATE});
-  box(0,.97f,-front+.039f,w,1.94f,.066f,{0x696b50,PLASTER});
-  box(0,1.923f,0,w,.166f,d,0x32594e);
-  label(0,1.92f,front+.011f,w-.093f,.092f,"鮮果   FRUIT",0xffedb5,.53f);
-  box(0,1.818f,front-.098f,w-.097f,.023f,.051f,{0xffe4bd,PLAIN,1.21f});
-  int phase=rng.i(6);
-  for(int j=0;j<3;j++)for(int k=0;k<bins;k++){
-   float x=(k+.5f-.5f*bins)*pitch,y=.459f+.428f*j,z=limit*(.273f-.247f*j);
-   float b=limit*.38f;
-   int type=(phase+2*j+k)%6;
-   box(x,y,z,pitch-.025f,.13f,b,{j==1?0x7d5431u:0x305b42u,PLATE});
-   box(x,y+.062f,z+b*.489f,pitch-.016f,.028f,.018f,0xb59860);
-   if(lod)for(int i=-2;i<=2;i++)face(x+i*pitch*.169f,y,z+b*.51f,pitch*.106f,.021f,0x16271c);
-   int columns=clamp(int((pitch-.037f)/.117f),2,7);
-   int rows=lod&&b>.21f?2:1;
-   for(int row=0;row<rows;row++)for(int i=0;i<columns;i++){
-    auto c=at(x+(i+.5f-.5f*columns)*(pitch-.053f)/columns,y+.116f+row*.046f,z+.038f-.112f*row);
-    float rad=min(.054f,(pitch-.048f)*.459f/columns)*rng.range(.87f,1.09f);
-    oval(c,unit(Y+r*rng.range(-.21f,.21f)),rad,rad*(type==2?1.34f:.94f),rgb(skin[type])*rng.range(.84f,1.08f),lod>=2?7:4);
-    if(lod>=2&&type&&i%2){
-     auto bud=c+Y*(rad*.83f);
-     m.tri(bud,bud+r*.037f+Y*.018f,bud+n*.021f+Y*.006f,0x527833);
-    }
-   }
-   if(k%2==0){
-    float px=x-.045f;
-    box(px,y-.026f,z+b*.513f,.219f,.125f,.011f,0xffd564);
-    label(px,y+.005f,z+b*.514f+.012f,.186f,.043f,names[type],0x742315);
-    label(px,y-.05f,z+b*.514f+.012f,.185f,.059f,"$"+to_string(8+2*rng.i(10)),0x962112);
-   }
-  }
- }
  void bakery()const{
   box(0,.281f,0,w,.56f,d,0x72442c);
   box(0,1.643f,0,w,.106f,d,0x7b4a2d);
@@ -311,62 +272,17 @@ struct FixtureMesh:Goods {
    for(float s:{-1.f,1.f})m.bar(collar,collar+across*s-Y*.159f,.023f,.019f,0x75563b);
   }
  }
- void display()const{
-  bool jewelry=piece.kind==Fixture::Jewels;
-  Paint backing(jewelry?0x40252c:0x1d303a),trim(jewelry?0xd4b071:0x82959c,METAL);
-  RNG rng(piece.id);
-  box(0,.296f,0,w,.59f,d,backing);
-  box(0,1.314f,-front+.037f,w,1.46f,.067f,backing);
-  box(0,2.067f,0,w,.073f,d,trim);
-  for(int k=0;k<3;k++){
-   float y=.611f+k*.476f;
-   box(0,y,0,w,.033f,d,trim);
-   box(0,y+.428f,front-.049f,w-.069f,.013f,.058f,{jewelry?0xffe8b3u:0xdfedffu,PLAIN,1.08f});
-   bool tablet=!jewelry&&k==0&&w>1.17f;
-   int count=clamp(int(w/(jewelry?.482f:tablet?.412f:.269f)),1,11);
-   for(int j=0;j<count;j++){
-    float x=(j+.5f-.5f*count)*w/count;
-    auto c=at(x,y+.021f,0);
-    if(jewelry){
-     m.tube(c,c+Y*.204f,.113f,.076f,0xebe4ce,8);
-     m.tube(c+Y*.204f,c+Y*.273f,.076f,.046f,0xe5ddcb,8);
-     for(float s:{-.057f,.057f})m.rod(c+r*s+Y*.233f+n*.029f,c+Y*.099f+n*.11f,.006f,trim,5);
-     m.circle(c+Y*.093f+n*.118f,r*.021f,Y*.027f,trim,8);
-    }else{
-     constexpr u32 gradient[]={0x0293b7,0xb3416b,0x6641ab,0x154381,0x216c5a,0xac5b31,0x436fc3};
-     float width=tablet?.247f:.089f,height=tablet?.171f:.182f;
-     auto right=unit(r+n*rng.range(-.17f,.17f)),up=unit(Y-out(right)*.161f);
-     auto normal=cross(right,up),center=c+Y*.152f;
-     m.box(c+Y*.033f,r,tablet?.266f:.153f,.059f,.143f,0x817d76);
-     m.box3(center,right*width,up*height,normal*.017f,0x0b1216);
-     auto screen=center+normal*.011f;
-     m.rect(screen,right*(width-.012f),up*(height-.021f),{rng.pick(gradient),PLAIN,.549f});
-     if(lod){
-      uint time=8+rng.i(10);
-      string clock=to_string(time)+":"+(j%2?"32":"08");
-      m.text(screen+normal*.004f+up*.031f,right,up,.028f,clock,{0xf7fbff,LABEL,.641f},width-.021f);
-      for(int a=-1;a<=1;a++)m.rect(screen+normal*.003f+right*(.022f*a)-up*.058f,
-         right*.015f,up*.016f,{a==1?0xf9a935u:0xdbfbffu,PLAIN,.733f});
-      float price=tablet?4599:2599+300*rng.i(7);
-      face(x,y+.046f,front-.087f,.139f,.066f,0xe5e5e2);
-      label(x,y+.046f,front-.083f,.127f,.043f,"$"+to_string(int(price)),0x173554);
-     }
-    }
-   }
-  }
-  m.pane(at(0,1.332f,front-.041f),r*(w-.032f),Y*1.398f,{0x87a5a9,47});
- }
  void build()const{
   if(lod)m.pane(at(0,.009f,0),r*(w+.31f),n*(d+.21f),{0x15120e,SHADOW,2});
   switch(piece.kind){
    case Fixture::Checkout:checkout();break;
-   case Fixture::Produce:produce();break;
+   case Fixture::Produce:produce(w,d,piece.id,lod);break;
    case Fixture::Pastries:bakery();break;
    case Fixture::Kitchen:kitchen();break;
    case Fixture::Baskets:baskets();break;
    case Fixture::HotDrinks:hotDrinks();break;
    case Fixture::Table:table();break;
-   case Fixture::Phones:case Fixture::Jewels:display();break;
+   case Fixture::Phones:case Fixture::Jewels:showcase(w,d,piece.id,lod,piece.kind==Fixture::Jewels);break;
    case Fixture::Garments:clothes();break;
    case Fixture::Shelves:case Fixture::Chiller:
     shelving(w,d,2.166f,piece.id,lod,piece.kind==Fixture::Chiller,room.trade==Pharmacy?4:-1);break;

@@ -1,11 +1,11 @@
 #pragma once
 #include "interior_objects.hpp"
+#include "shop_goods.hpp"
 
 namespace indoor {
-// Recessed stock, strips of products and inclined trays use small, isolated
-// crops of the game's own shop atlas. Their supports, casework, rails, goods
-// and price tabs all occupy different depths. Never place a shop photograph
-// across a navigable aisle.
+// Supermarkets, pharmacies, fruit stores and electronics shops use the
+// same physical displays as the street. Other specialist fittings can
+// use small isolated crops inside a cabinet or behind a service counter.
 struct Stock : FixtureFrame {
  explicit Stock(const FixtureFrame&frame):FixtureFrame(frame){}
  struct Sample {int cell;float l,t,r,b;};
@@ -95,80 +95,54 @@ struct Stock : FixtureFrame {
   rect(x,y,z+.009f,width-.009f,.063f,0xffe8b3);
   label(x,y,z+.014f,width*.89f,.057f,"$"+to_string(price),0x241e1a,0);
  }
- void goods(){
-  bool rx=f.kind==Pharmacy,phone=f.kind==Electronics,market=f.kind==Market;
-  float dz=d*.5f;
-  Paint frame=phone?dark:rx?Paint(0xd8ded7):Paint(0x454c4e,METAL);
-  int bays=clamp(int(round(w/(phone?.77f:.956f))),1,4);
-  float unit=(w-.064f)/bays;
-  box(0,.098f,0,w,.196f,d,frame);
-  box(0,1.14f,-dz+.036f,w,2.088f,.063f,frame);
-  box(0,2.118f,0,w,.16f,d,frame);
-  for(int j=0;j<=bays;j++)box(unit*(j-bays*.5f),1.122f,0,.043f,1.951f,d,frame);
-  box(0,2.03f,dz-.062f,w-.06f,.024f,.046f,cold);
-  box(0,2.132f,dz+.007f,w-.023f,.083f,.023f,rx?Paint(0x166c60):phone?Paint(0x1d455e):Paint(0xb72d24));
-  int rows=rx?6:phone?5:6;
-  for(int j=0;j<bays;j++){
-   u32 key=pick(id,j);
-   float x=unit*(j+.5f-bays*.5f),z=dz-.195f;
-   Sample part=rx?Sample{0,26,69,177,319}:phone?Sample{4,13,51,144,372}:
-                    j%2?Sample{1,153,155,264,279}:Sample{1,260,125,393,278};
-   // Stagger the extent to break up adjacent fridge doors.
-   part.t+=fraction(key,96)*31;part.b-=fraction(key,44)*26;
-   if(key%2)std::swap(part.l,part.r);
-   stock(pos(x,1.101f,z),r*(unit-.039f),Y*1.847f,part,.82f);
+ bool chilled()const{return f.kind==Market&&pick(id,38)%5<2;}
+ // Preserve the silhouette, shelf rhythm and trade colours across
+ // distant mall cells. No aisle-sized photograph at the LOD boundary.
+ void miniature(){
+  bool produce=f.kind==Produce,phone=f.kind==Electronics;
+  bool island=f.type==Display&&!produce,cold=!island&&chilled();
+  float height=produce?2.006f:island?phone?1.12f:1.198f:phone?2.104f:2.184f;
+  float bottom=produce?.38f:phone?island?.86f:.59f:cold?.216f:.152f;
+  float top=height-(cold?.194f:produce?.166f:.083f);
+  Paint frame(produce?0x32594e:phone?0x1d303a:cold?0x273238:0x74746b);
+  box(0,height*.5f,0,w,height,d-.037f,frame);
+  int rows=phone?(island?1:3):produce||island?3:6;
+  int groups=clamp(int(round(w/.41f)),2,8);
+  float pitch=(top-bottom)/rows,span=(w-.047f)/groups;
+  float z=d*.5f-.012f;
+  for(float side:{1.f,-1.f}){
+   if(side<0&&!island)break;
+   if(cold)rect(0,height-.107f,z,w-.043f,.138f,{0xeaf5f9,PLAIN,.576f});
    for(int row=0;row<rows;row++){
-    float y=.186f+row*1.83f/rows,h=1.83f/rows;
-    box(x,y,dz-.116f,unit-.035f,.023f,.209f,frame);
-    rect(x,y+.008f,dz-.005f,unit-.051f,.042f,phone?0x627480:0xe9e3cb);
-    float off=unit*(fraction(key,row)-.5f)*.512f;
-    if((row+j)%2==0)tag(x+off,y+.009f,dz+.011f,min(unit*.33f,.175f),int(pick(key,row)%28+8)*(phone?11:1));
-    if((row+j)%3!=1&&row!=2)continue;
-    int count=clamp(int(unit/.124f),2,8);
-    float step=(unit-.064f)/count;
-    for(int k=0;k<count;k++){
-     float a=x+(k+.5f-count*.5f)*step,front=dz-.034f-fraction(key,71+k)*.026f;
-     float height=h*(.57f+.183f*fraction(key,53+k/2));
-     float width=step*.882f;
-     auto sample=part;
-     sample.l=min(part.l,part.r)+fraction(key,row*50+k/2)*(abs(part.r-part.l)-28);
-     sample.t=part.t+fraction(key,36+k/2)*86;sample.r=sample.l+22;sample.b=sample.t+36;
-     box(a,y+.013f+height*.5f,front-.069f,width,height,.138f,rx?Paint(0xf6f1e4):phone?dark:Paint(0xa63626));
-     stock(pos(a,y+.013f+height*.5f,front+.004f),r*(width-.006f),Y*(height-.005f),sample);
-     if(!phone&&k%3==0)box(a,y+.024f+height,front-.062f,width*.46f,.024f,.061f,0xe3e6e5);
+    float y=bottom+pitch*row;
+    for(int col=0;col<groups;col++){
+     u32 key=pick(id,row*103+col);
+     float x=(col+.5f-groups*.5f)*span;
+     if(phone||produce){
+      constexpr u32 fruit[]={0xeb7023,0xa6231d,0x92b846,0xffc149};
+      rect(x,y+.423f*pitch,z,span*(phone?.521f:.93f),pitch*(phone?.49f:.63f),
+           {phone?0x2795aeu:fruit[key%4],PLAIN,phone?.55f:.064f});
+     }else{
+      int dept=f.kind==Pharmacy?4:cold?row%2:2+row%2;
+      auto color=rgb(retail::wrapper(11*dept+int(key%11)));
+      m.rect(pos(x,y+.451f*pitch,side*z),r*side*(span-.018f),Y*(pitch*.761f),
+             {color,PLAIN,cold?.189f:.062f});
+     }
     }
-   }
-   if(market){
-    if(glass)m.pane(pos(x,1.109f,dz+.033f),r*(unit-.023f),Y*1.851f,{0x8eabb6,47});
-    box(x+unit*.41f,1.013f,dz+.082f,.025f,.557f,.032f,chrome);
-    for(float y:{.741f,1.282f})box(x+unit*.41f,y,dz+.041f,.029f,.022f,.088f,chrome);
+    m.rect(pos(0,y,side*z),r*side*(w-.027f),Y*.041f,phone?chrome:Paint(0xd3c6a9));
    }
   }
  }
- void produce(){
-  constexpr Sample goods[]={{6,27,246,95,297},{6,328,244,406,289},{6,106,223,174,268},
-                           {6,47,194,111,225},{6,319,173,375,208},{6,125,262,178,291}};
-  constexpr u32 colours[]={0xda672e,0x8fa936,0xb63824,0xf2bc5c,0x6a8739,0xc67329};
-  int count=clamp(int(round(w/.565f)),1,6);float step=w/count;
-  box(0,.229f,0,w,.458f,d,{0x36554a,PLATE});
-  box(0,.875f,-d*.458f,w,1.75f,.068f,trim);
-  for(int j=0;j<3;j++)for(int i=0;i<count;i++){
-   float x=(i+.5f-count*.5f)*step,y=.564f+j*.347f,z=d*(.271f-.26f*j);
-   int k=pick(id,j*19+i)%6;
-   box(x,y-.034f,z,step-.012f,.211f,.321f,j%2?Paint(0x225446):Paint(0x895032));
-   stock(pos(x,y+.123f,z),r*(step-.035f),Y*.211f-n*.327f,goods[k]);
-   box(x,y+.052f,z+.147f,step-.015f,.041f,.051f,wood);
-   for(int t=0;t<3;t++){
-    vec3 c=pos(x+(t-1)*step*.278f,y+.14f,z+.031f);
-    m.tube(c-Y*.053f,c,.032f,.066f,colours[k],6,false);
-    m.tube(c,c+Y*.05f,.066f,.032f,colours[k],6,false);
-    m.circle(c+Y*.05f,r*.033f,n*.033f,colours[k],6);
-   }
-   if((j+i)%2==0)tag(x,y+.044f,z+.183f,.151f,10+int(pick(id,50+i+j)%25));
+ void goods(){
+  retail::Goods shelf(m,p,r);
+  int lod=detail?(glass?2:1):0;
+  if(f.kind==Electronics)shelf.showcase(w,d,id,lod,false,glass);
+  else{
+   shelf.shelving(w,d,2.184f,id,lod,chilled(),f.kind==Pharmacy?4:-1,glass);
   }
-  box(0,1.726f,0,w,.115f,d,trim);
-  box(0,1.663f,d*.33f,w-.046f,.024f,.051f,light);
-  label(0,1.733f,d*.5f+.009f,w*.712f,.088f,"新鮮水果  FRESH FRUIT");
+ }
+ void produce(){
+  retail::Goods(m,p,r).produce(w,d,id,glass?2:1);
  }
  void jewel(bool counter){
   float dz=d*.5f;

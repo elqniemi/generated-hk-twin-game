@@ -1,5 +1,8 @@
 #include "exploration.hpp"
 #include "recording.hpp"
+#ifdef HARBOUR_FILM_MASTER
+#include "one_frame.hpp"
+#endif
 #include <iomanip>
 #include <limits>
 #include <optional>
@@ -161,6 +164,9 @@ const char* usage=R"(Harbour   香港
 )";
 
 struct Harbour: Explore {
+#ifdef HARBOUR_FILM_MASTER
+ OneFrame filmUnit;
+#endif
 #ifndef __EMSCRIPTEN__
  Recording record;
 #endif
@@ -946,7 +952,14 @@ struct Harbour: Explore {
   }
 #endif
   if(world){
-   camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
+#ifdef HARBOUR_FILM_MASTER
+   filmUnit.start(frame,options.filmRate);
+#endif
+   camera();
+#ifdef HARBOUR_FILM_MASTER
+   filmUnit.operate(r.cam,surfaceRide);
+#endif
+   r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
    bool still=!options.capture.empty()&&options.frames==0;
    int samples=still&&r.temporal.enabled&&r.quality>0?
      (options.samples?options.samples:r.quality==3?8:r.quality==2?4:2):1;
@@ -954,7 +967,11 @@ struct Harbour: Explore {
    r.optics.mounted=riding()||surfaceActive()||gondola.aboard()||drive.active;
    for(int pass=0;pass<samples;pass++){
     r.temporal.still=still?pass+1:0;
-    r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);surfaceDriver.draw(r,city);}r.finish();
+    r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);surfaceDriver.draw(r,city);}
+#ifdef HARBOUR_FILM_MASTER
+    filmUnit.draw(r);
+#endif
+    r.finish();
    }
    pausedScene=r.optics.target?r.optics.image:r.temporal.active?r.temporal.colour[0]:r.scene;
   }else{
@@ -1053,6 +1070,9 @@ int run(int argc,char**argv){
  double loading=glfwGetTime();
  g->prepare();g->r.init();g->start(loading);
  while(!glfwWindowShouldClose(win)){glfwPollEvents();g->render();}
+#ifdef HARBOUR_FILM_MASTER
+ keepsake::reset();
+#endif
  g.reset();skyline.reset();skyline.landmarks.clear();glfwDestroyWindow(win);glfwTerminate();
 #endif
  return 0;

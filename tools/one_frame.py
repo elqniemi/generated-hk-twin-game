@@ -24,7 +24,7 @@ BINARY = ROOT / 'build-real-film/harbour'
 SEVEN = '--place seven --enter --time 2.71 --weather 5'
 DECK = '--surface ferry-star-1 --surface-ride --surface-time 229 --weather 5'
 ESC = '--ground -1355.095 4300.315 -1.867 .132 --escalator up --weather 5 --fov 76 --time 2'
-PIER = '--ground -343.4012 3656.0453 .39318 .207 --weather 5 --fov 42 --time 17'
+PIER = '--ground -343.4012 3656.0453 .39318 .207 --weather 5 --fov 42 --time 4732.5'
 STAR = '--surface ferry-star-1 --surface-ride --surface-time 235 --car-view 2 --yaw -.864 --pitch -.322 --weather 5 --fov 47'
 PLATES = dict(flight=ESC, clock=PIER, ferry=STAR, last=DECK)
 GLASS = {'minibus', 'nathan', 'tram', 'island'}
@@ -33,7 +33,7 @@ ACTING = {'register', 'notice', 'crossing', 'portrait', 'reverse', 'strip', 'pro
 
 def ride(name, line, departure, yaw, pitch, keys):
     return Scene(name, keys[-1][0], f'--surface {line} --surface-ride --surface-time {departure} '
-                 f'--car-view 1 --yaw {yaw} --pitch {pitch} --weather 5', keys)
+                 f'--car-view {0 if name == "nathan" else 1} --yaw {yaw} --pitch {pitch} --weather 5', keys)
 
 
 def edit():
@@ -54,9 +54,9 @@ def edit():
                            (2.66, 549.67, 4.12, -107.83, 2.995, .033, 47),
                            (4.39, 549.31, 4.77, -110.27, 2.952, .144, 52),
                            (5, 549.11, 4.9, -111., 2.63, .21, 54)], '--time 66.98'),
-        ride('nathan', 'bus-2-2', 440, -.611, -.19,
-             [(0, 0, 0, 51), (2.36, -.352, -.063, 49),
-              (5.4, -.72, .171, 45), (7, -.764, .22, 43)]),
+        ride('nathan', 'bus-2-2', 450, -.258, -.119,
+             [(0, 0, 0, 49), (2.36, .12, .028, 48),
+              (5.4, .221, .103, 44), (7, .163, .166, 42)]),
         Scene('rail', 3, '--station MOK --line TWL --platform 2 --ride 3 --yaw 1.24 --weather 5',
               [(0, 0, .21, 41), (1.9, -.31, .092, 44), (3, -.762, -.012, 51)]),
         ride('tram', 'tram-kt-skw-1', 625, -.465, -.115,
@@ -70,8 +70,8 @@ def edit():
               (3, .012, .061, 39), (6, -.012, .234, 35)], [(.64, 2.36, .34, -.22, '')]),
         flight('hands', 5, [(0, -331.32, 21.41, 3625.72, .454, .19, 40),
                             (1.78, -330.69, 21.982, 3625.72, .377, .197, 37),
-                            (3, -329.87, 22.69, 3624.9, .3, .157, 36)], '--time 23'),
-        Scene('gate', 4, '--ground -377.4 3577.28 -.031 -.084 --time 17 --weather 5 --walk',
+                            (3, -329.87, 22.69, 3624.9, .3, .157, 36)], '--time 4738.5'),
+        Scene('gate', 4, '--ground -377.4 3577.28 -.031 -.084 --time 4778.5 --weather 5 --walk',
               [(0, 0, .05, 54), (1.75, -.061, -.122, 59), (4, .073, .208, 54)],
               [(0, 4, 1, 0, '')]),
         flight('near', 5, [(0, 374, 11., 2916, -2.71, .076, 40),
@@ -117,6 +117,8 @@ def shoot(dest, binary, scene, proof=False, force=False):
     indices = frame_indices(scene.count, stride)
     n = len(indices)
     sizes = dict(rgba=n*w*h*4, z=n*(1+w*h)*4, pcm=n*(48000//RATE)*2*4)
+    if name in GLASS:
+        sizes['rays'] = 60*n
     track = scene.inputs()
     shutter = 265 if name in GLASS or name in ('tail', 'rail', 'gate') else 186
     args = [*scene.options(), '--shutter', str(shutter), '--softness', '9']
@@ -134,6 +136,8 @@ def shoot(dest, binary, scene, proof=False, force=False):
            path('track'), path('pcm'), '--film-fps', str(RATE), '--film-trace',
            '--film-stride', str(stride), *args]
     env = dict(os.environ, HARBOUR_FILM_DEPTH=str(path('z')), HARBOUR_TAKE=name)
+    if name in GLASS:
+        env['HARBOUR_FILM_PANES'] = str(path('rays'))
     start = time.monotonic()
     print(time.strftime('%H:%M:%S'), name, n, 'frames', flush=True)
     with path('rgba').open('wb') as fp, path('log').open('w') as log:

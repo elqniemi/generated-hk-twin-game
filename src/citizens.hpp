@@ -90,6 +90,10 @@ struct Cycle {
    color[Shoes]=rgb(rng.pick(shoes));color[Trim]=rng.yes(.55f)?vec3(.75f):vec3(.133f);
    color[Bag]=rgb(rng.pick(bags));color[Strap]=color[Bag]*.67f;
    color[Cover]=rgb(rng.pick(umbrellas));color[Rim]=rng.yes(.74f)?rgb(0x302b2a):rgb(0x967964);
+#ifdef HARBOUR_FILM_MASTER
+   // The short's street palette reserves warm reds for signs and vehicles.
+   if(color[Cover].r>color[Cover].b*1.14f)color[Cover]=rgb(0x273b4a);
+#endif
    color[Outer]=rgb(rng.pick(shirts));color[Lining]=color[Outer]*.68f;
    pack=rng.yes(.29f);collar=!female&&rng.yes(.48f);glasses=rng.yes(.352f);
    hair=female?(rng.yes(.4f)?Tail:rng.yes(.5f)?Bun:Bob):(rng.yes(.52f)?Fringe:Crop);

@@ -25,6 +25,9 @@ struct Recording {
  bool logging=false;
  vector<Input> track;
  std::ofstream pcm,depth;
+#ifdef HARBOUR_FILM_MASTER
+ std::ofstream saloon;
+#endif
  vector<float> z;
  vector<u8> pixels;
  bool shooting=false;
@@ -72,6 +75,12 @@ struct Recording {
    depth.open(path,std::ios::binary);
    if(!depth)throw std::runtime_error("Could not write film depth");
   }
+#ifdef HARBOUR_FILM_MASTER
+  if(const char*path=std::getenv("HARBOUR_FILM_PANES");path&&*path){
+   saloon.open(path,std::ios::binary);
+   if(!saloon)throw std::runtime_error("Cannot write vehicle ray basis");
+  }
+#endif
   pcm.open(audio,std::ios::binary);
   if(!pcm)throw std::runtime_error("Could not write film audio");
   sound.enabled=!mute;sound.legacySeed=seed;sound.speech.load("data/sound.hk",db.stations);
@@ -156,6 +165,20 @@ struct Recording {
    depth.write(reinterpret_cast<const char*>(z.data()),z.size()*sizeof(float));
    if(!depth)throw std::runtime_error("Film depth stream closed");
   }
+#ifdef HARBOUR_FILM_MASTER
+  // Only for the offline glass pass. The optical bench needs the pose
+  // including real suspension and operator movement, not an interpolation
+  // of the endpoints. 60 bytes per frame, no additional GL readback.
+  if(saloon.is_open()){
+   auto&car=r.optics.cabin;
+   if(!car.active())throw std::runtime_error("Vehicle ray pass needs a passenger view");
+   auto basis=mat3(car.local);
+   auto emit=[&](vec3 v){saloon.write(reinterpret_cast<const char*>(value_ptr(v)),3*sizeof(float));};
+   emit(car.bounds);emit(vec3(car.local[3]));
+   for(int i:{3,0,1})emit(basis*vec3(r.cam.inv[i]));
+   if(!saloon)throw std::runtime_error("Vehicle ray stream closed");
+  }
+#endif
   array<float,2*hk_sound::hz/24> block{};
   int count=hk_sound::hz/rate;
   sound.generate(block.data(),count);

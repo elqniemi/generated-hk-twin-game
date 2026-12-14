@@ -4,6 +4,26 @@
 static void check(bool valid,const char*why){if(!valid)throw std::runtime_error(why);}
 
 int main(){
+ {
+  Optics o;
+  auto&eye=o.filters[cameraMode::Eyes];auto&tape=o.filters[cameraMode::Tape];
+  auto&body=o.filters[cameraMode::Body];auto&film=o.filters[cameraMode::Film];
+  check(!eye.softness&&!eye.degrees,"normal vision starts blurred");
+  check(tape.softness>body.softness&&body.softness>film.softness&&film.softness>0,"lens ordering");
+  Camera c;c.update(1.7f);
+  check(o.shutter(cameraMode::Tape,1.f,c,false)==0,"first frame shutter");
+  o.remember(cameraMode::Tape,1.f,c);
+  check(abs(o.shutter(cameraMode::Tape,1.03f,c,false)-tape.degrees/360)<.001f,"tape shutter");
+  check(!o.shutter(cameraMode::Body,1.03f,c,false)&&!o.shutter(cameraMode::Tape,1.03f,c,true),"blur across cut or still");
+  c.eye+=X*32.f;
+  check(!o.shutter(cameraMode::Tape,1.03f,c,false),"blur across teleport");
+  o.mounted=true;
+  check(o.shutter(cameraMode::Tape,1.03f,c,false)>0,"no angular shutter on a moving vessel");
+  for(int j=0;j<20&&tape.softness>0;j++)tape.nextSoftness();
+  for(int j=0;j<20&&tape.degrees>0;j++)tape.nextAngle();
+  check(!tape.degrees&&!tape.softness&&body.degrees&&body.softness,"filters cannot turn off independently");
+  tape.nextAngle();check(tape.degrees>0&&!tape.softness,"motion coupled to lens softness");
+ }
  for(int mode=0;mode<cameraMode::Count;mode++){
   Optics lens;
   lens.weather(mode,40.f,.88f);

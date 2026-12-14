@@ -503,7 +503,6 @@ struct Renderer{
                           (weather==2||weather==5)&&!std::getenv("HARBOUR_NO_MIST"));
   bool exposed=streetRain&&!covered&&rainFront.z>=-.05f&&cam.interior<.17f;
   optics.weather(lens,visualTime(),exposed?climate().rain:0.f);
-  post.set("wetLens",lens==cameraMode::Tape?optics.wet:0.f);
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");
   temporal.finish(*this);mark("temporal");

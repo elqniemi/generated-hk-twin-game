@@ -286,7 +286,7 @@ struct Walker{
   }
   angle=clamp(angle,-1.553f,1.553f);
   c.dir=forward(y)*cos(angle)+Y*sin(angle);
-  c.fov=clamp(baseFov+fov+(body?22.f:film?-9.f:0.f),35.f,114.f);
+  c.fov=clamp(baseFov+fov+(body?27.f:film?-9.f:lens==cameraMode::Tape?14.f:0.f),35.f,114.f);
   c.roll=clamp(roll,-.168f,.168f);
   float dh=db.ground(p)-p.y;
   c.interior=indoors()?smoothstep(.2f,3.8f,dh):0;

@@ -2,7 +2,20 @@
 namespace cameraMode {
  enum { Eyes, Tape, Body, Film, Count };
  inline const char* name[]={"Eyes","Camcorder","Body cam","35 mm"};
- inline bool optical(int mode){return mode==Body||mode==Film;}
+ // Softness is the width of the point-spread filter, in percent.
+ // Shutter angle controls only camera motion. Settings are per lens.
+ struct Filter{
+  int softness;
+  float degrees;
+  void nextSoftness(){softness=softness>=100?0:min(100,(softness/10+1)*10);}
+  void nextAngle(){
+   for(float angle:{45.f,90.f,135.f,150.f,180.f,270.f,360.f}){
+    if(angle>degrees+.001f){degrees=angle;return;}
+   }
+   degrees=0;
+  }
+ };
+ inline bool optical(int mode){return mode!=Eyes;}
 }
 
 // Lens and emulsion defects belong to the finished frame. They should
@@ -11,7 +24,26 @@ struct Optics {
  Shader lens;
  GLuint target=0,image=0;
  int width=0,height=0;
+ array<cameraMode::Filter,cameraMode::Count> filters={{{0,0},{70,135},{30,90},{20,150}}};
  float wet=0,previous=-1;
+ mat4 lastVP{1};
+ vec3 lastEye{},lastDirection{};
+ int previousMode=-1;
+ float lastFov=0,lastTime=-1;
+ bool mounted=false;
+ // Any change of lens, cut, resize or jump in simulated time starts
+ // with a clean exposure. Keep a single transform even on Fast.
+ float shutter(int mode,float now,const Camera&c,bool still)const{
+  float elapsed=now-lastTime;
+  if(mode!=previousMode||still||elapsed<=0||elapsed>.19f||
+     dot(c.dir,lastDirection)<.80f||abs(c.fov-lastFov)>7.f||
+     (!mounted&&distance(c.eye,lastEye)>5.f))return 0;
+  return filters[mode].degrees/360.f*min(1.f,1.f/(30.f*elapsed));
+ }
+ void remember(int mode,float now,const Camera&c){
+  previousMode=mode;lastTime=now;lastVP=c.vp;lastFov=c.fov;
+  lastEye=c.eye;lastDirection=c.dir;
+ }
  void weather(int mode,float now,float rain){
   if(mode==cameraMode::Eyes){wet=0;previous=-1;return;}
   if(previous<0||now<previous||now-previous>2.5f)wet=rain;
@@ -21,7 +53,9 @@ struct Optics {
   previous=now;
  }
  void prepare(int mode,int w,int h){
-  if(!cameraMode::optical(mode)){
+  auto&filter=filters[mode];
+  if(!cameraMode::optical(mode)&&!filter.softness&&filter.degrees<=0){
+   previousMode=-1;
    if(target){
     glDeleteFramebuffers(1,&target);glDeleteTextures(1,&image);
     target=image=0;width=height=0;
@@ -30,11 +64,11 @@ struct Optics {
   }
   if(!lens.id){
    lens.init("full.vert","optics.frag");
-   lens.use();lens.set("source",6);
+   lens.use();lens.set("source",6);lens.set("depthTex",7);
   }
   if(!target){glGenFramebuffers(1,&target);glGenTextures(1,&image);}
   if(w==width&&h==height)return;
-  width=w;height=h;
+  previousMode=-1;width=w;height=h;
   glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,image);
   glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -53,6 +87,18 @@ struct Optics {
   glBindTexture(GL_TEXTURE_2D,image);lens.use();
   lens.set("lens",r.lens);lens.set("time",r.visualTime());lens.set("day",r.climate().day);
   lens.set("wetLens",wet);
+  auto&c=r.cam;
+  float angle=shutter(r.lens,r.visualTime(),c,r.temporal.still!=0);
+  lens.set("softness",filters[r.lens].softness*.01f);
+  lens.set("shutter",angle);lens.set("quality",r.quality);
+  if(angle>0){
+   lens.set("invVP",c.inv);lens.set("nearPlane",c.nearPlane);
+   lens.set("previousVP",lastVP);
+   // A seated camera follows the carriage. Use its angular change only,
+   // so crossing at 48x cannot smear a stationary cabin or gangway.
+   lens.set("deltaEye",mounted?vec3(0):c.eye-lastEye);
+  }
+  remember(r.lens,r.visualTime(),c);
   lens.set("size",vec2(width,height));lens.set("readout",r.readout);
   r.fullscreen();
  }

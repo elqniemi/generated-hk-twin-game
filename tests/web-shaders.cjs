@@ -83,6 +83,63 @@ async function run(){
     for(const tex of [scene,...history])gl.deleteTexture(tex)
     gl.useProgram(null)
    }
+   function optics(program){
+    const W=192,H=96,loc=name=>gl.getUniformLocation(program,name)
+    gl.useProgram(program);gl.viewport(0,0,W,H)
+    gl.uniform2f(loc('size'),W,H);gl.uniform1i(loc('quality'),3)
+    const matrix=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])
+    for(const name of ['invVP','previousVP'])gl.uniformMatrix4fv(loc(name),false,matrix)
+    const textures=[]
+    function setup(name,unit,sample){
+     gl.activeTexture(gl.TEXTURE0+unit)
+     const tex=gl.createTexture();textures.push(tex);gl.bindTexture(gl.TEXTURE_2D,tex)
+     gl.uniform1i(loc(name),unit)
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+     const pixels=new Uint8Array(W*H*4)
+     for(let i=0;i<W*H;i++)pixels.fill(sample(i%W),4*i,4*i+4)
+     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+    }
+    function image(mode,soft,shutter,move=0,time=1){
+     gl.uniform1i(loc('lens'),mode);gl.uniform1f(loc('softness'),soft)
+     gl.uniform1f(loc('shutter'),shutter);gl.uniform1f(loc('time'),time)
+     gl.uniform3f(loc('deltaEye'),2*move/W,0,0)
+     gl.drawArrays(gl.TRIANGLES,0,3)
+     const pixels=new Uint8Array(W*H*4)
+     gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+     return (x,y)=>pixels[4*(x+y*W)+1]
+    }
+    setup('source',6,x=>x===W/2?228:27);setup('depthTex',7,()=>165)
+    const centre=p=>p(W/2,H/2),off=centre(image(0,0,0))
+    if(off!==228||centre(image(0,0,1))!==off)failed.push('Static shutter softened the eye camera')
+    for(let i=0;i<4;i++){
+     const bare=centre(image(i,0,0)),soft=centre(image(i,1,0)),moving=centre(image(i,0,.7,16))
+     if(bare-soft<22 || bare-moving<22)failed.push('Missing lens or motion diffusion '+i+' '+[bare,soft,moving])
+    }
+    // A close edge lit from behind must not collect light from the
+    // adjacent far background just because the camera moved.
+    setup('source',6,x=>x<W/2?27:232)
+    const bleed=image(0,0,.95,16)(W/2-1,H/2)
+    setup('depthTex',7,x=>x<W/2?26:233)
+    const occluded=image(0,0,.95,16)(W/2-1,H/2)
+    if(occluded>42||bleed-occluded<45)failed.push('Depth edge shutter rejection '+[bleed,occluded])
+    setup('source',6,()=>127)
+    const a=image(1,.7,0),b=image(1,.7,0,0,1.08)
+    let grain=0,rows=0
+    // A flat field should have moving grain without periodic dark rows.
+    for(let y=18;y<H-18;y++){
+     let row=0
+     for(let x=36;x<W-36;x++){
+      grain+=Math.abs(a(x,y)-b(x,y))
+      row+=a(x,y)-.5*(a(x,y-1)+a(x,y+1))
+     }
+     rows+=Math.abs(row)
+    }
+    const n=(W-72)*(H-36)
+    if(grain/n<1.6||rows/n>1.8)failed.push('Tape noise or line bias '+[grain/n,rows/n])
+    for(const t of textures)gl.deleteTexture(t)
+    gl.useProgram(null)
+   }
    function signs(program){
     gl.useProgram(program)
     const tex=gl.createTexture()
@@ -120,6 +177,7 @@ async function run(){
     gl.linkProgram(program)
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))failed.push(name+' '+gl.getProgramInfoLog(program))
     else if(name==='meter.frag')meter(program)
+    else if(name==='optics.frag')optics(program)
     else if(name==='sign-test')signs(program)
     gl.deleteProgram(program)
    }
@@ -127,7 +185,7 @@ async function run(){
    return failed
   },[...programs,board])
   if(failures.length)throw Error(failures.join('\n'))
-  console.log(programs.length+' WebGL 2 shader programs compiled and linked, eye adaptation and 16 sign timings verified')
+  console.log(programs.length+' WebGL 2 shader programs compiled and linked, lens diffusion, camera motion, eye adaptation and 16 sign timings verified')
  }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

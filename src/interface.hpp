@@ -74,7 +74,7 @@ struct Canvas{
 };
 #include "directory_map.hpp"
 enum Panel{PLAY,MAP,MENU,PLACES,FINDER,ATLAS,FLOORPLAN,SURFACE};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,SHOPDOORS,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,SOFTNESS,CAMSHUTTER,SHOPDOORS,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
 #include "compass.hpp"
 #include "floor_map.hpp"
 #include "walking_hud.hpp"
@@ -552,7 +552,7 @@ struct Interface:Canvas{
   text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
   text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
- void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,bool operatorView=false,bool passenger=false){
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,cameraMode::Filter filter,bool operatorView=false,bool passenger=false){
   rect(0,0,w,h,0x06121c,.76f);
   float x=w*.5f-391,y=h*.5f-294;
   round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
@@ -578,7 +578,7 @@ struct Interface:Canvas{
   int row=0;
   auto&instructions=operatorView?operatorKeys:passenger?passengerKeys:driving?carKeys:keys;
   for(auto&[key,action]:instructions){
-   float v=y+149+row++*25;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
+   float v=y+149+row++*22;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
   }
   float a=x+419;rect(x+393,y+112,1,403,0x364853);
   text(a,y+119,16,"WORLD SEED",amber);
@@ -607,10 +607,14 @@ struct Interface:Canvas{
   center(a+83,y+454,16,"FOV "+integer(int(fov))+"°");
   if(button(a+129,y+438,36,32,"+")){option=4;action=FIELD;}
   if(button(a+177,y+438,150,32,"Sway   "+integer(int(bob*100))+"%"))action=BOB;
-  if(button(a,y+481,86,32,mutedAudio?"Sound off":"Sound on"))soundToggle=true;
-  if(button(a+92,y+481,111,32,automaticDoors?"Doors  Auto":"Doors  Use"))action=SHOPDOORS;
-  if(button(a+209,y+481,48,32,"MTR"))action=OPENMAP;
-  if(button(a+263,y+481,63,32,"Places"))action=OPENPLACES;
+  string focus=filter.softness?integer(filter.softness)+"%":"Off";
+  string shutter=filter.degrees>0?integer(int(filter.degrees+.5f))+"°":"Off";
+  if(button(a,y+481,154,32,"Softness  "+focus))action=SOFTNESS;
+  if(button(a+160,y+481,166,32,"Motion blur  "+shutter))action=CAMSHUTTER;
+  if(button(x+27,y+481,92,32,mutedAudio?"Sound off":"Sound on"))soundToggle=true;
+  if(button(x+125,y+481,117,32,automaticDoors?"Doors  Auto":"Doors  Use"))action=SHOPDOORS;
+  if(button(x+248,y+481,52,32,"MTR"))action=OPENMAP;
+  if(button(x+306,y+481,63,32,"Places"))action=OPENPLACES;
   text(x+29,y+541,13,"© OpenStreetMap contributors  /  Lands Department, HKSAR  /  MTR Corporation  /  Wheels",muted,722);
   text(x+29,y+562,13,"Generated scenery and service timings. For exploration only.",muted);
  }
@@ -633,13 +637,6 @@ struct Interface:Canvas{
   if(panel==MAP){mapScreen(city,player);return;}
   if(panel==PLACES){placeScreen();return;}
   if(panel==FINDER){directoryScreen();return;}
-  if(r.lens==1){
-   float t=r.time;
-   if(mod(t,1.3f)<.86f)dot({w-104,45},7,0xf53734);
-   text(w-90,45,22,"REC",0xfffaf0);
-   text(w-142,72,17,digits(int(t/3600))+":"+duration(t-int(t/3600)*3600),0xfffaf0);
-   if(hidden||city.rail.riding>=0)text(32,h-31,16,"SP   25",paper);
-  }
   if(hidden)return;
   auto&rail=city.rail;
   int station=player.mode>=0?player.mode:approachStation;
@@ -713,7 +710,7 @@ struct Interface:Canvas{
   }
   if(!guide.points.empty()){
    auto cues=WalkingCue::find(guide,player.p,r.cam.dir,city.station(station));
-   walkingCard(*this,cues,guide,r.lens==1);
+   walkingCard(*this,cues,guide,false);
    vec3 last=player.p;float d=0;
    for(size_t j=0;j<guide.points.size();j++){
     auto q=guide.points[j];float l=distance(last,q);

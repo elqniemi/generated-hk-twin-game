@@ -155,7 +155,7 @@ async function check(){
    await clickPref(291,14);await state('scale','50')
    await clickPref(297,-249);await waitPanel('play');await frame('ultra-play',3)
    await page.keyboard.press('Escape');await waitPanel('menu')
-   await quality(0,61);await state('scale','58')
+   await quality(0,61);await state('scale','64')
    await clickPref(150,-249);await waitPanel('map')
    await page.keyboard.type('Central');await at('CEN');await state('selection','Central')
    await page.keyboard.press('Enter');await waitPanel('play');await at('CEN')

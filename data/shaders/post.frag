@@ -221,21 +221,6 @@ vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
  return reflected;
 }
 void main(){
- vec2 original=tc;
- vec2 uv=tc;
- if(lens==1){
-  vec2 q=tc-.5;
-  float frame=floor(time*25.);
-  float row=floor(tc.y*360.);
-  float dropout=smoothstep(.952,1.,noise(vec2(frame*.43,row*.021)));
-  float tracking=mod(tc.y+time*.167,1.);
-  uv+=q*(.15*dot(q,q)-.028);
-  uv.x+=(hash(vec2(row,frame))-.5)*.0018+dropout*.011;
-  uv.x+=.0045*exp(-abs(tracking-.033)*170.)*sin(row);
-  uv.y=(floor(uv.y*480.)+.5)/480.;
-  uv=clamp(uv,vec2(.0001),vec2(.9999));
- }
- #define tc uv
  vec4 raw=textureLod(scene,tc,0.);
  vec3 col=raw.rgb,plane=vec3(0.,1.,0.);
  float depth=texture(depthTex,tc).x,z=linearDepth(depth);
@@ -392,26 +377,5 @@ void main(){
  vec2 v=tc-.5;
  col*=1.-.36*dot(v,v);
  if(temporalPhase<0)col+=(hash(tc/pixel)-.5)*.013;
- if(lens==1){
-  float frame=floor(time*25.);
-  vec2 p=floor(original*vec2(728.,486.));
-  float snow=hash(p+frame)-.5;
-  vec2 offset=vec2(.0028+.00065*snow,0.);
-  vec3 c1=texture(scene,tc-offset).rgb,c2=texture(scene,tc+offset).rgb;
-  vec3 chroma=vec3(c1.r,col.g,c2.b);
-  col=mix(col,chroma,.65);
-  col=onLens(scene,original,1./pixel,col,.88);
-  float l=dot(col,vec3(.299,.587,.114));
-  col=mix(vec3(l),col,.76)*vec3(1.025,1.,.945);
-  col=col*.87+vec3(.044,.045,.055);
-  col*=.94+.06*sin(original.y*1526.);
-  float row=hash(vec2(floor(p.y),frame));
-  float tear=step(.992,row)*step(.66,noise(vec2(p.x*.018,frame+row)));
-  col+=.081*snow+.026*(row-.5)+tear*(.18+snow);
-  float scratch=step(.996,hash(vec2(p.x,floor(frame*.17))))*step(.745,noise(vec2(p.x,p.y*.053+frame)));
-  col+=.29*scratch;
-  vec2 b=abs((original-.5)*2.);
-  col*=1.-smoothstep(.95,1.03,max(b.x,b.y)+.043*pow(b.x*b.y,3.));
- }
  frag=vec4(col*fade,1.);
 }

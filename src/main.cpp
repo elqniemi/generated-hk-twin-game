@@ -18,7 +18,7 @@ struct Options {
  string capture,station,line,platform,branch,layer,place,destination,room,find,exitName;
  int floor=0;bool floorSpecified=false;
  std::optional<float> ride,dwell,time,yaw,pitch,scale,wheelTime;
- float fov=66,bob=1,shutter=-1;int lens=0;
+ float fov=66,bob=1,shutter=-1;int lens=0,softness=-1;
  std::optional<vec3> position;
  void parse(int argc,char** argv){
 #ifdef __EMSCRIPTEN__
@@ -44,7 +44,8 @@ struct Options {
    else if(opt=="--benchmark"||opt=="--benchmark-walk"){
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
    }
-   else if(opt=="--shutter")shutter=clamp(number(),0.f,360.f)/360.f;
+   else if(opt=="--shutter")shutter=clamp(number(),0.f,360.f);
+   else if(opt=="--softness")softness=clamp(stoi(value()),0,100);
    else if(opt=="--quality")quality=clamp(stoi(value()),0,3);
    else if(opt=="--samples")samples=clamp(stoi(value()),1,16);
    else if(opt=="--no-taa")temporal=false;
@@ -115,7 +116,8 @@ struct Options {
  bool batch()const{return frames>0||!capture.empty()||!film.empty();}
 };
 const char* usage=R"(Harbour   香港
-  --shutter DEGREES  Override lens motion blur, 0 (off) to 360
+  --shutter DEGREES  Override motion blur, 0 (off) to 360
+  --softness PERCENT Lens softness when still or moving, 0 (off) to 100
   --directory        Browse buildings, shops and street addresses
   --find NAME        Go to a matching interior, or use --street for outside
   --floor-plan    Inspect the current building or selected station
@@ -185,6 +187,10 @@ struct Harbour: Explore {
  void start(double loading){
   if(!options.batch())profile.open();
   r.temporal.enabled=options.temporal;
+  for(auto&filter:r.optics.filters){
+   if(options.shutter>=0)filter.degrees=options.shutter;
+   if(options.softness>=0)filter.softness=options.softness;
+  }
   r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
   if(options.autoScale&&!options.batch())scaling.toggle(r.quality,r.ratio);
   view=options.fov;bob=options.bob;lens=options.lens;walking=options.slowWalk;automaticDoors=!options.manualDoors;
@@ -525,6 +531,8 @@ struct Harbour: Explore {
    case LENS:
     if(player.flying)drone();
     lens=ui.option;break;
+   case SOFTNESS:r.optics.filters[lens].nextSoftness();break;
+   case CAMSHUTTER:r.optics.filters[lens].nextAngle();break;
    case SHOPDOORS:automaticDoors=!automaticDoors;break;
    case BOB:bob=bob>=1.5f?0:min(1.5f,bob+.25f);break;
    case DRONE:drone();if(player.flying)lens=0;panel(PLAY);break;
@@ -929,12 +937,10 @@ struct Harbour: Explore {
   if(world){
    camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
    bool still=!options.capture.empty()&&options.frames==0;
-   int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens!=cameraMode::Tape?
+   int samples=still&&r.temporal.enabled&&r.quality>0?
      (options.samples?options.samples:r.quality==3?8:r.quality==2?4:2):1;
    r.temporal.total=samples;
-   float shutter=options.shutter;
-   if(shutter<0)shutter=bob==0?0.f:lens==cameraMode::Film?.42f:lens==cameraMode::Body?.23f:0.f;
-   r.temporal.shutter=riding()||surfaceActive()||gondola.aboard()?0.f:shutter;
+   r.optics.mounted=riding()||surfaceActive()||gondola.aboard()||drive.active;
    for(int pass=0;pass<samples;pass++){
     r.temporal.still=still?pass+1:0;
     r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);surfaceDriver.draw(r,city);}r.finish();

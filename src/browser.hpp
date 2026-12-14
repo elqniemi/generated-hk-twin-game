@@ -117,6 +117,8 @@ void webFrame(void*p){
   game.render();
   static int opticsState=-1;
   int optics=game.lens+int(game.walking)*4+int(game.r.hdr)*8+game.r.weather*16+int(game.automaticDoors)*128;
+  auto&filter=game.r.optics.filters[game.lens];
+  optics+=filter.softness*256+int(round(filter.degrees))*32768;
   if(opticsState!=optics){
    opticsState=optics;
    EM_ASM({
@@ -126,6 +128,8 @@ void webFrame(void*p){
     state.hdr=($0&8)?'on':'off';
     state.weather=String(($0>>4)&7);
     state.doors=($0&128)?'auto':'use';
+    state.softness=String(($0>>8)&127);
+    state.shutter=String($0>>15);
     const pace=document.getElementById('padWalk');
     if(pace)pace.textContent=($0&4)?'Jog':'Walk';
    },optics);

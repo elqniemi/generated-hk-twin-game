@@ -886,7 +886,7 @@ struct Explore{
    r.openAtlas();ui.action=ui.atlas.draw(ui,rail,player.yaw,ui.now,ui.directory,drive.active,&r);
   }else if(ui.panel==FLOORPLAN){
    ui.action=ui.indoorMap.draw(ui,rail,player.yaw,ui.now);
-  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,surfaceDriver.active,surfaceRide.active);
+  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,r.optics.filters[lens],surfaceDriver.active,surfaceRide.active);
   else ui.hud(city,player,r,guide,prompt,sub,rooms,entering()?arrival:-1);
   if(ui.panel==PLAY&&!ui.hidden){
    if(drive.active)ui.dash(drive);

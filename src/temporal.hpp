@@ -7,7 +7,6 @@ struct Temporal {
  Shader resolve,present;
  GLuint colour[3]={},fbo[3]={};
  int w=0,h=0,write=1,phase=0,still=0,total=1;
- float shutter=0;
  int lastWeather=-1,lastQuality=-1,lastLens=-1;
  u32 lastSeed=0;
  bool enabled=true,active=false,valid=false;
@@ -60,7 +59,7 @@ struct Temporal {
  }
  template<class Engine>
  void begin(Engine&r){
-  active=enabled&&r.quality>0&&r.lens!=cameraMode::Tape&&(!still||total>1);
+  active=enabled&&r.quality>0&&(!still||total>1);
   if(!active){reset();return;}
   auto&c=r.cam;
   allocate(r.sw,r.sh);
@@ -90,11 +89,6 @@ struct Temporal {
    glBindFramebuffer(GL_FRAMEBUFFER,r.optics.target);
    glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,colour[write]);
    present.use();present.set("quality",r.quality);
-   present.set("shutter",valid&&!still?shutter:0.f);
-   if(valid&&!still&&shutter>0){
-    present.set("invVP",c.inv);present.set("nearPlane",c.nearPlane);
-    present.set("previousVP",previousVP);present.set("deltaEye",c.eye-previousEye);
-   }
    r.fullscreen();
   }
   previousEye=c.eye;previousDirection=c.dir;previousVP=c.vp;

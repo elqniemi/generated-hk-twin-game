@@ -64,7 +64,7 @@ a:hover{text-decoration:underline}
  <header><img src="icon.svg" alt="">Hong Kong<span lang="zh-Hant">香港</span></header>
  <section>
   <h1>Harbour</h1>
-  <p>Explore Hong Kong on foot, on rails, by bus, by car or from above.</p>
+  <p>Walk the neon streets, ride the MTR or take a ferry across Victoria Harbour.</p>
   <form id="launch">
    <div class="row">
     <label id="from">Start at<select id="station" disabled><option value="">Mong Kok · 旺角</option></select></label>
@@ -155,6 +155,12 @@ function sailingFromLink(query){
  if(Number.isFinite(start)&&start>0&&start<=limit)args.push('--surface-time',String(start));
  if(view==='1'||view==='2')args.push('--car-view',view);
  return {id,title,args};
+}
+function startClock(query){
+ // A shared shot can align traffic, signs and a boat already at a pier.
+ // Scheduled rides set their own departure time.
+ const value=query.get('time')||'';
+ return /^\d{1,5}(?:\.\d{1,4})?$/.test(value)&&Number(value)<=86400?['--time',String(Number(value))]:[];
 }
 const sailing=sailingFromLink(query);
 if(sailing)surfaceStarts.set(sailing.id,sailing.title);
@@ -423,6 +429,7 @@ function start(choose){
   if(activePlace==='wheel' && query.has('ride'))args.push('--wheel','135');
  }
  if(query.has('weather')&&/^[0-5]$/.test(query.get('weather')))args.push('--weather',query.get('weather'));
+ if(!choose&&(!surfaceStart||$('arrival').value==='visit'))args.push(...startClock(query));
  const scale=query.get('scale');
  if(safe&&$('quality').value==='0')args.push('--scale','0.5','--auto-scale');
  else if(!scale&&($('quality').value==='auto'||touchMode&&$('quality').value==='0'))args.push('--auto-scale');

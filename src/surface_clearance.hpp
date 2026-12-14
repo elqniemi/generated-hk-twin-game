@@ -2,6 +2,7 @@
 #include "base.hpp"
 
 namespace surface {
+constexpr u32 queenswayPlaza=1103127088u;
 // The rail survey also owns pedestrian overpasses. Both their render and
 // collision paths use the same fitted vertices through highways::load.
 inline const Pack& railSurvey(){
@@ -33,6 +34,9 @@ inline bool openCrossing(const Feature&f,int end){
 // and inferred from this track profile, not surveyed concourse elevations.
 inline float stationBase(u32 id){
  switch(id){
+  // The Admiralty interchange runs under Queensway Plaza. Preserve
+  // the measured roof and the open floor above the Drake Street buses.
+  case queenswayPlaza:return 10.72f;
   case 1105723874u:return 20.05f; // Tin Shui Wai
   case 1105779370u:               // YOHO Mall II, Yuen Long
   case 1105731864u:

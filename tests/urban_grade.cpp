@@ -1,19 +1,24 @@
 #include "pedestrian_tiles.hpp"
 
-// Database::ground uses the two triangles across the NE-SW diagonal.
-// Check both plane gradients. Sampling only the street centre misses the
-// abrupt grade where the pavement meets a narrow space between buildings.
+// Check both plane gradients of the survey and the finer fitted mesh.
+// The street centre alone misses abrupt grades where the pavement meets
+// a narrow space between buildings.
 namespace {
 void checkBlock(const char*name,int x0,int z0,int x1,int z1,float limit){
- float peak=0;
+ float peak=0,fitted=0;
  for(int x=x0;x<x1;x+=5)for(int z=z0;z<z1;z+=5){
   int i=x/5,j=z/5;
   float a=db.grid(i,j),b=db.grid(i+1,j),c=db.grid(i,j+1),d=db.grid(i+1,j+1);
   if(min(min(a,b),min(c,d))<1.f)throw std::runtime_error(string(name)+" missing ground");
   peak=max(peak,max(length(vec2(a-b,a-c)),length(vec2(d-b,d-c)))*.2f);
+  for(int dx=0;dx<2;dx++)for(int dz=0;dz<2;dz++){
+   int u=2*i+dx,v=2*j+dz;
+   float p=db.level(u,v),q=db.level(u+1,v),r=db.level(u,v+1),s=db.level(u+1,v+1);
+   fitted=max(fitted,max(length(vec2(p-q,p-r)),length(vec2(s-q,s-r)))/Ground::step);
+  }
  }
- std::cout<<name<<" maximum grade "<<peak<<"\n";
- if(peak>limit)throw std::runtime_error(string(name)+" has a sharp terrain step");
+ std::cout<<name<<" maximum grade "<<peak<<" survey, "<<fitted<<" fitted\n";
+ if(max(peak,fitted)>limit)throw std::runtime_error(string(name)+" has a sharp terrain step");
 }
 
 // Walk the narrow passage from D2 towards D1 and back. This exercises the

@@ -112,6 +112,32 @@ void roads(){
   for(size_t j=1;j<f.p.size();j++)corridor(f,int(j));
  }
 }
+// An at-grade road can be inside the footprint of a sports centre,
+// mall or bus interchange. Even a small lift can close the lower
+// storey. Protect the original contact triangles under low ceilings.
+void coveredRoads(){
+ int count=0;
+ for(auto&[tile,_]:db.blocks.index)for(auto&f:highways::streetBlocks(tile)){
+  if(f.p.size()<3)continue;
+  auto lo=flat(f.p.front()),hi=lo;
+  for(auto p:f.p){lo=min(lo,flat(p));hi=max(hi,flat(p));}
+  auto start=ivec2(floor(lo/5.f)),end=ivec2(ceil(hi/5.f));
+  for(int z=start.y;z<end.y;z++)for(int x=start.x;x<end.x;x++){
+   auto found=sheets.find({x>>5,z>>5});
+   if(found==sheets.end()||found->second[Ground::address(x,z)].extent<.5f)continue;
+   vec3 p(x*5+2.5f,0,z*5+2.5f);
+   float clearance=f.a-db.measured(p);
+   if(clearance<.82f||clearance>5.28f)continue;
+   auto a=f.p.back();bool inside=false;
+   for(auto b:f.p){
+    if((a.z>p.z)!=(b.z>p.z)&&p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z)+a.x)inside=!inside;
+    a=b;
+   }
+   if(inside){pin(x,z);count++;}
+  }
+ }
+ std::cout<<count<<" covered road cells\n";
+}
 void relax(){
  // Sparse red-black relaxation. Preserve planar ramps. Use a stronger
  // correction in the travelled lanes and feather it across the shoulder.
@@ -150,9 +176,57 @@ void relax(){
   v.level=clamp(estimate,lo,hi);
  }
 }
+// The bare-earth mesh contains a zero-height cutout under Queensway
+// Plaza. The earlier grade limit spread that missing floor into the
+// approaches and even submerged the Drake Street bus terminus. Use the
+// independently measured outdoor footways at this address, rejecting
+// upper floors and stair flights. Never treat a generic zero as dry land.
+string terminal(){
+ string result;
+ for(auto&building:db.blocks.load({-1,27}))if(building.id==surface::queenswayPlaza){
+  vector<vec3> paths;
+  auto lo=building.p.front(),hi=lo;
+  for(auto p:building.p){lo=min(lo,p);hi=max(hi,p);}
+  auto a=key(lo-90.f),b=key(hi+90.f);
+  for(int x=a.first;x<=b.first;x++)for(int z=a.second;z<=b.second;z++)
+   for(auto&f:db.paths.load({x,z})){
+    if((f.flags&15)!=1||(f.sub!=1&&f.sub!=23))continue;
+    for(auto p:f.p)if(abs(p.y-building.a)<.86f)paths.push_back(p);
+   }
+  for(int x=int(floor(lo.x/5))-9;x<=int(ceil(hi.x/5))+9;x++)
+   for(int z=int(floor(lo.z/5))-9;z<=int(ceil(hi.z/5))+9;z++){
+    vec3 p(x*5,0,z*5);float gap=1e6f;
+    auto u=building.p.back();
+    for(auto v:building.p){gap=min(gap,dist(p,foot(p,u,v)));u=v;}
+    if(gap>44.f)continue;
+    float h=db.grid(x,z),sum=0,weight=0;
+    if(h>building.a+.5f)continue;
+    for(auto q:paths){
+     float d=len2(horiz(q-p));if(d>=sq(64.f))continue;
+     float w=sq(1.f-d/sq(64.f))/(64.f+d);
+     sum+=(q.y-.12f)*w;weight+=w;
+    }
+    if(weight<.0005f)continue;
+    float target=sum/weight;
+    if(target-h<=.08f)continue;
+    target-=.08f*(1.f-smoothstep(.08f,.52f,target-h));
+    array<int16_t,3> record={int16_t(x),int16_t(z),int16_t(round(100*target))};
+    result.append(reinterpret_cast<const char*>(record.data()),sizeof(record));
+   }
+ }
+ std::cout<<result.size()/6<<" recovered levels under Queensway Plaza\n";
+ return result;
+}
 void save(const string&name){
  vector<Pack::Dir> directory;
  string data;
+ auto append=[&](Key k,void*raw,int count){
+  int size;
+  auto bytes=stbi_zlib_compress(reinterpret_cast<u8*>(raw),count,&size,7);
+  if(!bytes)throw std::runtime_error("Grade compression failed");
+  directory.push_back({int16_t(k.first),int16_t(k.second),u32(data.size()),u32(size),u32(count)});
+  data.append(reinterpret_cast<char*>(bytes),size);free(bytes);
+ };
  int fixed=0,moved=0;
  for(auto&[k,s]:sheets){
   array<int8_t,1024> row{};
@@ -170,12 +244,9 @@ void save(const string&name){
    used|=row[j]!=0;
   }
   if(!used)continue;
-  int size;
-  auto bytes=stbi_zlib_compress(reinterpret_cast<u8*>(row.data()),int(row.size()),&size,7);
-  if(!bytes)throw std::runtime_error("Grade compression failed");
-  directory.push_back({int16_t(k.first),int16_t(k.second),u32(data.size()),u32(size),u32(row.size())});
-  data.append(reinterpret_cast<char*>(bytes),size);free(bytes);
+  append(k,row.data(),int(row.size()));
  }
+ auto floor=terminal();if(!floor.empty())append({1000,1},floor.data(),int(floor.size()));
  u32 count=directory.size(),start=sizeof(count)+count*sizeof(Pack::Dir);
  for(auto&d:directory)d.pos+=start;
  auto tmp=name+".tmp";
@@ -190,5 +261,5 @@ void save(const string&name){
 int main(int argc,char**argv){
  if(argc!=2)throw std::runtime_error("Usage: harbour_grade_fit data/grade.hk");
  db.init(false);
- ties();roads();relax();save(argv[1]);
+ ties();roads();coveredRoads();relax();save(argv[1]);
 }

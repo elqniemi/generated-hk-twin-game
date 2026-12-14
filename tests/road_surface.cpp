@@ -92,7 +92,39 @@ void seams(){
   }
  }
 }
+void coveredTerminal(){
+ // An apparent zero-height plateau beneath Queensway Plaza submerged
+ // the station entrances and buses. The footway observations are in
+ // HKPD, above the road by approximately one kerb.
+ int lanes=0,walks=0;double error=0;
+ bool canopy=false;
+ for(int x=-2;x<=1;x++)for(int z=26;z<=28;z++){
+  for(auto&f:highways::streetBlocks({x,z}))if(f.id==surface::queenswayPlaza){
+   require(f.a>=10.65f&&f.a<10.89f&&abs(f.b-17.8f)<.01f,"closed bus interchange");
+   canopy=true;
+  }
+  for(auto&f:db.paths.load({x,z}))if((f.flags&15)==1&&f.sub==1)for(auto p:f.p){
+   if(dist(p,{0,0,4430})>103||p.y>6.36f||p.y<4.8f||db.measured(p)>4.f)continue;
+   float change=db.ground(p)+.12f-p.y;
+   require(abs(change)<.24f,"infill misses footway");
+   walks++;error+=sq(change);
+  }
+  for(auto&f:highways::load({x,z}))if(f.k==2&&f.sub<=6&&!(f.flags&96)){
+   for(size_t j=1;j<f.p.size();j++){
+    auto a=f.p[j-1],b=f.p[j];
+    int n=1+int(dist(a,b)/.8f);
+    for(int i=0;i<=n;i++){
+     auto p=mix(a,b,float(i)/n);if(dist(p,{0,0,4430})>180.f)continue;
+     require(db.ground(p)>4.4f,"missing street surface in Admiralty");
+     lanes++;
+    }
+   }
+  }
+ }
+ require(canopy&&lanes>5800&&walks>150&&sqrt(error/walks)<.08,"Admiralty survey coverage");
+ std::cout<<lanes<<" road samples near Admiralty, "<<walks<<" recovered footways, RMS "<<sqrt(error/walks)<<" m\n";
+}
 }
 int main(){
- db.init();alignment();seams();slopeSurvey();
+ db.init();alignment();seams();coveredTerminal();slopeSurvey();
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "surface_models.hpp"
 #include "surface_platforms.hpp"
+#include "metro.hpp"
 
 namespace surface {
 // The rail passes through an open ground level. Clip the soffit beams to
@@ -9,6 +10,7 @@ namespace surface {
 inline void stationSoffit(Mesh&m,const Feature&f,int lod){
  auto roof=f.p;
  for(auto&p:roof)p.y=f.a-.295f;
+ bool terminal=f.id==queenswayPlaza;
  m.polygon(roof,{},{0xaaa79f,CONCRETE});
  if(lod<2||roof.size()<3)return;
  auto origin=roof.front();
@@ -41,10 +43,39 @@ inline void stationSoffit(Mesh&m,const Feature&f,int lod){
    float run=spans[i]-spans[i-1]-.40f;
    if(run<.8f)continue;
    auto start=origin+normal*t+axis*(spans[i-1]+.2f);
-   m.box(start+axis*(run*.5f)-Y*.14f,axis,run,.32f,.46f,support);
-   for(float h=3.f;h<run-1.6f;h+=6.f)
-    m.box(start+axis*h-Y*.335f,axis,2.77f,.074f,.21f,{0xffedc3,PLAIN,.86f});
+   // The Drake Street first floor is just above a double-decker.
+   // Recess both the luminaires and the structure into the slab.
+   if(!terminal)m.box(start+axis*(run*.5f)-Y*.14f,axis,run,.32f,.46f,support);
+   for(float h=3.f;h<run-1.6f;h+=6.f){
+    auto lamp=start+axis*h;
+    if(terminal){
+     m.rect(lamp-Y*.009f,axis*2.83f,normal*.28f,{0x505153,METAL});
+     m.rect(lamp-Y*.016f,axis*2.71f,normal*.19f,{0xffeddb,PLAIN,1.08f});
+     if(h<4.f||h>run-8.f)m.light(lamp-Y*.26f,vec3(1.05f,.91f,.76f),6.74f);
+    }else m.box(lamp-Y*.335f,axis,2.77f,.074f,.21f,{0xffedc3,PLAIN,.86f});
+   }
   }
+ }
+ if(terminal){
+  // Cut the sloping public stairs through the soffit, including the
+  // escalators beside C1. A route on the upper floor needs no hole.
+  vector<fitout::Passage> stairs;
+  const auto&net=walkway::network();
+  auto l=origin,h=origin;
+  for(auto p:roof){l=min(l,p);h=max(h,p);}
+  auto first=key(l-8.f),last=key(h+8.f);
+  for(int x=first.first;x<=last.first;x++)for(int z=first.second;z<=last.second;z++)for(u32 i:net.near({x,z})){
+   auto&s=net.strips[i];
+   if(key(s.mid())!=Key{x,z}||s.tube()||s.portal()||(s.flags&walkway::duplicateApron))continue;
+   if(min(s.a.y,s.b.y)>origin.y||max(s.a.y,s.b.y)+2.5f<origin.y)continue;
+   if(!walkway::within(roof,s.a)&&!walkway::within(roof,s.b)&&!walkway::within(roof,s.mid()))continue;
+   auto deck=s.footprint();
+   auto&cut=stairs.emplace_back(deck.a,deck.b);
+   cut.limit[2]=cut.limit[3]=s.half+.11f;cut.limit[4]=2.5f;
+   cut.lo-=vec3(s.half);cut.hi+=vec3(s.half);
+  }
+  fitout::trim(m,stairs);
+  return;
  }
  for(const auto&[tile,stops]:trackMap().platforms)for(auto&island:stops){
   auto call=island.call;

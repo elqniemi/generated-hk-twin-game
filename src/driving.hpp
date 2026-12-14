@@ -282,7 +282,11 @@ private:
    return true;
   };
   if(!valid(q,floor)){
-   vec3 n=floor.normal;
+   // A valid uphill surface can run out of headroom under a podium.
+   // The inward normal belongs to the nearest road edge. It cannot
+   // describe a roof strike in the middle of a lane.
+   bool overhead=floor.valid&&streets.occupied(at(q,floor.height));
+   vec3 n=overhead?unit(-v,-dir):floor.normal;
    if(dot(v,n)>-.05f)n=unit(-v,-dir);
    float strike=min(0.f,dot(v,n));
    v-=strike*n;

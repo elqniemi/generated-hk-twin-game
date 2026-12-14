@@ -313,6 +313,7 @@ void lowPodium(){
  vec3 start{-410.570374f,5.874842f,-14593.9727f};
  d.p=start;d.active=true;d.yaw=d.trail=-.66968888f;
  d.streets.collect(start);
+ require(abs(d.streets.ground(start)-start.y)<.003f,"surveyed low parking level");
  require(!d.streets.occupied(start)&&d.streets.occupied(start,1.65f),"headroom for parking");
  vec3 target=start+Y*.74f;
  require(d.streets.cameraCeiling(target,target+Y*4.f)<6.9f,"camera clears the podium");
@@ -323,6 +324,7 @@ void lowPodium(){
   require(!d.streets.occupied(d.p),"podium underside");
  }
  require(impact>.1f&&dist(start,d.p)>3.f&&dist(start,d.p)<5.f,"uphill clearance");
+ require(impact>.45f&&abs(d.speed)<.10f,"longitudinal roof contact");
 }
 void highway(){
  // Westbound North Lantau Highway. This also exercises metre-scale

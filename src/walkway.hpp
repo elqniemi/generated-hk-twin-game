@@ -447,6 +447,15 @@ struct Network{
  // station. A second concrete bridge here puts a rail across the stairs
  // and a roof through the lintel. Retain the actual station apron instead.
  void forecourts(){
+  // Where a missing terrain sheet made an ordinary pavement look like
+  // a footbridge, restore the pavement without duplicating it as a
+  // fenced tray. Keep the public route, stairs and upper storeys intact.
+  for(auto&s:strips){
+   if(s.portal()||s.tube()||s.flight()||(s.type!=1&&s.type!=12))continue;
+   auto p=s.mid();if(!db.infill.count(key(p))||p.y-db.measured(p)<.33f)continue;
+   if(abs(p.y-db.ground(p))<.38f&&abs(s.a.y-db.ground(s.a))<.38f&&
+      abs(s.b.y-db.ground(s.b))<.38f)s.flags|=duplicateApron;
+  }
   for(auto&entry:tiles){
    auto&ids=entry.second;
    vector<u32> entrances;

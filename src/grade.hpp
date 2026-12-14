@@ -5,10 +5,12 @@
 struct Ground {
  static constexpr float step=2.5f;
  static constexpr int side=16,stride=side+1;
+ using Infill=array<u16,1024>;
  struct Source {
   Key id{1<<28,1<<28};
   array<int16_t,1024> height;
   array<int8_t,1024> shift;
+  const Infill* infill=nullptr;
  };
  struct Patch {
   Key id{1<<28,1<<28};
@@ -27,11 +29,21 @@ struct Ground {
   }
  };
  Pack terrain,grade;
- vector<Source> sources;
- vector<Patch> patches;
+ map<Key,Infill> infill;
+ vector<Source> sources{512};
+ vector<Patch> patches{1024};
  void initGround(bool fit=true){
   terrain.open("terrain");
   if(fit)grade.open("grade");else grade={};
+  resetFit();
+ }
+ void resetFit(){
+  infill.clear();
+  auto repaired=grade.decode({1000,1});Reader r(repaired);
+  while(r.more()){
+   int x=r.get<int16_t>(),z=r.get<int16_t>();
+   auto&tile=infill[{x>>5,z>>5}];tile[address(x,z)]=r.get<u16>();
+  }
   sources.clear();sources.resize(512);
   patches.clear();patches.resize(1024);
  }
@@ -51,6 +63,8 @@ struct Ground {
     if(delta.size()!=1024)throw std::runtime_error("Invalid street fit");
     memcpy(page.shift.data(),delta.data(),delta.size());
    }
+   auto filled=infill.find(k);
+   page.infill=filled==infill.end()?nullptr:&filled->second;
    page.id=k;
   }
   return page;
@@ -72,6 +86,9 @@ struct Ground {
    auto&tile=raw(x+x0,z+z0);
    int pos=address(x+x0,z+z0);
    auto move=tile.shift[pos];
+   if(tile.infill&&(*tile.infill)[pos]){
+    data[12+x+11*z]={(*tile.infill)[pos]*.01f,false};continue;
+   }
    bool fixed=move==-128||tile.height[pos]<9;
    data[12+x+11*z]={tile.height[pos]*.1f+(fixed?0.f:.02f*move),fixed};
   }

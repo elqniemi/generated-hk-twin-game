@@ -230,7 +230,14 @@ void main(){
   float smudge=quality>0?.06*noise(pane*6.)+.012*noise(pane*32.):.028;
   vec3 light=mix(C,booth,.54)+vec3(.44,.54,.56)*lamps;
   float opacity=(M==47?.09:.124)+.37*fres+.11*lamps+smudge;
-  if(M==47&&E<-.5){
+  if(M==47&&E>.5){
+   // Low-iron glazing at observation height. Keep the view through to
+   // the harbour. Only the exposed windscreen receives rain directly.
+   vec2 glass=vec2(dot(P.xz,vec2(N.z,-N.x)),-P.y);
+   vec3 beads=E>1.5?paneWater(glass,dist):vec3(0.);
+   light=mix(C,booth,.54)+vec3(.59,.744,.937)*beads.z;
+   opacity=min(.72,.022+.348*fres+.18*smudge+.435*beads.z);
+  }else if(M==47&&E<-.5){
    ivec3 hint=ivec3(floor(C*255.+.5));
    vec4 survey=vec4(float(hint.x>>1),float(hint.y)*2.,float(hint.z),float(hint.x&1));
    vec3 beads=paneWater(uv,dist);

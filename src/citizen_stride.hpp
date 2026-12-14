@@ -4,6 +4,51 @@
 
 namespace anatomy {
 using Ground=std::function<float(vec3)>;
+// Applied after foot plant and pose blending, so clearance follows the
+// moving hand and the actual rim instead of the centre of the route.
+using CanopySpace=std::function<float(vec3 carrier,vec3 rim,float radius)>;
+struct Umbrella {
+ static constexpr float rimHeight=.694f,radius=.568f;
+ float open=1.f,fold=0.f;
+ void fit(mat4x3&shaft,vec3 p,float width,const CanopySpace&space){
+  vec3 rim=p+shaft[3]+shaft[1]*rimHeight;
+  width*=radius;
+  float target=space(p,rim,width);
+  // As the runner descends the rim also follows the leaning shaft.
+  // Reserve its lateral sweep before applying the spoke deformation.
+  float sweep=.395f*length(horiz(shaft[1]))/width;
+  open=clamp(target-sweep*(1.f-smoothstep(.246f,.556f,target)),.042f,1.f);
+  fold=1.f-smoothstep(.082f,.361f,open);
+  if(open<.26f){
+   // Draw the closed umbrella back towards the carrier, rotating at
+   // the hand. This also keeps passing ferrules separated.
+   auto axis=unit(cross(shaft[1],-horiz(shaft[3])),X);
+   float angle=.102f*(1.f-smoothstep(.043f,.26f,open));
+   pivot(shaft,shaft[3],mat3(rotate(mat4(1),angle,axis)));
+  }
+ }
+ void shape(vec3&pos,vec3&normal)const{
+  // Fold the cloth and its supporting ribs around the shaft together.
+  // Retain the spoke length in the closed pose. Leave the fixed pole,
+  // ferrule and hand grip alone.
+  if(pos.y<.55f)return;
+  float r2=sq(pos.x)+sq(pos.z);
+  if(r2<.00012f){
+   if(abs(pos.y-.649f)<.016f)pos.y-=.388f*fold;
+   return;
+  }
+  float drop=.905f-pos.y;
+  float span=sqrt(sq(drop)+(1.f-sq(open))*r2);
+  pos.y=mix(pos.y,.905f-span,fold);
+  // Cofactors of the squeeze and drop transform. Keep the specular
+  // lobe normal to the cloth even on a nearly vertical folded panel.
+  float ny=normal.y;
+  normal*=mix(1.f,drop/span,fold);
+  normal+=horiz(pos)*(ny*fold*(1.f-sq(open))/span);
+  normal.y=ny*open;
+  pos.x*=open;pos.z*=open;
+ }
+};
 inline Limb leg(bool female,float sign){
  if(female)return {{sign*.09914f,.85576f,.02392f},{sign*.14217f,.46635f,.05085f},{sign*.17714f,.07003f,.02419f}};
  return {{sign*.11117f,.93515f,-.01209f},{sign*.15532f,.50724f,.02339f},{sign*.19926f,.07277f,.01210f}};

@@ -132,6 +132,9 @@ void main(){
  }else if(M==17||M==85){
   rough=M==85?.43:.156;coat=.242;
   if(M==85)colour*=.88+.12*sin(P.z*254.);
+ }else if(M>=140&&M<=147){
+  citizenFinish(M,uv,E,P,v,length(eye-P),n,colour,rough);
+  coat=M==143?.076:M==146||M==147?.167:.0;
  }else if(M<16){
   vec3 tile=texture(surfaces,vec3(q*.375,float(M))).rgb;
   colour*=.67+tile*.53;rough=.559;

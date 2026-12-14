@@ -20,9 +20,16 @@ void valid(const Mesh&m){
  for(auto v:m.v){
   require(std::isfinite(len2(v.pos)),"non-finite pose");
   require(abs(length(vec3(unpackSnorm4x8(v.normal)))-1.f)<.018f,"bad normal");
-  require((v.color>>24)==PLAIN||(v.color>>24)==SHADOW,"unbound material");
+  auto material=v.color>>24;
+  if(material==SHADOW)continue;
+  require(material>=Cycle::Cloth&&material<=Cycle::Cornea,"unbound material");
+  require(v.emit<0&&std::isfinite(v.emit)&&std::isfinite(dot(v.uv,v.uv)),"invalid bind space");
  }
  for(auto i:m.idx)require(i<m.v.size(),"triangle range");
+ for(size_t i=0;i<m.idx.size();i+=3){
+  auto material=m.v[m.idx[i]].color>>24;
+  for(size_t j=1;j<=2;j++)require(m.v[m.idx[i+j]].color>>24==material,"mixed triangle finish");
+ }
  for(auto i:m.transparent)require(i<m.v.size(),"contact range");
 }
 void motion(const Crowd&crowd){
@@ -140,6 +147,56 @@ void footing(const Crowd&crowd){
  probes=0;m.clear();
  crowd.walker(m,{},Z,17.1f,.1f,98345,true,&slope);
  require(!probes,"offscreen ground sampling");
+}
+void wardrobe(const Crowd&crowd){
+ std::set<int> cuts;
+ for(int k:{0,1})for(int lod:{0,1,2}){
+  auto&rig=crowd.people[k];
+  for(u32 id=31;id<47;id++){
+   auto anchor=vec3(3.2f,1.3f,-11.4f);
+   auto outfit=[&](float t,float amount){
+    Mesh m;
+    int calls=0;
+    anatomy::CanopySpace target=[&](vec3 wearer,vec3 rim,float width){
+     ++calls;
+     require(wearer==anchor&&rim.y>anchor.y+1.5f&&width>.48f&&width<.65f,"canopy reference frame");
+     return amount;
+    };
+    rig.draw(m,anchor,mat3(1),t,id,k,lod,Cycle::Rain,0,false,nullptr,0,nullptr,1.f,&target);
+    require(calls==1,"unused or repeated canopy query");
+    valid(m);
+    return m;
+   };
+   auto open=outfit(.15f,1.f),turn=outfit(.57f,1.f),closed=outfit(.15f,0.f);
+   auto&body=rig.mesh[lod][Cycle::Body].samples;
+   require(open.idx==closed.idx&&open.v.size()==closed.v.size()&&turn.v.size()==open.v.size(),"outfit topology");
+   for(size_t i=0;i<open.v.size();i++){
+    auto&a=open.v[i];auto&b=turn.v[i];auto&c=closed.v[i];
+    require(a.uv==b.uv&&a.emit==b.emit&&a.color==b.color,"moving garment texture");
+    int key=int(floor(-a.emit*.5f));
+    cuts.insert(key%16);
+    if(i<body.size()){
+     auto&v=body[i];
+     require(vec2(v.p)==a.uv&&abs(v.p.z-(a.emit+float(key*2+1)))<.00001f,"bind coordinate loss");
+     require(a.pos==c.pos,"closure changed wearer");
+    }
+   }
+   auto start=open.v.size()-rig.mesh[lod][Cycle::Umbrella].samples.size();
+   float width=0,fold=0;
+   for(size_t i=start;i<open.v.size();i++){
+    auto&a=open.v[i];auto&c=closed.v[i];
+    if(a.uv.y<.147f)require(distance(a.pos,c.pos)<.011f,"canopy pivot left the handle");
+    if((a.color>>24)!=Cycle::Canopy)continue;
+    for(size_t j=start;j<i;j++){
+     if((open.v[j].color>>24)!=Cycle::Canopy)continue;
+     width=max(width,dist(a.pos,open.v[j].pos));
+     fold=max(fold,dist(c.pos,closed.v[j].pos));
+    }
+   }
+   require(width>.959f&&fold<.287f,"canopy closing envelope");
+  }
+ }
+ require(cuts.size()>=10,"missing garment variants");
 }
 void identities(Crowd&crowd){
  Mesh a,b;
@@ -315,7 +372,7 @@ void profile(const Crowd&crowd){
 int main(int argc,char**argv){
  try{
   Crowd crowd;crowd.load();
-  motion(crowd);footing(crowd);identities(crowd);trains(crowd);
+  motion(crowd);footing(crowd);wardrobe(crowd);identities(crowd);trains(crowd);
   db.init();require(platform(crowd,db.ids.at("MOK"),false)>0,"empty MOK platform");
   for(int i=1;i<argc;i++){
    if(string(argv[i])=="--profile")profile(crowd);

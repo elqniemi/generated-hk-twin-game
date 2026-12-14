@@ -579,6 +579,9 @@ void main(){
   float grain=texture(surfaces,vec3(metric*vec2(4.4,6.1),9.)).r;
   albedo*=.88+.149*patina+.094*grain;
   rough=.46+.24*patina;
+ }else if(M>=140&&M<=147){
+  citizenFinish(M,uv,E,P,v,dist,n,albedo,rough);
+  emit=0.;
  }else if(M==136){
   quayFinish(surfaces,P,dist,n,albedo,rough,shine);
  }else if(M>=132&&M<=134){
@@ -687,6 +690,7 @@ void main(){
    float viewSky=smoothstep(-.075,.66,reflected.y)*exposed;
    vec3 indirect=mix(fromBelow*.41,fromAbove,viewSky);
    reflection+=indirect*mix(f0,vec3(.53),grazing)*(1.-rough)*(.66+.26*shine);
+   if(M==145)reflection+=fromAbove*viewSky*wet*(.076+.21*grazing);
   }
   // Distant pools follow the same lamp coordinates as the close mesh.
   // Local lights handle the walker's immediate surroundings.
@@ -758,7 +762,12 @@ void main(){
     if(span< -1.5)aperture*=lampVisibility(d,n,-2.-span);
    }
    vec3 energy=power[i].rgb*lampReach*aperture*fall*fall/(1.+.133*d2);
-   irradiance+=energy*(.112+.774*max(0.,dot(n,l)));
+   float lambert=dot(n,l);
+   irradiance+=energy*(.112+.774*max(0.,lambert));
+   // Light travels through a wet canopy; the ribs remain opaque. A
+   // weaker warm return on skin softens the terminator near shop lamps.
+   if(M==145)irradiance+=energy*(.083+.44*max(0.,-lambert));
+   if(M==142)irradiance+=energy*vec3(.053,.019,.012)*(1.-abs(lambert));
    if(rough<.86){
     // Widen the specular response for light strips at close range.
     float localRough=clamp(rough+.16/(d2+.62),.265,.87);

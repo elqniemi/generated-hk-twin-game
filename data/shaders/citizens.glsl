@@ -114,7 +114,7 @@ void citizenFinish(int material,vec2 coord,float key,vec3 world,vec3 v,float dis
   // Broad clumps remain visible after fine fibres become subpixel.
   float flow=p.x*1.12+p.z*.73+.019*sin(y*25.+p.z*22.)+.004*sin(y*37.+p.x*68.);
   float w=max(.00021,fwidth(flow));
-  float locks=sin(flow*245.)*(1.-smoothstep(.005,.013,w));
+  float locks=(noise(vec2(flow*104.,y*16.36))-.5)*2.*(1.-smoothstep(.005,.013,w));
   rough=.466;
 #ifndef TRAIL_LITE
   float strand=sin(flow*1473.+sin(flow*51.)*2.)*(1.-smoothstep(.00076,.0024,w));
@@ -155,7 +155,7 @@ void citizenFinish(int material,vec2 coord,float key,vec3 world,vec3 v,float dis
   float phaseDrop=hash(floor(cell));
   vec2 d=fract(cell)-.25-.5*vec2(phaseDrop,fract(phaseDrop*41.11));
   float bead=clear*(1.-smoothstep(.045,.191,length(d)))*step(.395,phaseDrop);
-  height=.00068*bead-.00071*rib+.00057*welt;
+  height=.00087*bead-.00071*rib+.00057*welt+.0057*crest*smoothstep(.16,.53,radius);
   rough-=.172*bead;
   a*=1.+bead*.167;
 #endif

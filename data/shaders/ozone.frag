@@ -138,6 +138,9 @@ void main(){
  }else if(M==131){
   float pulse=.5+.5*sin(P.x*5.2+P.z*.64+time*.673);
   colour*=mix(vec3(.68,.75,1.),vec3(.99,.52,1.),pulse);
+ }else if(M>=140&&M<=147){
+  citizenFinish(M,uv,E,P,v,length(eye-P),n,colour,rough);
+  coat=M==143?.076:M==146||M==147?.167:.0;
  }else if(M<16){
   vec3 tile=texture(surfaces,vec3(q*.516,float(M))).rgb;
   colour*=.656+.609*tile;

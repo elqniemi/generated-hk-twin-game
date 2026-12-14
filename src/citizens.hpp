@@ -8,6 +8,11 @@ struct Cycle {
  enum Part {Body,Tail,Bun,Fringe,Specs,Pack,Tote,Phone,Umbrella,Collar,Lap,Jacket,Bob,Tie,Short,Long,Crop,Scalp,Parts};
  enum Clip {Walk,Carry,Read,Rain,Idle,Wait,Seat,Browse,Hold,Grip,GripPhone,Clips};
  enum Color {Fixed,Skin,Hair,Top,Pants,Shoes,Trim,Bag,Strap,Cover,Rim,Outer,Lining,Eye,Colors};
+ // These material IDs are shared with data/shaders/citizens.glsl.
+ // The boot trim and upper share vertices along their welt.
+ enum Finish : u32 {Cloth=140,Twill,Flesh,Locks,Leather,Canopy,Hardware,Cornea};
+ static constexpr u32 finish[Colors]={Hardware,Flesh,Locks,Cloth,Twill,Leather,Leather,
+                                      Leather,Leather,Canopy,Hardware,Cloth,Cloth,Cornea};
  static constexpr int Bones=25;
  struct Sample {vec3 p,n,c;u8 slot,a,b;float w;vec4 shape{};};
  struct Piece {vector<Sample> samples;vector<u16> indices;};
@@ -111,7 +116,8 @@ struct Cycle {
  }
  void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,
            bool working=false,const Pose*custom=nullptr,u32 shirt=0xd34f32,
-           const anatomy::Ground*pavement=nullptr,float weight=1.f)const{
+           const anatomy::Ground*pavement=nullptr,float weight=1.f,
+           const anatomy::CanopySpace*space=nullptr)const{
   Look look(id,female);
   if(working){
    look.color[Top]=rgb(0x19191b);look.color[Pants]=rgb(0x262428);
@@ -177,12 +183,26 @@ struct Cycle {
   if(planted)anatomy::plant(pose,soles[lod],female,scale,p,*pavement,weight,contacts);
   Pose world;
   for(int j=0;j<Bones;j++)world[j]=scale*pose[j];
+  anatomy::Umbrella canopy;
+  if(clip==Rain&&space)canopy.fit(world[20],p,max(look.width,look.depth),*space);
+  // Three rest-space coordinates survive skinning without another vertex
+  // attribute. The unused emission channel stores z centred in a 2 m
+  // interval. Its index identifies the cut and fabric.
+  u32 thread=hash32(id);
+  u32 style=working||custom?15u:look.jacket?12u+thread%3u:(thread>>8)%12u;
+  float bias=1.f+2.f*float(style+(female?16u:0u));
+  if(clip==Rain){
+   float shade=smoothstep(.22f,.81f,canopy.open);
+   look.color[Skin]*=1.f-.09f*shade;look.color[Hair]*=1.f-.12f*shade;
+   look.color[Top]*=1.f-.061f*shade;look.color[Outer]*=1.f-.058f*shade;
+  }
   auto part=[&](int section){
    auto&piece=mesh[lod][section];
    u32 base=u32(m.v.size());
    for(auto&v:piece.samples){
     const auto&first=world[v.a];
-    vec3 pos=v.p;
+    vec3 pos=v.p,localNormal=v.n;
+    if(section==Umbrella&&canopy.open<1.f)canopy.shape(pos,localNormal);
     if(v.a==4){
      if(v.slot==Skin){
       pos+=look.shape*vec3(v.shape);
@@ -195,18 +215,18 @@ struct Cycle {
       pos.z-=.012f*blink;
      }
     }
-    vec3 q=first*vec4(pos,1),n=mat3(first)*v.n;
+    vec3 q=first*vec4(pos,1),n=mat3(first)*localNormal;
     if(v.w>0){
      const auto&second=world[v.b];
      q+=(second*vec4(pos,1)-q)*v.w;
-     n+=(mat3(second)*v.n-n)*v.w;
+     n+=(mat3(second)*localNormal-n)*v.w;
     }
     // Match Vertex packing directly. Avoid six rounded GLM conversions
     // and material construction in the inner loop.
     auto bytes=[](vec3 x){return u32(x.r)|(u32(x.g)<<8)|(u32(x.b)<<16);};
     u32 normal=bytes(unit(n,Y)*127.f+128.5f)^0x808080u;
-    u32 tint=bytes(min(v.c*look.color[v.slot],vec3(255))+.5f)|(u32(PLAIN)<<24);
-    m.v.push_back({p+q,{0,0},normal,tint,0});
+    u32 tint=bytes(min(v.c*look.color[v.slot],vec3(255))+.5f)|(finish[v.slot]<<24);
+    m.v.push_back({p+q,vec2(v.p),normal,tint,v.p.z-bias});
    }
    auto start=m.idx.size();
    m.idx.resize(start+piece.indices.size());
@@ -278,15 +298,27 @@ struct Crowd {
   }
  }
  static int level(float distance){return distance<4.8f?0:distance<13.f?1:2;}
+ struct Outfit {
+  bool female=false;
+  Cycle::Clip clip=Cycle::Walk;
+  Outfit()=default;
+  Outfit(u32 id,bool wet){
+   RNG rng(id+719);
+   female=rng.yes(.5f);
+   int kind=rng.i(10);
+   clip=wet&&rng.yes(.72f)?Cycle::Rain:kind<2?Cycle::Carry:kind<4?Cycle::Read:Cycle::Walk;
+  }
+ };
  void walker(Mesh&m,vec3 p,vec3 d,float distance,float t,u32 id,bool wet,
              const anatomy::Ground*pavement=nullptr)const{
-  RNG rng(id+719);
-  bool female=rng.yes(.5f);
-  int kind=rng.i(10);
-  auto clip=wet&&rng.yes(.72f)?Cycle::Rain:kind<2?Cycle::Carry:kind<4?Cycle::Read:Cycle::Walk;
+  walker(m,p,d,distance,t,id,Outfit(id,wet),pavement,nullptr);
+ }
+ void walker(Mesh&m,vec3 p,vec3 d,float distance,float t,u32 id,Outfit outfit,
+             const anatomy::Ground*pavement,const anatomy::CanopySpace*space)const{
+  bool female=outfit.female;
   if(pavement)d=unit(horiz(d),Z);
   float support=pavement?1.f-smoothstep(8.81f,12.71f,distance):0.f;
-  people[female].draw(m,p,{out(d),Y,d},2*t,id,female,level(distance),clip,0,false,nullptr,0,pavement,support);
+  people[female].draw(m,p,{out(d),Y,d},2*t,id,female,level(distance),outfit.clip,0,false,nullptr,0,pavement,support,space);
  }
  void idle(Mesh&m,vec3 p,vec3 d,float distance,float seconds,u32 id,bool allowPhone=true)const{
   RNG rng(id+719);

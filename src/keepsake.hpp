@@ -150,10 +150,12 @@ struct Stock:Site {
  Mesh penumbra()const{
   Mesh m;
   if(deck){
-   // Match the footprint of the existing window-seat cushion. Its
-   // plain upholstery needs a little fibre at this working distance.
+   // The print bridges three timber slats. Follow the seat direction
+   // even with the print turned. Keep the 5 mm air gaps and the
+   // bevels clear of the shadow projected onto the horizontal faces.
    auto q=transpose(paper())*axes;
-   m.rect(Y*.000104f,q[0]*.4058f,-q[2]*.4468f,{0xffffff,3});
+   for(int i=-1;i<=1;i++)
+    m.rect(Y*.000104f+q[0]*(.064f*i),q[0]*.0514f,-q[2]*.147f,{0xffffff,3});
   }else{
    vec2 margin=.015f/size;
    m.rect(Y*.000104f,X*(size.x+.03f),-Z*(size.y+.03f),{0xffffff,3},-margin,vec2(1)+margin);
@@ -187,7 +189,7 @@ in float radius;
 flat in int kind;
 uniform sampler2DArray photos;
 uniform vec3 lens;
-uniform bool deck,cushion;
+uniform bool deck;
 uniform vec2 size;
 out vec4 frag;
 float grain(vec2 cell){
@@ -225,25 +227,6 @@ void main(){
   float shadow=.423*(1.-smoothstep(-softness,softness*2.,outside));
   shadow+=.124*(1.-smoothstep(-.004,.0076,outside));
   vec3 penumbra=vec3(.051,.035,.032);
-  if(cushion){
-   vec2 seat=(uv-.5)*vec2(.4058,.4468);
-   vec2 dUV=.5-abs(uv-.5);
-   float seam=min(.4058*dUV.x,.4468*dUV.y);
-   float pixel=max(.00001,length(fwidth(seat)));
-   vec2 q=seat*vec2(902.,737.);
-   float weave=sin(q.x*6.283)*cos(q.y*3.142)+.6*cos(q.y*6.283);
-   float grain1=grain(floor(q))-.5;
-   float grain2=grain(floor(q*2.7))-.5;
-   float groove=1.-smoothstep(.00068,.00129+pixel,abs(seam-.0084));
-   float seamGlow=1.-smoothstep(.0006,.0023+pixel,abs(seam-.0117));
-   float surface=(.015*weave+.035*grain1)*(1.-smoothstep(.00034,.00094,pixel));
-   surface+=.049*grain2*(1.-smoothstep(.0002,.00052,pixel));
-   surface+=.075*seamGlow-.173*groove-.071*(1.-smoothstep(.0,.004,seam));
-   float fibre=clamp(abs(surface),0.,1.);
-   vec3 tint=surface<0.?vec3(.124,.077,.032):vec3(1.,.928,.81);
-   float opacity=shadow+fibre*(1.-shadow);
-   frag=vec4(mix(tint,penumbra,shadow/max(.0001,opacity)),opacity);return;
-  }
   frag=vec4(penumbra,shadow);return;
  }
  vec3 normal=normalize(n),view=normalize(lens-p);
@@ -357,13 +340,13 @@ inline void draw(Renderer&r,Shot shot,const mat4&vessel=mat4(1),
  auto&pose=detail::pose;
  if(pose.shot==shot&&pose.eye==r.cam.eye&&pose.vessel==vessel)
   center=pose.relative;
- // The fastest cabin model has only the varnished bench beneath the cushion.
+ // Fast uses the same slat centres, with a shallower bench.
  if(site.deck&&!r.quality)center-=basis[1]*.0295f;
  mat4 placement(basis);placement[3]=vec4(center,1);
  auto&program=item.program;
  program.use();program.set("vp",r.cam.vp);program.set("placement",placement);
  program.set("lens",transpose(basis)*(-center));
- program.set("deck",int(site.deck));program.set("cushion",int(site.deck&&r.quality));
+ program.set("deck",int(site.deck));
  program.set("size",site.size);program.set("photos",15);
  glEnable(GL_DEPTH_TEST);glEnable(GL_BLEND);glDepthMask(GL_FALSE);
  glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);

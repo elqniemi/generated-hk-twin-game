@@ -87,6 +87,19 @@ void photographs(){
   auto m=paper.print();
   check(m.idx.size()>4200*3&&m.idx.size()<6800*3,"print geometry changed");
   for(auto j:m.idx)check(j<m.v.size(),"invalid photographic mesh");
+  if(paper.deck){
+   auto mesh=paper.penumbra();
+   auto toSeat=transpose(paper.axes)*paper.paper();
+   check(mesh.idx.size()==18,"shadow should contact three slats");
+   for(size_t j=0;j<mesh.idx.size();j+=3){
+    int slat=0;
+    for(int k=0;k<3;k++){
+     vec3 q=toSeat*mesh.v.at(mesh.idx[j+k]).pos;
+     if(!k)slat=int(round(q.x/.064f));
+     check(abs(slat)<=1&&abs(q.x-.064f*slat)<.0258f,"shadow spans the air gap");
+    }
+   }
+  }
   mat4 f=shot==keepsake::Shot::Ferry?mat4(vec4(Z,0),vec4(Y,0),vec4(X,0),vec4(493,1,2861,1)):mat4(1);
   auto center=vec3(f*vec4(paper.center,1));
   vec3 last{};Camera cam;

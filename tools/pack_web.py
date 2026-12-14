@@ -26,35 +26,61 @@ def combine(source, dest):
     tmp=dest.with_suffix('.tmp')
     with tmp.open('w',encoding='utf-8') as out:
         out.write(intro)
+        # Decode while the browser is still parsing. Holding a NodeList of
+        # all Base64 tags keeps the entire encoded world alive until the last
+        # byte has been copied. Each short script consumes only its sibling.
+        out.write('''<script>
+function harbourPacket(size,tag){
+ const bytes=new Uint8Array(size);
+ let ptr=0;
+ return {
+  read(block){
+   const text=block.textContent;
+   block.remove();
+   if(bytes.setFromBase64){
+    const part=bytes.subarray(ptr).setFromBase64(text);
+    if(part.read!==text.length)throw Error('World block exceeds advertised size');
+    ptr+=part.written;
+   }else if(Uint8Array.fromBase64){
+    const part=Uint8Array.fromBase64(text);
+    bytes.set(part,ptr);ptr+=part.length;
+   }else{
+    const part=atob(text);
+    for(let i=0;i<part.length;++i)bytes[ptr++]=part.charCodeAt(i);
+   }
+   if(tag==='data'&&!failed){
+    progress(.94*ptr/size);
+    statusText.textContent='Loading Hong Kong · '+Math.round(ptr/1e6)+' / '+Math.round(size/1e6)+' MB';
+   }
+  },
+  finish(){
+   if(ptr!==size)throw Error('Incomplete '+tag+' file');
+   return bytes;
+  }
+ };
+}
+let harbourInput,harbourData;
+</script>
+''')
         for tag in ('data','wasm'):
             filename=source/('harbour.'+tag)
+            size=filename.stat().st_size
+            out.write(f"<script>harbourInput=harbourPacket({size},'{tag}')</script>\n")
             with filename.open('rb') as binary:
                 while data:=binary.read(3*1024*1024):
                     out.write('<script type="application/octet-stream" class="pack-'+tag+'">')
                     out.write(base64.b64encode(data).decode('ascii'))
-                    out.write('</script>\n')
+                    out.write('</script><script>harbourInput.read(document.currentScript.previousElementSibling)</script>\n')
+            target='harbourData' if tag=='data' else 'Module.wasmBinary'
+            out.write(f'<script>{target}=harbourInput.finish();harbourInput=null</script>\n')
         out.write('''<script>
-function unpackHarbour(tag,size){
- const packet=new Uint8Array(size);
- let ptr=0;
- for(const block of document.querySelectorAll('.pack-'+tag)){
-  const text=block.textContent;
-  if(Uint8Array.fromBase64){
-   const chunk=Uint8Array.fromBase64(text);
-   packet.set(chunk,ptr);ptr+=chunk.length;
-  }else{
-   const chunk=atob(text);
-   for(let j=0;j<chunk.length;j++)packet[ptr++]=chunk.charCodeAt(j);
-  }
-  block.remove();
- }
- if(ptr!==size)throw new Error('Incomplete world file');
- return packet;
-}
+Module.getPreloadedPackage=function(name,size){
+ if(harbourData.byteLength!==size)throw Error('World size mismatch');
+ const result=harbourData.buffer;
+ harbourData=null;
+ return result;
+};
 ''')
-        wasm_size=(source/'harbour.wasm').stat().st_size
-        out.write("Module.wasmBinary=unpackHarbour('wasm',"+str(wasm_size)+");\n")
-        out.write("Module.getPreloadedPackage=function(name,size){return unpackHarbour('data',size).buffer};\n")
         out.write('</script>\n<script>')
         out.write(js.replace('</script','<\\/script'))
         out.write('</script>\n')

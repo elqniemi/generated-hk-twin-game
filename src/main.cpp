@@ -958,6 +958,7 @@ struct Harbour: Explore {
   if(options.batch())glFinish();
   if(frame==0&&options.batch())std::cerr<<r.triangles<<" triangles, "<<r.draws<<" draws, GL "<<glGetError()<<", first frame "<<(glfwGetTime()-now)*1000<<" ms\n";
 #ifndef __EMSCRIPTEN__
+  if(frame==0&&options.batch()&&std::getenv("HARBOUR_MESH_STATS"))GPU::report();
   if(record.shooting)record.photo(r,ui);
   if(record.active()){
    record.write(r,sound);

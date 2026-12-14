@@ -362,6 +362,7 @@ struct Renderer{
    configureMaterial();
   }
   filterMaterials();
+  if(profile){prevStamp=0;lastTriangles=triangles=0;}
   mark("start");
   if(weather!=skyIndex){
    skyIndex=weather;loadTexture(12,"sky"+to_string(weather==5?3:weather)+".jpg");

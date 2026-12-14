@@ -139,17 +139,64 @@ struct Mesh{
  }
 };
 #include "visibility.hpp"
+
+// Most shop signs, panels, pavement strips and labels share a single
+// topology. A VAO can use a prefix of one immutable index buffer for all
+// of them. A different winding or a pane interleaved with solid geometry
+// must preserve the generator's exact ordering instead.
+struct MeshElements {
+ enum Layout {Shared,Short,Wide};
+ static const vector<u16>& quads(){
+  static const vector<u16> sequence=[]{
+   vector<u16> out;out.reserve(4096*6);
+   for(int i=0;i<4096;i++)for(int j:{0,1,2,0,2,3})out.push_back(u16(4*i+j));
+   return out;
+  }();
+  return sequence;
+ }
+ static Layout layout(const Mesh&m){
+  // WebGL 2 reserves 0xffff for primitive restart.
+  if(m.v.size()>65535)return Wide;
+  size_t count=m.idx.size()+m.transparent.size();
+  if(count&&count<=quads().size()&&count%6==0&&m.v.size()==count/6*4&&
+     std::equal(m.idx.begin(),m.idx.end(),quads().begin())&&
+     std::equal(m.transparent.begin(),m.transparent.end(),quads().begin()+m.idx.size()))return Shared;
+  return Short;
+ }
+ static void narrow(const Mesh&m,vector<u16>&out){
+  out.resize(m.idx.size()+m.transparent.size());
+  auto end=std::copy(m.idx.begin(),m.idx.end(),out.begin());
+  std::copy(m.transparent.begin(),m.transparent.end(),end);
+ }
+};
 struct GPU{
  PacketList packets;
  static inline GLuint clipIndices=0,clipInstances=0,clipVao=0;
+#ifndef __EMSCRIPTEN__
+ // Cumulative upload traffic through this class, excluding transient
+ // visibility lists, mirrors and the shared instance cube.
+ static inline size_t indexSource=0,indexSent=0,meshes=0,objects=0;
+ static void report(){
+  std::cerr<<"Index uploads "<<indexSent<<" of "<<indexSource<<" bytes, "
+           <<objects<<" GL objects for "<<meshes<<" meshes\n";
+ }
+#endif
  GLuint vao=0,vbo=0,ibo=0,inst=0,boxvao=0;
  int indices=0,cubes=0,panes=0;
- static inline GLuint unitVBO=0,unitIBO=0;
+ MeshElements::Layout layout=MeshElements::Wide;
+ static inline GLuint unitVBO=0,unitIBO=0,quadIBO=0;
+ GLenum indexType()const{return layout==MeshElements::Wide?GL_UNSIGNED_INT:GL_UNSIGNED_SHORT;}
+ GLuint indexBuffer()const{return layout==MeshElements::Shared?quadIBO:ibo;}
  GPU()=default;GPU(const GPU&)=delete;GPU&operator=(const GPU&)=delete;
  ~GPU(){release();}
  void release(){
   if(!vao)return;
-  glDeleteBuffers(1,&vbo);glDeleteBuffers(1,&ibo);glDeleteBuffers(1,&inst);glDeleteVertexArrays(1,&vao);glDeleteVertexArrays(1,&boxvao);vao=0;
+  if(vbo)glDeleteBuffers(1,&vbo);
+  if(ibo)glDeleteBuffers(1,&ibo);
+  if(inst)glDeleteBuffers(1,&inst);
+  if(boxvao)glDeleteVertexArrays(1,&boxvao);
+  glDeleteVertexArrays(1,&vao);vao=vbo=ibo=inst=boxvao=0;
+  indices=cubes=panes=0;
  }
  static void attr(int loc,int size,GLenum type,int stride,size_t offset,int divisor=0){
   glEnableVertexAttribArray(loc);glVertexAttribPointer(loc,size,type,type==GL_FLOAT?GL_FALSE:GL_TRUE,stride,(void*)offset);
@@ -171,56 +218,82 @@ struct GPU{
  }
  void upload(const Mesh&m,GLenum usage=GL_STATIC_DRAW){
   if(usage==GL_STATIC_DRAW)packets.build(m);
-  if(!vao){
-   glGenVertexArrays(1,&vao);glGenBuffers(1,&vbo);glGenBuffers(1,&ibo);
-   glBindVertexArray(vao);if(!unitVBO)initBox();setup(vbo,ibo);
+#ifndef __EMSCRIPTEN__
+  meshes+=!vao;objects+=!vao;
+#endif
+  if(!vao)glGenVertexArrays(1,&vao);
+  indices=m.idx.size();cubes=m.boxes.size();panes=m.transparent.size();
+  if(cubes&&!boxvao){
+#ifndef __EMSCRIPTEN__
+   objects+=2;
+#endif
+   if(!unitVBO){glBindVertexArray(vao);initBox();}
    glGenVertexArrays(1,&boxvao);glBindVertexArray(boxvao);setup(unitVBO,unitIBO);
    glGenBuffers(1,&inst);glBindBuffer(GL_ARRAY_BUFFER,inst);
    for(int i=0;i<4;i++)attr(i+5,3,GL_FLOAT,sizeof(Instance),12*i,1);
    attr(9,4,GL_UNSIGNED_BYTE,sizeof(Instance),48,1);attr(10,1,GL_FLOAT,sizeof(Instance),52,1);
   }
-  glBindVertexArray(vao);
-  indices=m.idx.size();cubes=m.boxes.size();panes=m.transparent.size();
   if(indices||panes){
+   glBindVertexArray(vao);
+   layout=MeshElements::layout(m);
+#ifndef __EMSCRIPTEN__
+   size_t n=size_t(indices)+size_t(panes);
+   indexSource+=n*sizeof(u32);
+   indexSent+=layout==MeshElements::Shared?(!quadIBO?MeshElements::quads().size()*sizeof(u16):0):
+              n*(layout==MeshElements::Short?sizeof(u16):sizeof(u32));
+   objects+=!vbo+(layout==MeshElements::Shared?!quadIBO:!ibo);
+#endif
+   if(layout==MeshElements::Shared){
+    if(!quadIBO){
+     auto&seq=MeshElements::quads();
+     glGenBuffers(1,&quadIBO);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,quadIBO);
+     glBufferData(GL_ELEMENT_ARRAY_BUFFER,seq.size()*sizeof(u16),seq.data(),GL_STATIC_DRAW);
+    }
+   }else if(!ibo)glGenBuffers(1,&ibo);
+   if(!vbo){glGenBuffers(1,&vbo);setup(vbo,indexBuffer());}
+   else glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indexBuffer());
    glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,m.v.size()*sizeof(Vertex),m.v.data(),usage);
-   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
-   if(panes){
+   if(layout==MeshElements::Short){
+    static vector<u16> scratch;
+    MeshElements::narrow(m,scratch);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,scratch.size()*sizeof(u16),scratch.data(),usage);
+   }else if(layout==MeshElements::Wide&&panes){
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,(indices+panes)*4,nullptr,usage);
     if(indices)glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,0,indices*4,m.idx.data());
     glBufferSubData(GL_ELEMENT_ARRAY_BUFFER,indices*4,panes*4,m.transparent.data());
-   }else glBufferData(GL_ELEMENT_ARRAY_BUFFER,indices*4,m.idx.data(),usage);
+   }else if(layout==MeshElements::Wide)glBufferData(GL_ELEMENT_ARRAY_BUFFER,indices*4,m.idx.data(),usage);
   }
   if(cubes){glBindBuffer(GL_ARRAY_BUFFER,inst);glBufferData(GL_ARRAY_BUFFER,cubes*sizeof(Instance),m.boxes.data(),usage);}
   glBindVertexArray(0);
  }
  void glass()const{
-  glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,panes,GL_UNSIGNED_INT,reinterpret_cast<void*>(size_t(indices)*4));
+  size_t offset=size_t(indices)*(layout==MeshElements::Wide?sizeof(u32):sizeof(u16));
+  glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,panes,indexType(),reinterpret_cast<void*>(offset));
  }
  template<class Camera> int drawVisible(int u,const Camera&c)const{
   static vector<u32> elements;
   static vector<Instance> boxes;
-  if(!clipVao){
-   glGenVertexArrays(1,&clipVao);
-   glBindVertexArray(clipVao);setup(unitVBO,unitIBO);
-   glGenBuffers(1,&clipIndices);glGenBuffers(1,&clipInstances);
-   glBindBuffer(GL_ARRAY_BUFFER,clipInstances);
-   for(int i=0;i<4;i++)attr(i+5,3,GL_FLOAT,sizeof(Instance),12*i,1);
-   attr(9,4,GL_UNSIGNED_BYTE,sizeof(Instance),48,1);attr(10,1,GL_FLOAT,sizeof(Instance),52,1);
-  }
   int count=packets.elements.empty()?indices:packets.trim(c,elements);
   if(count){
    glUniform1i(u,0);glBindVertexArray(vao);
    if(count<indices){
+    if(!clipIndices)glGenBuffers(1,&clipIndices);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,clipIndices);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER,count*4,elements.data(),GL_STREAM_DRAW);
    }
-   glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_INT,nullptr);
-   if(count<indices)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ibo);
+   glDrawElements(GL_TRIANGLES,count,count<indices?GL_UNSIGNED_INT:indexType(),nullptr);
+   if(count<indices)glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indexBuffer());
   }
   int number=packets.boxes.empty()?cubes:packets.instances(c,boxes);
   if(number){
    glEnable(GL_CULL_FACE);glUniform1i(u,1);
    if(number<cubes){
+    if(!clipVao){
+     glGenVertexArrays(1,&clipVao);glBindVertexArray(clipVao);setup(unitVBO,unitIBO);
+     glGenBuffers(1,&clipInstances);glBindBuffer(GL_ARRAY_BUFFER,clipInstances);
+     for(int i=0;i<4;i++)attr(i+5,3,GL_FLOAT,sizeof(Instance),12*i,1);
+     attr(9,4,GL_UNSIGNED_BYTE,sizeof(Instance),48,1);attr(10,1,GL_FLOAT,sizeof(Instance),52,1);
+    }
     glBindVertexArray(clipVao);glBindBuffer(GL_ARRAY_BUFFER,clipInstances);
     glBufferData(GL_ARRAY_BUFFER,number*sizeof(Instance),boxes.data(),GL_STREAM_DRAW);
    }else glBindVertexArray(boxvao);
@@ -230,7 +303,7 @@ struct GPU{
   return count/3+12*number;
  }
  int draw(int u)const{
-  if(indices){if(u>=0)glUniform1i(u,0);glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,indices,GL_UNSIGNED_INT,nullptr);}
+  if(indices){if(u>=0)glUniform1i(u,0);glBindVertexArray(vao);glDrawElements(GL_TRIANGLES,indices,indexType(),nullptr);}
   if(cubes){
    glEnable(GL_CULL_FACE);glUniform1i(u,1);glBindVertexArray(boxvao);
    glDrawElementsInstanced(GL_TRIANGLES,36,GL_UNSIGNED_INT,nullptr,cubes);glDisable(GL_CULL_FACE);

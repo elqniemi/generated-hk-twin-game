@@ -186,3 +186,42 @@ vec3 civicLights(vec3 P,vec3 n,vec3 view,float code,inout vec3 albedo,inout floa
  }
  return light*(night*night);
 }
+
+// Pier 7. Fit the overlapping beams of the glass canopy floods and the
+// cornice downlights on the shell itself. No additional per-frame lights.
+void arcadeFinish(vec3 P,vec3 n,float dist,inout vec3 colour,inout float energy){
+ vec2 p=P.xz-vec2(-327.31,3617.25);
+ vec2 axis=vec2(.92388,.3826834),street=vec2(-axis.y,axis.x);
+ float x=dot(p,axis),z=dot(p,street),w=abs(x),h=P.y;
+ float gable=1.-smoothstep(4.99,5.46,w);
+ float cornice=17.42+2.55*gable;
+ float dy=cornice-h;
+ if(dist<85.){
+  vec2 st=abs(n.y)>.65?vec2(x,z):vec2(dot(p,n.zx*vec2(1.,-1.)),h);
+  float pores=noise(st*19.)-.5;
+  float runoff=noise(st*vec2(5.,.66));
+  float drip=exp(-abs(dy)*.69);
+  colour*=1.+pores*.084*(1.-smoothstep(9.,44.,dist))-.083*runoff*drip;
+ }
+ float gain=energy*(1.-smoothstep(.06,.68,day));
+ energy=.017;
+ if(gain<=0.)return;
+ // Warm light comes up from the street canopy. Downlights on the
+ // harbour face are cooler and a little brighter at the parapet.
+ float front=smoothstep(8.47,9.42,abs(z))*(1.-smoothstep(14.55,14.89,w));
+ float dx=mod(x+1.77,3.54)-1.77;
+ float u=max(.0,h-9.);
+ float cone=exp(-dx*dx/(1.03+.132*u*u));
+ float up=(.27+.77*cone)/(1.+.017*u*u);
+ float b=mod(x+1.21,2.42)-1.21;
+ float down=(.39+.74*exp(-b*b/(.56+.087*dy*dy)))/(1.+.128*dy*dy);
+ float face=(z>0.?.73*up+.65*down:.49*up+.97*down);
+ float wall=front*smoothstep(8.9,10.36,h)*(1.-smoothstep(cornice,cornice+.4,h));
+ float pillar=front*(1.-smoothstep(7.7,10.,h))*(.15+.37*exp(-abs(h-6.32)));
+ float tower=smoothstep(19.9,20.86,h)*(1.-smoothstep(2.65,3.2,max(w,abs(z))));
+ float gallery=.066+.104*exp(-abs(h-15.73))+.053*exp(-abs(h-11.42));
+ float wash=gallery+face*wall+pillar+tower*(.49+.39*exp(-abs(h-22.58)));
+ vec3 lamp=mix(vec3(1.,.945,.862),vec3(.891,.979,1.),z>0.?tower*.8:.69);
+ colour*=mix(vec3(1.),lamp,min(1.,gain));
+ energy+=gain*wash*(.71+.29*abs(dot(n.xz,street))+.16*max(.0,-n.y));
+}

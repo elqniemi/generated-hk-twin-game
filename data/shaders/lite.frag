@@ -191,6 +191,8 @@ void main(){
    a*=(1.-.245*wet-.14*puddle)*(.78+.46*scan);
    shine=wet*(.073+.394*puddle);
   }
+ }else if(M==106){
+  arcadeFinish(P,n,dist,a,emit);
  }else if(M>=140&&M<=147){
   float rough=.82;
   citizenFinish(M,uv,E,P,v,dist,n,a,rough);

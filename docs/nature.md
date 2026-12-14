@@ -2,13 +2,23 @@
 
 ## Terrain and planting
 
-Rebuild the native game when changing `src/nature.hpp`. Ship `data/nature.jpg`, `data/nature.glsl`, `data/nature.hk` and the shared `data/scenery.hk`. The two world shaders bind the same atlas. Materials 34–38 cover leaves, bark, trail, granite and regional soil. The solar pass reads blue coverage for leaf shadows. No new uniforms or texture units are required.
+Rebuild the native game when changing `src/nature.hpp`. Ship `data/nature.jpg`, `data/nature.glsl`, `data/trails.glsl`, `data/materials/`, `data/nature.hk` and the shared `data/scenery.hk`. The two world shaders bind the same atlas. Materials 34–38 cover leaves, bark, trail, granite and regional soil. The solar pass reads blue coverage for leaf shadows. No new uniforms or texture units are required.
 
 The 5 m habitat grid follows the terrain mesh. Each 160 m tile includes a one-sample border. The game keys each grove to its map position and world seed, so tile loading order does not affect the trees. The park layer can supply measured height, crown span and trunk radius. Nearby trees use tapered rings along curved stems, forks and roots. Taller trees on downhill openings reach over the trail. The leaves grow in twisted, sometimes folded clusters with a stem anchored at the base. Ferns and broad leaves bend along separate midribs. Ridge silhouettes use fewer branches. A tiled image of overlapping crowns takes over on the ground as the understorey disappears.
 
 The trail overlay follows the same terrain triangles and interpolated normals as the hills. At mapped junctions the middle of the dirt tread rises about 24 mm above its edges so that the two worn surfaces meet. Weathering uses continuous world coordinates. On High, steep banks use a vertical texture projection and a mix of stone, moss, soil and litter. Small plants and loose stones use the existing close-range culling groups. Larger plants and trail fixtures use 32 m groups.
 
 The mapped contour walk at Lugard Road follows the sampled hillside. For OSM way 776756376 the live tile keeps the original bridge tag and coordinates, but clears the separate elevated walking profile once the contour path is built. This prevents a second deck above the lookout. The survey layer supplies the railings at the lookout. With `HARBOUR_NO_SURVEY` set, only the steeper sections receive procedural railings.
+
+## Walking surfaces
+
+The map retains 7,533 surface observations in a sorted index inside `nature.hk`. The rendering layer reads these independently of the route profile. Concrete has metre-spaced expansion joints, plates have cut seams, and ordinary pavers, flagstones, setts, asphalt and timber have their own finishes. A gravel or dirt tag sets the mix of loose stone and compacted earth. An untagged hiking track uses its existing route classification. Surveyed footpaths retain priority over inferred paving where both are present.
+
+The two trail scans and their normal and roughness maps share the existing material arrays. Their world-space projections turn at different angles, so the gravel bed continues through a fork. The shoulder feathers into the woodland. Moss, fallen leaves, exposed aggregate and water darken the foot of the bank. Fast skips the extra normal samples and fine litter.
+
+The tops and fronts of steps use distance from the nosing in metres. Hillside flights have worn, rounded-looking edges, grip grooves and damp margins. Sheltered urban flights keep their safety strips. Tread height comes from the same geometry used for walking. A short contact pulse follows each rise or descent independently of ordinary gait and fades with the camera sway setting.
+
+Run `python3 tools/nature.py --finishes` to update just the surface table on a released terrain snapshot. A full rebuild also reclassifies the trails against the active terrain. Use `python3 tools/materials.py` for the scanned surfaces. `harbour_trail_grade` checks mapped finishes, mitred joints, crossfall, road preservation and physical support. `harbour_camera_motion` climbs the flight east of Sir Cecil’s Ride at both walking and jogging pace.
 
 ## Route clearance
 
@@ -117,7 +127,11 @@ The map tool uses NumPy, pyproj, Shapely 2.1, rasterio, osmium and Pillow. It ca
 | Source | Creator | In-game use |
 |---|---|---|
 | [Japanese Camphor Bark](https://polyhaven.com/a/japanese_camphor_bark) | Charlotte Baglioni | Bark and timber |
-| [Rocky Trail](https://polyhaven.com/a/rocky_trail) | Amal Kumar | Worn tread |
+| [Rocky Trail](https://polyhaven.com/a/rocky_trail) | Amal Kumar | Broken stone on hiking paths |
+| [Rocky Trail 02](https://polyhaven.com/a/rocky_trail_02) | Amal Kumar | Compacted earth and small gravel |
+| [Gravel Concrete 04](https://polyhaven.com/a/gravel_concrete_04) | Dimitrios Savva | Treads, risers and concrete |
+| [Grey Stone Path](https://polyhaven.com/a/grey_stone_path) | Amal Kumar | Irregular stone |
+| [Cobblestone Floor 05](https://polyhaven.com/a/cobblestone_floor_05) | Rob Tuytel | Setts and cobbled sections |
 | [Mossy Rock](https://polyhaven.com/a/mossy_rock) | Rob Tuytel | Granite, lichen and moss |
 | [Stony Dirt Path](https://polyhaven.com/a/stony_dirt_path) | eye-candy.xyz | Soil with generated twigs and leaf litter |
 
@@ -125,4 +139,4 @@ The 2048 × 2048 RGB atlas contains sixteen 512 px cells. Eleven original, seede
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. Nature data uses land-cover polygons, way surfaces and furniture from the shared 2026-12-12 extract. Preserve the project's Hong Kong Lands Department attribution for terrain, buildings and the 3D-BIT00 landmark.
 
-Unsurveyed tree positions within mapped cover, species, ground scatter, stair treads, roadside railings and sign designs are procedural. The trailhead direction boards illustrate mapped routes. Mapped distance posts retain their actual references. Steps visually follow the walking surface. Terrain and existing street collision govern travel, so props do not obstruct movement. The [Lions Pavilion](https://thingstodoinhk.com/article/the-lions-pavilion) is an approximation of LandsD block 1103118632. The tower uses the existing surveyed skyline asset, which stops at 397 m, plus a generated foundation. No new transport service or navigation graph is introduced.
+Unsurveyed tree positions within mapped cover, species, ground scatter, stair treads, roadside railings and sign designs are procedural. The trailhead direction boards illustrate mapped routes. Mapped distance posts retain their actual references. Hillside stair collision follows the individual tread tops. Vegetation and small surface litter remain decorative. The [Lions Pavilion](https://thingstodoinhk.com/article/the-lions-pavilion) is an approximation of LandsD block 1103118632. The tower uses the existing surveyed skyline asset, which stops at 397 m, plus a generated foundation. No new transport service or navigation graph is introduced.

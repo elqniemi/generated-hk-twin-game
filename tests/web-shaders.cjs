@@ -10,7 +10,8 @@ const programs=readdirSync(join(data,'shaders')).filter(s=>s.endsWith('.frag')).
  const vs=/^(lite|world|cafe|cafe_depth)\./.test(name)?'world.vert':/^(rain|ui|solar)\./.test(name)?name.replace('.frag','.vert'):'full.vert'
  let extra='const float cameraFar=12800.;\n'
  if(!['ui.frag','solar.frag'].includes(name))extra+=shader('shaders/common.glsl')
- if(['lite.frag','world.frag'].includes(name))extra+=['nature.glsl','fitout.glsl','station_mask.glsl'].map(shader).join('')
+ if(name==='lite.frag')extra+='#define TRAIL_LITE\n'
+ if(['lite.frag','world.frag'].includes(name))extra+=['trails.glsl','nature.glsl','fitout.glsl','station_mask.glsl'].map(shader).join('')
  if(name==='world.frag')extra+=shader('facade.glsl')
  return {name,vs:version+shader('shaders/'+vs),fs:version+extra+shader('shaders/'+name)}
 })

@@ -117,7 +117,7 @@ void stair(Mesh&m,vec3 a,vec3 b,float w,bool escalator,bool tunnel=false){
  if(t>.85f){m.quad(a-r*w*.5f,a+r*w*.5f,b+r*w*.5f,b-r*w*.5f,{0xadb6b8,SLAB},{0,0},{w*.4f,l*.4f});}
  else for(int i=0;i<steps;i++){
   vec3 c=mix(a,b,(i+.5f)/steps)+Y*(h/steps*.5f);
-  m.box(c-Y*.12f,r,w,.235f,t+.012f,escalator?Paint(0x545e64,METAL):Paint(0xbbbdbb,STONE));
+  m.box(c-Y*.12f,h<0?-r:r,w,.235f,t+.012f,escalator?Paint(0x545e64,METAL):Paint(0xbbbdbb,URBAN_TREAD));
   m.box(c-Y*.01f-d*(t*.5f-.018f),r,w,.028f,.037f,escalator||i==0||i==steps-1?Paint(0xe8c339):Paint(0x454a4e));
  }
  for(int s:{-1,1}){

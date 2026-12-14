@@ -4,7 +4,7 @@ in float E;
 flat in int M;
 uniform bool transformed;
 out vec4 frag;
-uniform sampler2DArray surfaces,details,lampField;
+uniform sampler2DArray lampField;
 float streetGlow(vec2 p){
  vec2 a=p/65536.+.5,b=(p-vec2(960.))/12288.+.5,c=(p-vec2(256.,2992.))/4096.+.5;
  float fb=1.-smoothstep(.41,.498,max(abs(b.x-.5),abs(b.y-.5)));
@@ -397,6 +397,9 @@ void main(){
    n=normalize(n*vec3(.69,.86,.69)+vec3(0.,.36,0.));
    albedo*=vec3(.915,1.052,.96);
   }
+ }else if(M>=90&&M<=104){
+  walkingSurface(M,uv,P,-E,dist,exterior?wet:0.,n,albedo,rough,shine);
+  emit=max(0.,E);
  }else if(M==60){
   vec2 ground=P.xz;
   float grain=texture(surfaces,vec3(ground*.65,11.)).r;

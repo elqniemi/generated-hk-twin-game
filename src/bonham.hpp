@@ -108,7 +108,7 @@ inline void pavilion(Mesh&m,const Threshold&t){
   float y=(t.ground-p.y)*j/count+.017f;
   float h=y-min(0.f,t.ground-p.y)+.94f;
   box(0,y-h*.5f,(a+b)*.5f,t.width+.14f,h,b-a,base);
-  box(0,y+.021f,(a+b)*.5f,t.width+.14f,.041f,b-a-.002f,Paint(j%2?0xa9a69a:0xb1b1a7,STONE));
+  box(0,y+.021f,(a+b)*.5f,t.width+.14f,.041f,b-a-.002f,Paint(j%2?0xa9a69a:0xb1b1a7,URBAN_TREAD));
   box(0,y+.046f,b-.048f,t.width+.11f,.007f,.044f,j<1||j==count-1?Paint(0xf0c345):slate);
   for(int z=-7;z<=7;z++)box(z*1.1f,y+.043f,(a+b)*.5f,.009f,.005f,b-a,slate);
  }

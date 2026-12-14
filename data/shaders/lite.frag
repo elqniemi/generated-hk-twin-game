@@ -6,7 +6,6 @@ in float E;
 flat in int M;
 uniform bool transformed;
 out vec4 frag;
-uniform sampler2DArray surfaces;
 uniform sampler2D letters,windows,landmark,landscape;
 uniform sampler2DArray frontage;
 uniform float inner;
@@ -106,6 +105,10 @@ void main(){
   a=mix(a,vec3(.083,.153,.102),.32*canopy);
  }else if(M>=34&&M<=38){
   natureLite(M,uv,P,N,dist,n,a);
+ }else if(M>=90&&M<=104){
+  float rough=.82;
+  walkingSurface(M,uv,P,-E,dist,inside==0?wet:0.,n,a,rough,shine);
+  emit=max(0.,E);
  }else if(M==60){
   a=C*(.78+.36*texture(surfaces,vec3(P.xz*.65,11.)).r);shine=.13*wet;
  }else if(M==62){

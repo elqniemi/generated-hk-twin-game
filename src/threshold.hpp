@@ -402,7 +402,7 @@ inline void thresholdMesh(Mesh&m,const Threshold&t,const Station&s){
    float to=j<steps?(j+.5f)*t.run/steps:t.run+.12f;
    vec3 c=p+n*((from+to)*.5f)+Y*(rise*j/steps+.026f);
    float full=c.y-min(a.y,b.y)+.169f;
-   m.box(c-Y*(full*.5f),r,w-.04f,full,to-from,stone);
+   m.box(c-Y*(full*.5f),rise>0?-r:r,w-.04f,full,to-from,{stone.c,URBAN_TREAD});
    if((j&&rise>0)||(j<steps&&rise<0)){
     float nose=min(.057f,(to-from)*.42f);
     auto edge=c+n*((rise>0?-1.f:1.f)*(to-from-nose)*.5f)+Y*.005f;

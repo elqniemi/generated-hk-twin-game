@@ -26,7 +26,8 @@ struct Shader{
 #endif
    if(file==fs)source+="const float cameraFar="+std::to_string(sight::farPlane)+";\n";
    if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
-   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl");
+   if(file=="lite.frag")source+="#define TRAIL_LITE\n";
+   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/trails.glsl")+slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl");
    if(file=="world.frag")source+=slurp("data/facade.glsl");
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
    GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
@@ -180,10 +181,11 @@ struct Renderer{
   stbi_image_free(p);
  }
  void loadArray(int unit,int size,string prefix){
+  constexpr int layers=26;
   int level=TextureBudget::materialLevel(quality);
   glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D_ARRAY,tex[unit]);
-  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size>>level,size>>level,21,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
-  for(int i=0;i<21;i++){
+  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,size>>level,size>>level,layers,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+  for(int i=0;i<layers;i++){
    string name="data/materials/"+prefix+to_string(i)+".jpg";
    int w,h,n;auto p=stbi_load(name.c_str(),&w,&h,&n,3);
    if(!p||w!=size||h!=size){stbi_image_free(p);throw std::runtime_error(name);}

@@ -644,6 +644,9 @@ inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
  auto it=ways.find(f.id);if(it==ways.end())return false;
  bool walk=it->second==3,earth=it->second==1;
  float half=walk?1.69f:clamp(f.a*.5f,.39f,2.5f);
+ auto surface=nature::habitat().finish(f.id);
+ int pathMat=nature::pathFinish(surface,walk?HILL_WALK:HILL_SLAB);
+ float along=f.b;
  auto width=[&](vec3 p){
   if(!earth)return half;
   return half*(.82f+.22f*(hash32(nature::slot(p))%1024)/1024.f);
@@ -679,6 +682,7 @@ inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
     auto&vert=terrain.v[j];vert.normal=nature::groundNormal(vert.pos);
     float t=clamp(dot(vert.pos-p,d)/span,0.f,1.f);
     vert.uv.x=dot(vert.pos-p,r)/max(.1f,dot(mix(w,v,t),r));
+    vert.uv.y=surface==nature::Finish::Gravel?1.f:surface==nature::Finish::Earth?-1.f:0.f;
     if(junction)vert.pos.y+=.024f*max(0.f,1.f-abs(vert.uv.x));
     // Warm grey marks the ledge around trig 144. The B/G ratio encodes
     // exposure, keeping a usable neutral tint in simplified renderers.
@@ -686,8 +690,13 @@ inline bool natureRoad(Mesh&terrain,Groups&details,const Feature&f,int lod){
     vert.color=Paint(vec3(.91f,.89f,.89f*(.81f+.15f*earthWeight)),nature::trail).pack();
    }
   }else{
-   Paint finish=walk?Paint(0xb7b3a5,WORN):Paint(0xbcb2a2,SLAB);
+   Paint finish(walk?0xb7b3a5:0xbcb2a2,pathMat,-half);
+   size_t start=terrain.v.size();
    Surface::groundPoly(terrain,{p-w,p+w,q+v,q-v},finish,.047f,.37f);
+   nature::pathCoords(terrain,start,p,q,w,v,d,half,along,l);
+   for(size_t j=start;j<terrain.v.size();j++)
+    terrain.v[j].normal=nature::groundNormal(terrain.v[j].pos);
+   along+=l;
   }
   if(lod<2)continue;
   if(walk){

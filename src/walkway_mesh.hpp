@@ -96,8 +96,13 @@ inline void treads(Mesh&m,const Strip&s){
  auto u=r*s.half;
  for(int i=0;i<steps;i++){
   vec3 p=mix(a,b,float(i)/steps),q=mix(a,b,float(i+1)/steps),v=at(p,q.y);
-  m.quad(p-u,p+u,v+u,v-u,moving?Paint(0x545e64,PLATE):Paint(0x989d99,STONE),{0,0},{s.half*1.1f,h});
-  m.quad(v-u,v+u,q+u,q-u,moving?Paint(0x919a9b,PLATE):paving,{0,0},{moving?s.half*11.f:s.half*.71f,run*.38f});
+  if(moving){
+   m.quad(p-u,p+u,v+u,v-u,{0x545e64,PLATE},{0,0},{s.half*1.1f,h});
+   m.quad(v-u,v+u,q+u,q-u,{0x919a9b,PLATE},{0,0},{s.half*11.f,run*.38f});
+  }else{
+   m.quad(p-u,p+u,v+u,v-u,{0x989d99,URBAN_RISER},{0,0},{s.half*2,-h});
+   m.quad(v-u,v+u,q+u,q-u,{0xb7bbb8,URBAN_TREAD},{0,run},{s.half*2,0});
+  }
   if(s.folded()){
    auto z=Y*s.thickness();
    m.quad(q-u-z,q+u-z,v+u-z,v-u-z,frame);

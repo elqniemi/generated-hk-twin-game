@@ -40,10 +40,13 @@ void flight(Mesh&m,Mesh&detail,vec3 a,vec3 b,float w,bool moving,bool enclosed,u
   // Avoid a hidden bottom and four intersecting sides per step.
   for(int i=0;i<count;i++){
    vec3 q=mix(a,b,float(i)/count);
-   m.rect(q+Y*(.5f*dh),r*clear,Y*dh,moving?Paint(0x585852,PLATE,.15625f):Paint(0x9c9b95,STONE,.08f),
-          {0,0},{clear*6.f,.08f});
-   m.rect(q+Y*dh+d*(.5f*run),r*clear,d*run,moving?cleat:stone,
-          {0,0},moving?vec2(clear*6.f,.095f):vec2(clear*.34f,run*.34f));
+   if(moving){
+    m.rect(q+Y*(.5f*dh),r*clear,Y*dh,{0x585852,PLATE,.15625f},{0,0},{clear*6.f,.08f});
+    m.rect(q+Y*dh+d*(.5f*run),r*clear,d*run,cleat,{0,0},{clear*6.f,.095f});
+   }else{
+    m.rect(q+Y*(.5f*dh),r*clear,Y*dh,{0x9c9b95,URBAN_RISER,.08f},{0,0},{clear,-dh});
+    m.rect(q+Y*dh+d*(.5f*run),r*clear,d*run,{stone.c,URBAN_TREAD,stone.e},{0,run},{clear,0});
+   }
    m.rect(q+Y*(dh+.006f)+d*(.079f*run),r*clear,d*(.158f*run),moving||i==0||i+1==count?yellow:charcoal);
    if(moving)for(float side:{1.f,-1.f})
     detail.rect(q+r*(side*(clear*.5f-.023f))+Y*(dh+.005f)+d*(.58f*run),r*.034f,d*(.84f*run),yellow);

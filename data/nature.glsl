@@ -70,7 +70,8 @@ void natureLite(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
   vec3 floorColor=moss*mix(vec3(.536,.412,.303),vec3(.36,.524,.338),smoothstep(.28,.55,moss.g));
   vec3 base=mix(floorColor,mix(moss,vec3(moss.g),.73),rock);
   if(kind==36){
-   vec3 path=natureSurface(p.xz*.37,1.);
+   float rough=.91;
+   vec3 path=trailBed(p.xz,abs(st.x),st.y,rangeToEye,n,rough);
    float edge=smoothstep(.43,.88,abs(st.x)+.39*(moss.g-.37));
    base=mix(mix(path*vec3(.875,.829,.746),base,.84*rock),base,edge);
   }
@@ -121,7 +122,7 @@ void natureMaterial(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
   if(rangeToEye>farStart){
    float clusters=noise(q*.052);
    vec3 crown=natureTile(q/68.,vec2(3.,1.));
-   if(quality==2){
+   if(quality>=2){
     vec3 smaller=natureTile(mat2(.8,-.6,.6,.8)*q/37.,vec2(3.,1.));
     crown=mix(crown,smaller,.37);
    }
@@ -147,7 +148,7 @@ void natureMaterial(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
   vec3 moss=natureSurface(q*.263,2.);
   // Reproject on banks where a horizontal projection stretches out.
   float bank=smoothstep(.14,.46,slope);
-  if(quality==2&&bank>.001){
+  if(quality>=2&&bank>.001){
    vec3 rockX=natureSurface(vec2(p.z,-p.y)*.276,2.);
    vec3 rockZ=natureSurface(vec2(p.x,-p.y)*.276,2.);
    moss=mix(moss,mix(rockZ,rockX,smoothstep(.23,.66,abs(n.x))),bank);
@@ -162,12 +163,19 @@ void natureMaterial(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
   stone*=.86+.25*patches;
   floorColor=mix(floorColor,stone,max(cliff,exposed));
   if(kind==36){
-   vec3 path=natureSurface(q*.37,1.);
    float extent=abs(st.x);
+   vec3 normalBefore=n;
+   vec3 path=trailBed(q,extent,st.y,rangeToEye,n,rough);
    float erosion=.29*(patches-.5)+.18*(flecks-.5)+.27*(dirt.g-.22);
    float edge=smoothstep(.42,.88,extent+erosion);
-   float litter=smoothstep(.13,.84,extent+erosion)*.55+.18*relief;
-   vec3 tread=mix(path*vec3(.898,.844,.789),dirt*1.29,litter);
+   float litter=smoothstep(.24,.84,extent+erosion)*.65+.083*relief;
+   float shoulder=max(exposed,edge);
+   n=normalize(mix(n,normalBefore,shoulder));
+   rough=mix(rough,.91,shoulder);
+   vec3 tread=mix(path,dirt*1.29,litter);
+#ifndef TRAIL_LITE
+   trailLitter(q,smoothstep(.24,.76,extent),rangeToEye,tread);
+#endif
    tex=mix(mix(tread,stone,.951*exposed),floorColor,edge);
   }else{
    tex=floorColor;
@@ -184,7 +192,7 @@ void natureMaterial(int kind,vec2 st,vec3 p,vec3 normal,float rangeToEye,
   vec3 r=cross(dy,n),s=cross(n,dx);
   float det=dot(dx,r);
   vec3 slope=sign(det)*(dh.x*r+dh.y*s);
-  n=normalize(n-clamp(slope*(kind==35?.026:kind==37?.036:.024)/max(abs(det),.000001),
+  n=normalize(n-clamp(slope*(kind==35?.026:kind==37?.036:kind==36?.006:.024)/max(abs(det),.000001),
                       vec3(-.39),vec3(.39))*(1.-smoothstep(10.,25.,rangeToEye)));
  }
 }

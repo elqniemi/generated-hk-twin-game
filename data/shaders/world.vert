@@ -24,6 +24,16 @@ void main(){
   local=(origin-eye)+basis*position;P=origin+basis*position;
   N=normalize(basis*N);tint=boxColor;E=boxEmit;
   uv*=vec2(length(axisR),length(axisU));
+  // Instanced stair blocks point +Z downhill. Give the tread and the
+  // exposed risers the same metric UV contract as explicit step quads.
+  if(int(tint.a*255.+.5)==92){
+   if(normal.y>.5)uv=vec2((position.x+.5)*length(axisR),(.5-position.z)*length(axisN));
+   else{
+    tint.a=93./255.;
+    uv=vec2(abs(normal.x)>.5?(position.z+.5)*length(axisN):(position.x+.5)*length(axisR),
+            (position.y-.5)*length(axisU));
+   }
+  }
  }
  if(transformed){
   local=(object[3].xyz-eye)+mat3(object)*P;

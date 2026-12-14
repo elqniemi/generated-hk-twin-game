@@ -98,18 +98,25 @@ struct HillFlight {
  }
  void draw(Mesh&m,const HillRun&run)const{
   bool ascending=db.ground(run.a)<=db.ground(run.b);
+  auto finish=habitat().finish(run.id);
+  bool cutStone=finish==Finish::Stone||finish==Finish::Setts||finish==Finish::Pavers;
+  int tread=cutStone?STONE_TREAD:HILL_TREAD;
+  if(finish==Finish::Gravel)tread=PATH_GRAVEL;
+  if(finish==Finish::Earth)tread=PATH_EARTH;
+  if(finish==Finish::Timber)tread=PATH_TIMBER;
   for(int j=0;j<int(steps.size());j++){
    auto&t=steps[j];
    float width=.5f*(dist(t.a,t.b)+dist(t.c,t.d)),length=dist(run.a,run.b)/steps.size();
    if(width<.008f)continue;
-   Paint stone(hash32(run.id+u32(j))%3?0xc0b29d:0xaca38f,HILL_TREAD,-width);
+   u32 tint=cutStone?0x9f9e97:hash32(run.id+u32(j))%3?0xc0b29d:0xaca38f;
+   Paint stone(tint,tread,-width);
    m.quad(t.a,t.b,t.c,t.d,stone,{0,ascending?length:0},{width,ascending?0:length});
    auto face=[&](vec3 a,vec3 b,int neighbour=-1){
     float span=dist(a,b);if(span<.008f)return;
     float bottom=min(min(db.ground(a),db.ground(b)),db.ground((a+b)*.5f))-.085f;
     if(neighbour>=0&&neighbour<int(steps.size()))bottom=max(bottom,steps[neighbour].a.y);
     float h=a.y-bottom;if(h<.002f)return;
-    m.quad(at(a,bottom),at(b,bottom),b,a,{0x887866,HILL_RISER},{0,0},{span,-h});
+    m.quad(at(a,bottom),at(b,bottom),b,a,{cutStone?0x76746du:0x887866u,cutStone?STONE_RISER:HILL_RISER},{0,0},{span,-h});
    };
    face(t.a,t.b,j-1);face(t.c,t.d,j+1);face(t.b,t.c);face(t.d,t.a);
   }

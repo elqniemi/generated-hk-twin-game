@@ -1,5 +1,6 @@
 #include "highways.hpp"
 #include "trail_steps.hpp"
+#include "path_finish.hpp"
 
 namespace {
 void require(bool valid,const string&what){if(!valid)throw std::runtime_error(what);}
@@ -12,6 +13,27 @@ struct Sample {
  }
  double rms()const{return std::sqrt(total/count);}
 };
+void finishes(){
+ const auto&db=nature::habitat();
+ require(db.finishIds.size()==db.finishes.size()&&db.finishes.size()>7000,"missing surveyed finishes");
+ require(std::is_sorted(db.finishIds.begin(),db.finishIds.end()),"unsorted path IDs");
+ for(auto item:std::array<std::pair<u32,int>,9>{{
+   {759795046,PATH_PLATES},{382867335,PATH_STONE},{1243113948,PATH_PAVERS},
+   {29554897,PATH_GRAVEL},{1052366519,PATH_TIMBER},{58047526,PATH_SETTS},
+   {112783318,HILL_SLAB},{90774922,PATH_EARTH},{776756376,HILL_WALK}}})
+  require(nature::pathFinish(db.finish(item.first),-1)==item.second,"incorrect mapped finish "+to_string(item.first));
+ require(nature::pathFinish(db.finish(0),HILL_SLAB)==HILL_SLAB,"unknown surface lost fallback");
+ // A bevelled end crosses the near and far sides at different world z.
+ // Both sides must carry the same slab joint at the end of the run.
+ Mesh m;vec3 p(20,0,0),q(20,0,9),u=-X,v=-X+Z*.6f;
+ m.quad(p-u,p+u,q+v,q-v,{0xffffff,PATH_PLATES});
+ nature::pathCoords(m,0,p,q,u,v,Z,1,7,9);
+ for(int j=0;j<4;j++){
+  float across=j==0||j==3?-1.f:1.f;
+  require(distance(m.v[j].uv,vec2(across,j<2?7.f:16.f))<.0005f,"joint missed mitre");
+ }
+ std::cout<<db.finishes.size()<<" mapped path finishes, aligned expansion joints\n";
+}
 void paths(){
  // Use exactly the same quantised road bed, with only the final trail
  // layer removed. This catches changes to urban streets near a hillside.
@@ -92,11 +114,12 @@ void walking(){
    }
    for(size_t i=0;i<m.v.size();i+=4){
     auto&a=m.v[i];auto&b=m.v[i+1];auto&d=m.v[i+3];
-    if(int(a.color>>24)==HILL_TREAD){
+    int mat=a.color>>24;
+    if(mat==HILL_TREAD||mat==STONE_TREAD||mat==PATH_EARTH||mat==PATH_GRAVEL||mat==PATH_TIMBER){
      require(a.emit<0&&abs(b.uv.x+a.emit)<.0001f&&a.uv.x==0&&min(a.uv.y,d.uv.y)==0,"missing tread profile");
      treads++;
     }else{
-     require(int(a.color>>24)==HILL_RISER&&a.uv.y<0&&d.uv.y==0&&b.uv.x>0,"invalid riser profile");
+     require((mat==HILL_RISER||mat==STONE_RISER)&&a.uv.y<0&&d.uv.y==0&&b.uv.x>0,"invalid riser profile");
      risers++;
     }
    }
@@ -106,4 +129,4 @@ void walking(){
  require(pieces>17000&&treads>350000&&risers>treads*2&&misses==0,"stair support mismatch");
 }
 }
-int main(){db.init();walking();seams();paths();}
+int main(){db.init();finishes();walking();seams();paths();}

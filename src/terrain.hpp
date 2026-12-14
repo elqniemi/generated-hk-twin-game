@@ -4,6 +4,7 @@
 #include "highways.hpp"
 #include "quays.hpp"
 #include "drape.hpp"
+#include "path_finish.hpp"
 #include "bearing_mesh.hpp"
 struct Surface{
  // Paint, gutters, crossing bars and pavement use the same subcells
@@ -95,6 +96,8 @@ struct Surface{
   float width=f.a,phase=f.b;
   if(lod==0&&!bridge&&cls>=6)return;
   auto plan=highways::plan(f);
+  int path=(!drive&&!bridge&&(cls==7||cls==8))?
+      nature::pathFinish(nature::habitat().finish(f.id),PAVING):PAVING;
   if(bridge)bearings::survey().each({f.id,f.b,bearings::Road},[&](const bearings::Pier&p){
    bearings::draw(m,p,lod>0);
   });
@@ -170,7 +173,11 @@ struct Surface{
     }
    }
    if(drive&&!bridge&&cls<=5)band(-w-1.42f,w+1.42f,.024f,{0xb7b2aa,PAVING});
-   if(!bridge)band(-w,w,lift,finish);
+   if(path!=PAVING){
+    size_t start=m.v.size();
+    band(-w,w,lift,{0xb9b9b4,path,-w});
+    nature::pathCoords(m,start,p,q,left*w,right*w,d,w,startPhase,l);
+   }else if(!bridge)band(-w,w,lift,finish);
    if(!drive||lod<1||quiet)continue;
    if(cls<=5&&l>.28f){
     for(float s:{-1.f,1.f}){

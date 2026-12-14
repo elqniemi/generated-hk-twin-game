@@ -214,6 +214,15 @@ int main(int argc,char**argv)try{
    auto b=bounds[lod]=checkMesh(mesh);
    require(all(greaterThanEqual(b.lo,s.lo-vec3(.8f)))&&all(lessThanEqual(b.hi,s.hi+vec3(.8f))),"geometry outside bounds "+s.name);
    if(!s.surveyed())continue;
+   if(lod&&(s.layer==69||s.layer==147)){
+    auto walk=s.geometry(skyline.models,1,true);
+    auto wall=checkMesh(walk);
+    require(all(greaterThanEqual(wall.lo,s.lo-vec3(.8f)))&&all(lessThanEqual(wall.hi,s.hi+vec3(.8f))),
+            "street-level cladding left the survey "+s.name);
+    require(abs(wall.hi.y-b.hi.y)<.01f&&same(walk,s.geometry(skyline.models,1,true)),"unstable Central frontage");
+    require(triangles(walk)>triangles(mesh)+950&&triangles(walk)<48000,"wrong on-foot budget "+s.name);
+    std::cout<<s.name<<" on foot "<<triangles(walk)<<" versus survey "<<triangles(mesh)<<" triangles\n";
+   }
    count[lod]+=triangles(mesh);
    string file="data/landmarks/"+to_string(s.layer)+"-"+to_string(lod)+".jpg";
    int w=0,h=0,n=0;

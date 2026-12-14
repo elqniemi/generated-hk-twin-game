@@ -3,6 +3,7 @@
 #include "skyline_wheel.hpp"
 #include "skyline_sectors.hpp"
 #include "skyline_detail.hpp"
+#include "skyline_central.hpp"
 #include "skyline_piers.hpp"
 #include "skyline_harbour.hpp"
 #include "skyline_sites.hpp"
@@ -100,6 +101,12 @@ struct Landmark {
    if(pt[0]>=nv||pt[1]>=nv||pt[2]>=nv)throw std::runtime_error("Invalid triangle "+name);
    vec3 a=pos[pt[0]],b=pos[pt[1]],c=pos[pt[2]];
    vec3 n=unit(cross(b-a,c-a),Y);
+   if(layer==69&&onFoot&&abs(n.y)<.012f&&landmark_detail::courtFace(geo,a,b,c))continue;
+   if(layer==147&&onFoot&&level&&abs(n.y)<.012f){
+    landmark_detail::clubFoot(geo,a,b,tex[pt[0]],tex[pt[1]]);
+    landmark_detail::clubFoot(geo,b,c,tex[pt[1]],tex[pt[2]]);
+    landmark_detail::clubFoot(geo,c,a,tex[pt[2]],tex[pt[0]]);
+   }
    if(layer==61&&abs(n.y)<.05f&&(n.z<.1f||abs(n.x)>.7f))continue;
    if(layer==28&&abs(n.y)<.01f){
     // Each vertical panel has exactly one top and one bottom triangle.

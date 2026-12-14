@@ -14,7 +14,7 @@ async function test(){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,
   args:['--enable-unsafe-swiftshader','--disable-dev-shm-usage','--enable-webgl','--js-flags=--max_old_space_size=4096']})
  try{
-  const page=await browser.newPage({viewport:{width:960,height:564}})
+  const page=await browser.newPage({viewport:glass?{width:744,height:438}:{width:960,height:564}})
   page.setDefaultTimeout(175000)
   const errors=[]
   page.on('pageerror',e=>errors.push(String(e).slice(0,320)))
@@ -96,7 +96,10 @@ async function test(){
    await page.keyboard.press('c');await wait('focus','off')
    await snap('exterior')
    await page.keyboard.press('c');await wait('focus','street')
-   await page.keyboard.press('v');await wait('focus','off')
+   await page.keyboard.press('v');await wait('weather','0')
+   await wait('focus','street') // blue hour also has rain
+   await page.keyboard.press('v');await wait('weather','1')
+   await wait('focus','off')
    await snap('dried')
   }else if(optics){
    const filter=async(lens,blur,angle)=>{

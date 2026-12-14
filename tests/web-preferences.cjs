@@ -30,6 +30,16 @@ const clock=q=>Array.from(launcher('startClock',{})(new URLSearchParams(q)))
 assert.deepEqual(clock('time=68.38'),['--time','68.38'])
 assert.deepEqual(clock('time=0'),['--time','0'])
 for(const q of ['','time=-1','time=NaN','time=86400.1','time=1e2','time=0,--foo'])assert.deepEqual(clock(q),[])
+const trip=q=>launcher('drivingFromLink',{})(new URLSearchParams(q))
+for(const id of ['bus-2-2','tram-kt-skw-2','bus-5b-1','gmb-27m-1','lrt-761p-1']){
+ const ride=trip('surface='+id+'&mode=ride&view=1&yaw=-.235&surface-time=120')
+ assert.equal(ride.id,id)
+ assert.deepEqual(Array.from(ride.args),['--car-view','1','--surface-time','120','--yaw','-0.235'])
+ const drive=trip('surface='+id+'&mode=drive&surface-time=123&surface-stop=3&view=1')
+ assert.deepEqual(Array.from(drive.args),['--surface-stop','3','--car-view','1'])
+ assert.deepEqual(Array.from(trip('surface='+id+'&mode=ride&view=3&yaw=--bad&pitch=6&surface-time=9000&surface-stop=-7').args),[])
+}
+for(const bad of ['bus-2-3','tram-unknown-1','--quality','__proto__','constructor'])assert.equal(trip('surface='+bad),null)
 const boat=q=>launcher('sailingFromLink',{})(new URLSearchParams(q))
 for(const [id,pier,endpoint] of [['cheung-chau',5,'Cheung Chau'],['peng-chau',6,'Peng Chau'],['star',7,'Tsim Sha Tsui']]){
  const outbound=boat('surface=ferry-'+id+'-1&surface-time=295&view=2')

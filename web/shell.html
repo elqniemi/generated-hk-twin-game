@@ -147,14 +147,84 @@ const surfaceStarts=new Map([
  ['gmb-27m-1','Green minibus 27M · Mong Kok'],
  ['bus-2-1','Double-decker 2 · Star Ferry']
 ]);
+// The controls keep their four entry points. A link can name the
+// opposite direction or join a service already out on the street.
+// Limits are the last boarding stop and a conservative time from origin.
+function drivingFromLink(query){
+ const lines={
+  "tram-kt-skw-1":["HKT · Kennedy Town Terminus → Shau Kei Wan Terminus",51,2291],
+  "tram-kt-skw-2":["HKT · Shau Kei Wan Terminus → Kennedy Town Terminus",54,2376],
+  "tram-kt-hv-1":["HKT · Kennedy Town Terminus → Happy Valley Terminus",31,1369],
+  "tram-kt-hv-2":["HKT · Happy Valley Terminus → Kennedy Town Terminus",33,1405],
+  "tram-hv-skw-1":["HKT · Happy Valley Terminus → Shau Kei Wan Terminus",31,1405],
+  "tram-hv-skw-2":["HKT · Shau Kei Wan Terminus → Happy Valley Terminus",30,1346],
+  "tram-wm-skw-1":["HKT · Western Market Terminus → Shau Kei Wan Terminus",41,1832],
+  "tram-wm-skw-2":["HKT · Shau Kei Wan Terminus → Western Market Terminus",40,1784],
+  "tram-st-cwb-1":["HKT · Shek Tong Tsui Terminus → Causeway Bay Terminus",25,1069],
+  "tram-st-cwb-2":["HKT · Causeway Bay Terminus → Shek Tong Tsui Terminus",26,1089],
+  "tram-st-np-1":["HKT · Shek Tong Tsui Terminus → North Point Terminus",32,1403],
+  "tram-st-np-2":["HKT · North Point Terminus → Shek Tong Tsui Terminus",33,1422],
+  "lrt-761p-1":["761P · Yuen Long → Tin Yat",14,849],
+  "lrt-761p-2":["761P · Tin Yat → Yuen Long",14,776],
+  "lrt-610-1":["610 · Yuen Long → Tuen Mun Ferry Pier",26,1606],
+  "lrt-610-2":["610 · Tuen Mun Ferry Pier → Yuen Long",26,1543],
+  "lrt-614-1":["614 · Yuen Long → Tuen Mun Ferry Pier",24,1523],
+  "lrt-614-2":["614 · Tuen Mun Ferry Pier → Yuen Long",24,1494],
+  "lrt-615-1":["615 · Yuen Long → Tuen Mun Ferry Pier",26,1617],
+  "lrt-615-2":["615 · Tuen Mun Ferry Pier → Yuen Long",26,1557],
+  "lrt-751-1":["751 · Tin Yat → Yau Oi",22,1377],
+  "lrt-751-2":["751 · Yau Oi → Tin Yat",23,1380],
+  "lrt-505-1":["505 · Siu Hong → Sam Shing",14,740],
+  "lrt-505-2":["505 · Sam Shing → Siu Hong",16,829],
+  "lrt-507-1":["507 · Tuen Mun Ferry Pier → Tin King",16,876],
+  "lrt-507-2":["507 · Tin King → Tuen Mun Ferry Pier",16,870],
+  "lrt-614p-1":["614P · Siu Hong → Tuen Mun Ferry Pier",13,716],
+  "lrt-614p-2":["614P · Tuen Mun Ferry Pier → Siu Hong",13,743],
+  "lrt-615p-1":["615P · Siu Hong → Tuen Mun Ferry Pier",16,824],
+  "lrt-615p-2":["615P · Tuen Mun Ferry Pier → Siu Hong",16,831],
+  "lrt-705-1":["705 · Tin Shui Wai → Tin Shui Wai",16,788],
+  "lrt-706-1":["706 · Tin Shui Wai → Tin Shui Wai",16,775],
+  "gmb-27m-1":["27M · Mong Kok Station → Lok Man Sun Chuen",16,587],
+  "gmb-27m-2":["27M · Lok Man Sun Chuen → Mong Kok Station",20,704],
+  "gmb-74-1":["74 · Yuen Long (Fook Hong Street) → Shing Uk Tsuen",14,609],
+  "gmb-74-2":["74 · Shing Uk Tsuen → Yuen Long (Fook Hong Street)",13,631],
+  "gmb-12-1":["12 · Sai Wan (Kwun Lung Lau) → Sai Wan (Kwun Lung Lau)",26,1109],
+  "gmb-13-1":["13 · Sai Wan (Ka Wai Man Road) → Sai Wan (Ka Wai Man Road)",23,864],
+  "bus-2-1":["2 · Star Ferry → So Uk Estate Bus Terminus",18,803],
+  "bus-2-2":["2 · So Uk Estate Bus Terminus → Star Ferry",20,859],
+  "bus-5b-1":["5B · Felix Villas → Hong Kong Stadium",28,1271],
+  "bus-5b-2":["5B · Hong Kong Stadium → Felix Villas",30,1298],
+  "bus-5b-short-1":["5B · Kennedy Town → Sogo Department Store",21,971],
+  "bus-5b-short-2":["5B · Yee Wo Street → Kennedy Town",23,1005],
+ };
+ const id=query.get('surface');
+ if(!Object.hasOwn(lines,id))return null;
+ const [title,count,limit]=lines[id];
+ const args=[],mode=query.get('mode'),view=query.get('view');
+ const stop=Number(query.get('surface-stop'));
+ const valid=Number.isInteger(stop)&&stop>1&&stop<count;
+ if(valid)args.push('--surface-stop',String(stop));
+ if(mode==='drive'||mode==='ride'){
+  if(view==='1'||view==='2')args.push('--car-view',view);
+  if(mode==='ride'){
+   const t=Number(query.get('surface-time'));
+   if(!valid&&Number.isFinite(t)&&t>0&&t<=limit)args.push('--surface-time',String(t));
+   for(const [key,cap] of [['yaw',6.284],['pitch',1.546]]){
+    const value=query.get(key),angle=Number(value);
+    if(value&&Number.isFinite(angle)&&Math.abs(angle)<=cap)args.push('--'+key,String(angle));
+   }
+  }
+ }
+ return {id,title,args,mode};
+}
 // Shared sailing links select the requested direction without adding
 // another six entries to the ordinary starting list. Y / 5 shows all.
 function sailingFromLink(query){
  const id=query.get('surface')||'';
  const match=/^ferry-(cheung-chau|peng-chau|star)-([12])$/.exec(id);
  if(!match)return null;
- const [pier,dest,limit]={'cheung-chau':[5,'Cheung Chau',2260],
-  'peng-chau':[6,'Peng Chau',1660],star:[7,'Tsim Sha Tsui',550]}[match[1]];
+ const [pier,dest,limit]={'cheung-chau':[5,'Cheung Chau',2248],
+  'peng-chau':[6,'Peng Chau',1648],star:[7,'Tsim Sha Tsui',538]}[match[1]];
  const central='Central Pier '+pier;
  const title=match[2]==='1'?central+' → '+dest:dest+' → '+central;
  const start=Number(query.get('surface-time')||0);
@@ -210,7 +280,8 @@ function startClock(query){
  const value=query.get('time')||'';
  return /^\d{1,5}(?:\.\d{1,4})?$/.test(value)&&Number(value)<=86400?['--time',String(Number(value))]:[];
 }
-const sailing=sailingFromLink(query);
+const sailing=sailingFromLink(query),landTrip=drivingFromLink(query);
+if(landTrip&&!surfaceStarts.has(landTrip.id))surfaceStarts.set(landTrip.id,landTrip.title);
 if(sailing)surfaceStarts.set(sailing.id,sailing.title);
 var stations=new Map(),initialSearch=query.has('directory')||!!query.get('find');
 function stationChoices(){
@@ -458,6 +529,7 @@ function start(choose){
   args.push('--surface',$('station').value);
   if($('arrival').value!=='planner')args.push('--surface-'+$('arrival').value);
   if(sailing&&$('station').value===sailing.id&&$('arrival').value==='ride')args.push(...sailing.args);
+  if(landTrip&&$('station').value===landTrip.id&&$('arrival').value===landTrip.mode)args.push(...landTrip.args);
  }else if(stations.has($('station').value)){
   args.push('--station',$('station').value);
   const arrival=$('arrival').value;

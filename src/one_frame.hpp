@@ -19,7 +19,7 @@ struct OneFrame {
   if(shot=="crossing")actor=Shot::Crossing;
   if(shot=="portrait")actor=Shot::Portrait;
   if(shot=="reverse")actor=Shot::Reverse;
-  if(shot=="strip")print=keepsake::Shot::Checkout;
+  if(shot=="strip"){actor=Shot::Strip;print=keepsake::Shot::Checkout;}
   if(shot=="proof")print=keepsake::Shot::Ferry;
  }
  void start(int frame,int fps){
@@ -51,7 +51,10 @@ struct OneFrame {
                unit(cross(cam.dir,Y))*(.5f*sin(1.28f*t)+.116f*sin(5.2f*t))));
  }
  void draw(Renderer&r){
-  if(print!=keepsake::Shot::None)keepsake::draw(r,print,deck);
+  // The same strip is already resting beyond the scanner during the
+  // over-shoulder shot. Only the next take uses the macro camera.
+  if(actor==night_walker::Shot::Register)keepsake::draw(r,keepsake::Shot::Checkout);
+  else if(print!=keepsake::Shot::None)keepsake::draw(r,print,deck);
  }
 };
 #endif

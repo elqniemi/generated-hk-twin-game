@@ -36,6 +36,13 @@ inline void comb(Piece&hair){
  // tapered locks directly on the existing short cut, with a coherent
  // sweep from crown to nape and a tighter clipping above either ear.
  RNG rng(employee+19);
+ // The hair above the temples follows a lightly uneven side part.
+ // The crown and nape retain their shape when seen from the deck.
+ for(auto&v:hair.samples){
+  auto p=v.p;
+  float front=smoothstep(.082f,.129f,p.z)*(1.f-smoothstep(1.717f,1.755f,p.y));
+  v.p.y+=front*(.00344f*sin(p.x*151.f-.81f)+.00136f*sin(331.f*p.x)-.00117f);
+ }
  const auto count=hair.indices.size();
  for(size_t i=0;i<count;i+=3){
   auto a=hair.samples[hair.indices[i]],b=hair.samples[hair.indices[i+1]],c=hair.samples[hair.indices[i+2]];
@@ -47,24 +54,31 @@ inline void comb(Piece&hair){
    vec3 n=unit(a.n*(1-u)+b.n*(u-v)+c.n*v);
    float crown=smoothstep(.23f,.84f,n.y);
    vec3 flow=mix(vec3(.101f,-1,-.28f),vec3(.513f,.018f,-1),crown);
-   flow.x+=rng.range(-.21f,.21f);
+   float front=smoothstep(.093f,.128f,start.z)*(1.f-smoothstep(1.729f,1.762f,start.y));
+   flow.x+=rng.range(-.21f,.21f)+front*(.378f+.285f*sin(start.x*107.f));
    auto d=unit(flow-dot(flow,n)*n,Z);
    auto side=unit(cross(n,d),X);
    auto length=rng.range(.008f,.019f)*(1.f+crown*.415f);
    float width=rng.range(.000328f,.000738f),arc=rng.range(.0005f,.00213f);
    vec3 colour=(a.c+b.c+c.c)*rng.range(.278f,.423f);
-   auto id=u16(hair.samples.size());
-   for(int row=0;row<3;row++){
-    float t=.5f*row;
-    auto q=start+d*length*t+n*(-.00027f+4.f*arc*t*(1-t)-.00063f*t*t);
-    for(float sideSign:{1.f,-1.f}){
-     auto p=q+side*(width*(1-.944f*t)*sideSign);
-     hair.samples.push_back({p,unit(n+side*.273f*sideSign-d*(.283f-t*.48f)),colour,Cycle::Hair,a.a,a.b,a.w});
+   // Thin broken locks at the hairline, rather than a row of wires.
+   int fibres=front>.6f?3:1;
+   for(int fibre=0;fibre<fibres;fibre++){
+    float fan=fibres==1?0.f:float(fibre-1);
+    auto id=u16(hair.samples.size());
+    for(int row=0;row<3;row++){
+     float t=.5f*row;
+     auto q=start+d*length*t*(1.f-.16f*front-.136f*fan)+n*(-.00027f+4.f*arc*t*(1-t)-.00063f*t*t);
+     q+=side*(.0038f*front*t*t+.00126f*fan*(1.f-.47f*t));
+     for(float sideSign:{1.f,-1.f}){
+      auto p=q+side*(width*(1-.944f*t)*(1.f-.39f*front)*sideSign);
+      hair.samples.push_back({p,unit(n+side*.273f*sideSign-d*(.283f-t*.48f)),colour,Cycle::Hair,a.a,a.b,a.w});
+     }
     }
-   }
-   for(int k:{0,2}){
-    auto h=u16(id+k);
-    hair.indices.insert(hair.indices.end(),{h,u16(h+1),u16(h+2),u16(h+1),u16(h+3),u16(h+2)});
+    for(int k:{0,2}){
+     auto h=u16(id+k);
+     hair.indices.insert(hair.indices.end(),{h,u16(h+1),u16(h+2),u16(h+1),u16(h+3),u16(h+2)});
+    }
    }
   }
  }

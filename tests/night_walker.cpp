@@ -1,4 +1,5 @@
 #include "night_walker.hpp"
+#include "keepsake.hpp"
 #include <iostream>
 
 namespace {
@@ -15,6 +16,93 @@ void validate(const Mesh&m){
  check(tape>80,"missing shoulder stripes");
  for(auto j:m.idx)check(j<m.v.size(),"invalid actor index");
 }
+void counterShot(const Crowd&extras,const Cycle&rig){
+ // Build the ordinary Mong Kok fixtures. The measured branch uses the
+ // same aisle widths, keyboard and scanner positions in every film take.
+ retail::Lot lot;
+ lot.p={512.26855f,5.080743f,-21.26264f};lot.r=out(across());lot.n=out(lot.r);
+ lot.width=5.02214f;lot.depth=10.3765f;lot.front=lot.ceiling=3.391f;
+ lot.seven=true;lot.name="7-Eleven";lot.setDoor(.71357f);
+ retail::Plan branch(lot);
+ auto it=std::find_if(branch.furniture.begin(),branch.furniture.end(),
+    [](auto&p){return p.kind==retail::Fixture::Checkout;});
+ check(it!=branch.furniture.end(),"branch lost its counter");
+ auto desk=*it;desk.id=employee;
+ Mesh m;Camera cam;
+ retail::FixtureMesh counter(m,branch,desk,2);
+ check(distance(counter.attendant(),till())<.001f&&counter.staffed(),"till mark moved");
+ auto&face=rig.mesh[0][Cycle::Body].samples;
+ keepsake::Site strip(keepsake::Shot::Checkout);
+ auto worldToPrint=transpose(strip.paper());
+ for(auto shot:{Shot::Register,Shot::Strip,Shot::Notice}){
+  int frames=shot==Shot::Register?50:shot==Shot::Notice?30:60;
+  vec3 last{};
+  for(int j=0;j<=frames;j++){
+   float seconds=j*.1f;
+   take(shot,seconds);night_walker::camera(cam);
+   if(shot==Shot::Strip)
+    keepsake::camera(cam,keepsake::Shot::Checkout,mat4(1),smoothstep(.04f,4.25f,seconds));
+   m.clear();
+   check(checkout(extras,counter),"lost clerk in a checkout take");
+   validate(m);
+   for(auto i:m.transparent)check(i<m.v.size(),"invalid lens index");
+   for(auto&v:m.v){
+    check(distance(cam.eye,v.pos)>cam.nearPlane,"actor passed through lens");
+    if(abs(v.pos.y-strip.center.y)>.021f)continue;
+    auto q=worldToPrint*(v.pos-strip.center);
+    check(abs(q.x)>.118f||abs(q.z)>.027f,"clerk clipped the print");
+   }
+   if(shot==Shot::Register){
+    vec3 q=cam.eye-till();
+    check(dot(q,out(across()))>-.263f&&abs(dot(q,across()))<desk.w*.49f,"lens in steamer or side wall");
+   }
+   if(shot!=Shot::Notice)continue;
+   cam.update(16.f/9);
+   vec3 gaze[2]{};
+   int count[2]{};
+   for(size_t i=0;i<face.size();i++){
+    auto&p=face[i];
+    if(p.slot!=Cycle::Eye||p.n.z<.999f)continue;
+    int side=p.p.x>0;
+    gaze[side]+=m.v[i].pos;
+    ++count[side];
+   }
+   check(count[0]&&count[1],"missing pupils");
+   for(int eye=0;eye<2;eye++){
+    gaze[eye]/=count[eye];
+    auto p=cam.vp*vec4(gaze[eye]-cam.eye,1.f);
+    check(p.w>cam.nearPlane&&abs(p.x)<.75f*p.w&&abs(p.y)<.64f*p.w,"eyes outside close up");
+   }
+   check(m.transparent.size()>=2*120*3,"lost prescription glass");
+   float gap=distance(gaze[0],gaze[1]);
+   check(gap>.055f&&gap<.069f,"eye positions diverged");
+   if(j)check(distance(last,gaze[1])<.034f,"pupil movement discontinuity");
+   last=gaze[1];
+  }
+ }
+}
+void photographs(){
+ for(auto shot:{keepsake::Shot::Checkout,keepsake::Shot::Ferry}){
+  keepsake::Stock paper(shot);
+  auto m=paper.print();
+  check(m.idx.size()>4200*3&&m.idx.size()<6800*3,"print geometry changed");
+  for(auto j:m.idx)check(j<m.v.size(),"invalid photographic mesh");
+  mat4 f=shot==keepsake::Shot::Ferry?mat4(vec4(Z,0),vec4(Y,0),vec4(X,0),vec4(493,1,2861,1)):mat4(1);
+  auto center=vec3(f*vec4(paper.center,1));
+  vec3 last{};Camera cam;
+  for(int i=0;i<=120;i++){
+   keepsake::camera(cam,shot,f,i/120.f);cam.update(16.f/9);
+   if(i)check(distance(last,cam.eye)<.048f,"print camera jumped");
+   last=cam.eye;
+   for(float x:{0.f,1.f})for(float y:{0.f,1.f}){
+    auto q=center+mat3(f)*paper.paper()*paper.surface({x,y})-cam.eye;
+    auto p=cam.vp*vec4(q,1.f);
+    check(p.w>cam.nearPlane,"print crossed near plane");
+    if(i==120)check(abs(p.x)<p.w&&abs(p.y)<p.w,"print cut off at end of dolly");
+   }
+  }
+ }
+}
 void film(){
  Crowd extras;extras.load();
  auto&rig=wardrobe::cast(extras).people[0];
@@ -22,6 +110,7 @@ void film(){
   check(piece.samples.size()<65536,"actor exceeded packed index");
   for(auto index:piece.indices)check(index<piece.samples.size(),"invalid rest index");
  }
+ counterShot(extras,rig);photographs();
  Cycle::Look clerk(employee,false);
  check(clerk.glasses&&clerk.hair==Cycle::Crop,"changed clerk identity");
  auto&v=ferry::spec(ferry::Vessel::Star);
@@ -77,6 +166,6 @@ void film(){
 }
 }
 int main(){
- try{film();}
+ try{db.init();film();}
  catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

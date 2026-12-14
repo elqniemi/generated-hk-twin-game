@@ -6,14 +6,95 @@
 // Native filming helper for One Frame Ahead. The director supplies local
 // seconds before each frame, including on stills and repeated samples.
 namespace night_walker {
-enum class Shot { None, Register, Notice, Crossing, Portrait, Reverse };
+enum class Shot { None, Register, Notice, Strip, Crossing, Portrait, Reverse };
 inline Shot shot=Shot::None;
 inline float seconds=0;
 inline void take(Shot scene,float localSeconds){
  shot=scene;seconds=max(0.f,localSeconds);
 }
-inline bool checkoutShot(){return shot==Shot::Register||shot==Shot::Notice;}
+inline bool checkoutShot(){return shot==Shot::Register||shot==Shot::Notice||shot==Shot::Strip;}
 inline bool onBoard(){return shot==Shot::Portrait||shot==Shot::Reverse;}
+
+// Follow the three pictures from left to right with the irises. The face
+// is skinned normally. Only the lids, cheeks and small muscles around the
+// lips move relative to the head during the recognition shot.
+inline void glance(const Cycle&rig,const retail::FixtureMesh&counter,const Cycle::Pose&pose,
+                   size_t start,float time,float raise){
+ static const Cycle::Look look(employee,false);
+ auto head=Cycle::headPose(pose[4],look,false);
+ auto basis=mat3(counter.r,Y,counter.n);
+ mat3 local=mat3(head),axes=basis*local;
+ auto&skin=rig.mesh[0][Cycle::Body].samples;
+ auto&m=counter.m;
+ float blink=smoothstep(.439f,.506f,time)-smoothstep(.525f,.651f,time);
+ float follow=smoothstep(.232f,.34f,time)+smoothstep(.872f,1.003f,time)+smoothstep(1.46f,1.572f,time);
+ float forward=smoothstep(2.051f,2.209f,time);
+ float strain=smoothstep(.62f,1.561f,time)-.71f*smoothstep(2.29f,2.869f,time);
+ float lift=.00324f*raise+.00107f*strain;
+ vec3 goal=mix(vec3(-.119f+.077f*follow,.948f,.793f),vec3(.179f,1.463f,2.18f),forward);
+ mat3 aim[2];
+ for(int i=0;i<2;++i){
+  vec3 q((i?1.f:-1.f)*.0315f,1.6565f,.131f);
+  vec3 d=unit(transpose(local)*(goal-head*vec4(q,1)));
+  auto yaw=clamp(std::atan2(d.x,d.z),-.26f,.26f);
+  auto pitch=clamp(-asin(clamp(d.y,-1.f,1.f)),-.116f,.249f);
+  aim[i]=mat3(rotate(rotate(mat4(1),yaw,Y),pitch,X));
+ }
+ for(size_t j=0;j<skin.size();j++){
+  auto&s=skin[j];auto p=s.p;
+  if(s.a!=4||p.z<.073f)continue;
+  auto&v=m.v[start+j];
+  int side=p.x>0;
+  if(s.slot==Cycle::Eye){
+   vec3 q=p-vec3((side?1.f:-1.f)*.0315f,1.6565f,.131f);
+   vec3 shifted=aim[side]*q;
+   vec3 normal=aim[side]*s.n;
+   if(s.n.z<-.9f){
+    // Keep the reflection of the low till light on the corneal dome.
+    // The four original catchlight vertices face into the eyeball.
+    shifted.y-=.00172f;
+    shifted.z+=.00029f;
+    normal=-normal;
+    v.color=Paint(0xd5eee6).pack();
+    v.emit=.522f;
+   }
+   v.pos+=axes*(shifted-q-Z*(.012f*blink));
+   v.normal=packSnorm4x8(vec4(unit(axes*normal),0));
+  }else if(s.slot==Cycle::Skin){
+   float x=abs(p.x),y=p.y-1.6565f;
+   if(x>.078f||y>.075f||y<-.134f)continue;
+   float area=smoothstep(.087f,.124f,p.z);
+   float brow=exp(-sq((x-.027f)/.026f)-sq((y-.019f)/.012f));
+   float lid=exp(-sq((x-.0315f)/.017f)-sq((y-.005f)/.006f));
+   float lower=exp(-sq((x-.0315f)/.016f)-sq((y+.009f)/.011f));
+   float jaw=(1.f-smoothstep(-.095f,-.073f,y))*(1.f-smoothstep(.022f,.051f,x));
+   float drop=.00246f*smoothstep(1.44f,2.473f,time);
+   float vy=lift*brow+(.0015f*raise-.0006f*strain)*lid+.00076f*strain*lower-drop*jaw;
+   vec3 push(-sign(p.x)*brow*strain*.0012f,vy+blink*s.shape.w,.00133f*brow+.53f*blink*abs(s.shape.w));
+   v.pos+=axes*(push*area);
+  }
+ }
+ // The game uses an open acetate frame. Fit a shallow prescription
+ // lens to each rim for the close-up, reflecting the moving shop lamps.
+ for(float side:{-1.f,1.f}){
+  constexpr int facets=24;
+  u32 center=u32(m.v.size());
+  for(int ring=0;ring<=3;ring++)for(int k=0;k<(ring?facets:1);k++){
+   float a=2*PI*k/facets,radius=ring/3.f;
+   float u=radius*sign(cos(a))*pow(abs(cos(a)),.67f);
+   float v=radius*sign(sin(a))*pow(abs(sin(a)),.72f);
+   float x=side*.035f+.0254f*u;
+   auto p=vec3(x,1.655f+.0177f*v,.167f-.012f*sq(x/.062f)+.00183f*(1.f-sq(radius)));
+   vec3 normal=unit(axes*vec3(6.244f*x+.126f*u,.182f*v,1.f));
+   m.vertex(counter.attendant()+basis*(head*vec4(p,1)),normal,{u,v},{0x799794,47});
+  }
+  for(int k=0;k<facets;k++)for(int ring=0;ring<3;ring++){
+   u32 a=center+1+ring*facets+k,b=center+1+ring*facets+(k+1)%facets;
+   if(!ring)m.transparent.insert(m.transparent.end(),{center,a,b});
+   else m.transparent.insert(m.transparent.end(),{a-facets,a,b,b,b-facets,a-facets});
+  }
+ }
+}
 
 // The clerk looks up from the keys, stops scanning and leans towards the
 // prints beyond the scanner. Keep both wrists and the packet on the till.
@@ -22,20 +103,23 @@ inline bool checkout(const Crowd&extras,const retail::FixtureMesh&counter){
  if(shot==Shot::Crossing)return true;
  if(!checkoutShot())return false;
  const auto&crowd=wardrobe::cast(extras);
- bool react=shot==Shot::Notice;
+ bool react=shot==Shot::Notice||shot==Shot::Strip;
  float t=seconds;
- float phase=react?.753f+.094f*(1.f-exp(-t*1.7f)):.073f+.136f*t;
+ float phase=react?.753f+.094f*(1.f-exp(-(t+(shot==Shot::Notice?6.f:0.f))*.96f)):.073f+.136f*t;
+ float raise=shot==Shot::Notice?smoothstep(2.17f,2.866f,t):0.f;
  retail::Cashier sale(crowd.people[0],false,phase,counter.tillX());
  if(react){
-  float focus=smoothstep(.22f,1.19f,t),hold=smoothstep(1.43f,2.77f,t);
+  float focus=shot==Shot::Strip?.288f*smoothstep(.04f,1.42f,t):.288f+.712f*smoothstep(.16f,1.179f,t);
+  float hold=shot==Shot::Strip?0.f:smoothstep(1.43f,2.77f,t);
   auto&pose=sale.pose;
   vec3 neck=pose[4]*vec4(0,1.547f,.015f,1);
-  auto tilt=rotate(rotate(rotate(mat4(1),.247f*focus-.052f*hold,Y),
-                   .346f*focus-.066f*hold+.015f*sin(2.61f*t),X),-.083f*hold,Z);
+  auto tilt=rotate(rotate(rotate(mat4(1),.137f*focus-.037f*hold-.084f*raise,Y),
+                   .321f*focus-.027f*hold-.192f*raise+.009f*sin(2.61f*t),X),-.065f*hold,Z);
   anatomy::pivot(pose[4],neck,mat3(tilt));
  }
- auto&m=counter.m;auto start=m.idx.size();
+ auto&m=counter.m;auto start=m.idx.size(),first=m.v.size();
  sale.draw(crowd,counter,employee,false,0,phase);
+ if(shot==Shot::Notice)glance(crowd.people[0],counter,sale.pose,first,t,raise);
  wardrobe::tailor(m,start);return true;
 }
 
@@ -168,16 +252,18 @@ inline void camera(Camera&cam,const mat4&frame=mat4(1)){
   vec3 origin=frontage(),d=track(),n=-across();
   lens(cam,mat4(1),origin+d*(-1.16f-.171f*t)+Y*1.427f+n*8.94f,
        origin+d*((t-2.5f)*.81f)+Y*1.664f+n*.16f,30.75f);
- }else if(checkoutShot()){
+ }else if(shot==Shot::Register||shot==Shot::Notice){
   auto at=[](float x,float y,float z){return till()+across()*x+Y*y+out(across())*z;};
   if(shot==Shot::Register){
    float u=smoothstep(0.f,5.f,t);
-   lens(cam,mat4(1),at(-.417f+.027f*u,1.649f-.021f*u,-.548f+.046f*u),
-        at(-.123f-.048f*u,1.381f,.242f-.038f*u),60.f+3.85f*u);
+   // Skim the prep shelf just ahead of the steam cabinet. The same
+   // sub-metre service aisle is used when the till faces the street.
+   lens(cam,mat4(1),at(.471f+.053f*u,1.736f-.038f*u,-.226f+.033f*u),
+        at(.006f-.074f*u,1.346f-.063f*u,.377f-.022f*u),58.f-2.85f*u);
   }else{
    float u=smoothstep(0.f,3.f,t);
-   lens(cam,mat4(1),at(.769f-.142f*u,1.607f-.045f*u,.879f+.091f*u),
-        at(.028f,1.494f+.008f*u,.134f),41.f-.62f*u);
+   lens(cam,mat4(1),at(.371f-.167f*u,1.476f-.031f*u,.836f-.221f*u),
+        at(.012f,1.566f+.019f*u,.199f),31.f-4.61f*u);
   }
  }
 }

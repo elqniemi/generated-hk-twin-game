@@ -118,6 +118,16 @@ struct Cycle {
   for(int j=0;j<Bones;j++)pose[j]=a[j]+(b[j]-a[j])*s;
   return pose;
  }
+ static mat4x3 headPose(mat4x3 head,const Look&look,bool female,bool phone=false){
+  vec3 pivot(0,female?1.553f:1.657f,female?.04f:.05f);
+  vec3 fix=head*vec4(pivot,1);
+  vec3 across=head[0],forward=head[2];
+  float turn=phone?0.f:look.tilt;
+  head[0]=(across*cos(turn)-forward*sin(turn))*look.head;
+  head[2]=(across*sin(turn)+forward*cos(turn))*(2.f-look.head);
+  head[3]+=fix-head*vec4(pivot,1);
+  return head;
+ }
  void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,
            bool working=false,const Pose*custom=nullptr,u32 shirt=0xd34f32,
            const anatomy::Ground*pavement=nullptr,float weight=1.f,
@@ -141,13 +151,7 @@ struct Cycle {
    look.shortSleeves=true;look.color[Top]=rgb(shirt);look.color[Pants]=rgb(0x263344);
   }
   if(clip==Rain)anatomy::shelter(pose,female,t,id);
-  vec3 pivot(0,female?1.553f:1.657f,female?.04f:.05f);
-  vec3 fix=pose[4]*vec4(pivot,1);
-  vec3 across=pose[4][0],forward=pose[4][2];
-  float turn=phone?0.f:look.tilt;
-  pose[4][0]=(across*cos(turn)-forward*sin(turn))*look.head;
-  pose[4][2]=(across*sin(turn)+forward*cos(turn))*(2.f-look.head);
-  pose[4][3]+=fix-pose[4]*vec4(pivot,1);
+  pose[4]=headPose(pose[4],look,female,phone);
   float blink=clip<Idle?0.f:1.f-smoothstep(.003f,.025f,abs(fract(t*2+look.blink)-.5f));
   mat3 scale=axes;
   // The grip poses lock onto an upright in carriage coordinates. The
@@ -214,7 +218,7 @@ struct Cycle {
       pos.z+=blink*abs(v.shape.w)*.48f;
      }else if(v.slot==Eye){
       // Rotate the gaze down to the screen, keeping the eye inside its lid.
-      float y=pos.y-pivot.y,z=pos.z-(female?.118f:.131f);
+      float y=pos.y-(female?1.553f:1.657f),z=pos.z-(female?.118f:.131f);
       if(phone){pos.y-=.036f*y+.266f*z;pos.z+=.266f*y-.036f*z;}
       pos.z-=.012f*blink;
      }

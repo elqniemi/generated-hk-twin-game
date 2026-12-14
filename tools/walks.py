@@ -19,12 +19,27 @@ SCENES = [
     ('harbour','Harbour','Victoria Harbour','維多利亞港','Blue hour',
      'at=357,25,2979,-2.825,.062&weather=0&drone&fov=52',
      'Look across the water from Tsim Sha Tsui. Follow the ferry lights toward Central.'),
+    ('nathan','Streets','Nathan Road','彌敦道','Rain on the upper deck',
+     'surface=bus-2-2&mode=ride&surface-time=450&yaw=-.258&pitch=-.119&fov=49&weather=5',
+     'Ride toward the Star Ferry. On High or Ultra, press 2 to focus on the rain. Press it again to bring the shop signs back into focus.'),
     ('street','Streets','Mong Kok','旺角','Neon rain',
      'place=mong-kok&weather=5',
      'Follow the brick pavement past the red bus stop. Press 1 to slow to a walk and B to try the camera lenses.'),
     ('seven','Streets','7-Eleven','便利店','Night shift',
      'place=seven&weather=5&walk',
      'Walk straight through the glass doors. Pass the checkout, follow the coolers and turn back through the same entrance.'),
+    ('minibus','Streets','Mong Kok Station','旺角站','27M minibus window',
+     'surface=gmb-27m-1&mode=ride&surface-time=14.5&view=1&yaw=-.945&pitch=-.015&weather=5&fov=48',
+     'Watch the pavement through the side window as the minibus pulls away. Press C to change seats or E to request a stop.'),
+    ('tram','Streets','Des Voeux Road','德輔道中','Tram through Central',
+     'surface=tram-kt-skw-1&mode=ride&surface-time=625&view=1&yaw=-.465&pitch=-.115&weather=5&fov=51',
+     'Watch the shops glide by from the top of the tram. Turn left to follow the arcade lights. Press T to accelerate between stops.'),
+    ('island','Streets','Island bus','港島巴士','Route 5B after dark',
+     'surface=bus-5b-1&mode=ride&surface-time=714&view=1&yaw=-1.158&pitch=-.151&weather=5&fov=49',
+     'Follow the signs through the side glass. Look forward as the road opens out. Press E to leave at the next stop.'),
+    ('driver','Streets','Bus cab','巴士駕駛室','Route 2 in rain',
+     'surface=bus-2-2&mode=drive&surface-stop=10&view=1&weather=5',
+     'Look through the swept windscreen. Press W to pull away, S to brake and C to switch views. Esc shows the driving controls.'),
     ('grocery','Streets','PARKnSHOP','百佳超級市場','Supermarket',
      'at=308.66653,3.87984,1255.63403,1.80933,.12&weather=5&walk',
      'Step inside and follow an aisle to the chillers. Use Esc to switch between automatic doors and opening them with E.'),
@@ -32,7 +47,7 @@ SCENES = [
      'ground=-1355.095,4300.315,-1.867,.132&escalator=up&weather=5&walk&fov=76',
      'Step onto 19E and release W. Ride under the green canopy, or walk up on the left. Esc changes the service.'),
     ('arcade','Harbour','Central Pier 7','中環七號碼頭','Clock arcade',
-     'ground=-339.72,3647.07,.404,.187&weather=1&time=17&walk',
+     'ground=-343.4012,3656.0453,.39318,.207&weather=5&time=4732.5&fov=42&walk',
      'Go left along the pavement to the end of the railing. Cross to the arches and turn left for the Star Ferry gates.'),
     ('star','Harbour','Star Ferry','天星小輪','On deck',
      'surface=ferry-star-1&mode=ride&weather=0&walk',
@@ -49,6 +64,9 @@ SCENES = [
     ('kowloon','Harbour','Tsim Sha Tsui','尖沙咀','Pier to Central',
      'ground=405.699,2769.640,-2.477,-.14&time=17&weather=0&walk',
      'Face the gates at the Kowloon end. Follow the railings to the gangway and press T if the ferry has already left.'),
+    ('sailing','Harbour','Last sailing','尾班船','Star Ferry at night',
+     'surface=ferry-star-1&mode=ride&surface-time=235&weather=5&view=2&yaw=-.864&pitch=-.322&fov=47',
+     'Orbit the ferry with the mouse. Press C to return to the deck and follow the wooden seats to the rail.'),
     ('wake','Harbour','Harbour crossing','海港夜航','Rain and wake',
      'surface=ferry-star-1&mode=ride&surface-time=235&weather=5&view=2',
      'Look back at the boat and its wake in the rain. Press C to return to the passenger deck.'),
@@ -96,11 +114,13 @@ def arguments(query):
     for key, value in parse_qsl(query, keep_blank_values=True):
         if key in ('ground','at'):
             args.extend(['--'+key,*value.split(',')])
+        elif key == 'focus':
+            args.extend(['--window-focus', value])
         elif key == 'mode':
             args.append('--surface-'+value)
         elif key in ('walk','drone','enter','street'):
             args.append('--'+key)
-        elif key in ('escalator','surface','surface-time','weather','place','fov','time','view'):
+        elif key in ('escalator','surface','surface-time','surface-stop','weather','place','fov','time','view','yaw','pitch'):
             args.extend(['--car-view' if key == 'view' else '--'+key, value])
         else:
             raise ValueError(f'Unsupported guide option {key}')
@@ -114,6 +134,10 @@ def capture(binary, selected, missing_only):
         if selected and name not in selected or missing_only and image.is_file():
             continue
         print('Capturing', title, flush=True)
+        # Show the middle of the filmed shot on the guide card. The
+        # playable ride starts earlier with manual focus on the street.
+        if name == 'nathan':
+            query = 'surface=bus-2-2&mode=ride&surface-time=453.5&yaw=-.089&pitch=-.055&fov=47&weather=5&focus=glass'
         cmd = [binary.resolve(), '--no-hud','--mute','--quality','3','--samples','5',
                '--size','1440','810',*arguments(query),'--capture',image]
         subprocess.run(cmd,cwd=ROOT,check=True)

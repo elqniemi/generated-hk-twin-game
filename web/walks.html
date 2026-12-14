@@ -24,12 +24,13 @@ header>svg{width:3.05em;height:3.05em}
 .brand span{letter-spacing:.01em}
 header p{font-size:1.13em;color:var(--muted);margin:4px 0 0;line-height:1.2}
 nav{display:flex;justify-content:space-between;margin-top:.62em;border-bottom:1px solid #3c5262}
-nav button{position:relative;text-align:center;padding:.5em .76em .57em;min-height:40px;color:#d4deea;transition:color .15s}
+nav button{position:relative;text-align:center;padding:.5em .49em .57em;min-height:40px;color:#d4deea;transition:color .15s}
 nav button:hover{color:var(--amber)}
 nav button[aria-pressed=true]{color:white}
 nav button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:4px;border-radius:3px 3px 0 0;background:var(--amber)}
 #catalogue{min-height:0;overflow:auto;scrollbar-color:#506076 #122333;scrollbar-width:thin;margin:1.11em 4px 0 calc(var(--pad)*.5);padding-right:5px;overscroll-behavior:contain}
 .item{position:relative;width:100%;display:grid;grid-template-columns:40.7% minmax(0,1fr) 1.35em;align-items:center;gap:.93em;padding:.49em .68em;min-height:4.7em;transition:background .15s}
+.item.film{grid-template-columns:37% minmax(0,1fr) 2.24em}
 .item:after{content:"";position:absolute;left:.68em;right:.68em;bottom:0;height:1px;background:var(--line)}
 .item:hover{background:#10222f}
 .item[aria-pressed=true]{background:#1b2b38}
@@ -151,7 +152,7 @@ dd{color:var(--muted);margin:0}
    <div><div class="brand">Harbour <span lang="zh-Hant">香港</span></div><p>Scene guide</p></div>
   </header>
   <nav aria-label="Filter scenes">
-   <button aria-pressed="true">All</button><button>Streets</button><button>Harbour</button><button>Hills</button>
+   <button aria-pressed="true">All</button><button>Film</button><button>Streets</button><button>Harbour</button><button>Hills</button>
   </nav>
   <div id="catalogue" role="group" aria-label="Choose a scene"></div>
  </aside>
@@ -199,6 +200,7 @@ dd{color:var(--muted);margin:0}
   </dl></div>
   <div><h3>Look</h3><dl>
    <dt>B</dt><dd>Cycle the four lenses</dd>
+   <dt>2</dt><dd>Focus on rain or street as a passenger on High or Ultra</dd>
    <dt>Wheel</dt><dd>Adjust field of view</dd>
    <dt>H / F3</dt><dd>Hide HUD or show performance</dd>
    <dt>V / F</dt><dd>Change weather or toggle drone</dd>
@@ -219,14 +221,15 @@ dd{color:var(--muted);margin:0}
    <dt>C</dt><dd>Deck, rail or wake view</dd>
   </dl></div>
  </div>
- <p><b>In the guide</b> use the arrow keys to browse. Choose a lens and press Play this scene, then start the game. Keep this guide beside <b>Harbour.html</b> for offline play. On touchscreens use the left stick and swipe to look.</p>
+ <p><b>In the guide</b> use the arrow keys to browse. Film lists playable stops in screen order. The times refer to <i>One Frame Ahead</i>. Choose a lens and press Play this scene, then start the game. Keep this guide beside <b>Harbour.html</b> for offline play. On touchscreens use the left stick and swipe to look.</p>
 </dialog>
 <script>
 'use strict'
 const scenes=@scenes@
+const reel={minibus:'0:00',seven:'0:05',street:'0:28',nathan:'0:33',tram:'0:43',flight:'0:49',island:'0:56',arcade:'1:03',gate:'1:12',sailing:'1:20',star:'1:26',wake:'1:55'}
 const $=id=>document.getElementById(id)
 const tabs=Array.from(document.querySelectorAll('nav button'))
-let current=0,visible=[],rows=[]
+let current=0,visible=[],rows=[],manualLens=false
 function launch(){
  const scene=scenes[current],lens=$('lens').value
  $('play').href='Harbour.html?'+scene.query+(lens?'&lens='+lens:'')
@@ -253,17 +256,21 @@ function filter(section,index=current,mark=false){
  visible=[]
  rows=[]
  const stack=document.createDocumentFragment()
- scenes.forEach((s,i)=>{
-  if(section!=='All'&&s.section!==section)return
+ const film=section==='Film'
+ if(!manualLens)$('lens').value=film?'film80':''
+ const order=film?Object.keys(reel).map(id=>scenes.findIndex(s=>s.id===id)):scenes.map((s,i)=>i)
+ order.forEach(i=>{
+  const s=scenes[i]
+  if(!film&&section!=='All'&&s.section!==section)return
   visible.push(i)
   const row=document.createElement('button')
-  row.className='item'
+  row.className=film?'item film':'item'
   row.value=s.id
   row.innerHTML='<img alt=""><span><strong></strong><small></small></span><span class="number" aria-hidden="true"></span>'
   row.querySelector('img').src=s.picture
   row.querySelector('strong').textContent=s.title
   row.querySelector('small').textContent=s.caption
-  row.querySelector('.number').textContent=String(i+1).padStart(2,'0')
+  row.querySelector('.number').textContent=film?reel[s.id]:String(i+1).padStart(2,'0')
   row.addEventListener('click',()=>choose(i))
   rows.push(row)
   stack.appendChild(row)
@@ -278,7 +285,7 @@ function move(by,focus=false){
 for(const button of tabs)button.addEventListener('click',()=>filter(button.textContent,-1,true))
 $('next').onclick=()=>move(1)
 $('prev').onclick=()=>move(-1)
-$('lens').onchange=launch
+$('lens').onchange=()=>{manualLens=true;launch()}
 $('tools').onclick=()=>$('help').showModal()
 $('close').onclick=()=>$('help').close()
 $('help').addEventListener('click',event=>{

@@ -22,12 +22,12 @@ async function test(){
   const launch=async()=>new URL(await page.locator('#play').evaluate(e=>e.href))
   const rows=page.locator('button.item')
   const active=()=>page.locator('.item[aria-pressed=true]').getAttribute('value')
-  assert.equal(await rows.count(),24)
+  assert.equal(await rows.count(),30)
   assert.equal(await title(),'Victoria Harbour')
   assert.equal((await launch()).searchParams.get('weather'),'0')
   await shot('desktop')
   const urls=new Set()
-  for(let i=0;i<24;i++){
+  for(let i=0;i<30;i++){
    await rows.nth(i).click()
    const id=await active()
    assert.equal(new URL(page.url()).hash,'#'+id)
@@ -40,12 +40,24 @@ async function test(){
    assert.ok(['ground','at','surface','place'].some(k=>link.searchParams.has(k)),id)
    urls.add(link.search)
   }
-  assert.equal(urls.size,24)
+  assert.equal(urls.size,30)
+  await page.getByRole('button',{name:'Film',exact:true}).click()
+  assert.equal(await rows.count(),12)
+  await rows.nth(3).click()
+  assert.equal(await active(),'nathan')
+  assert.equal((await launch()).searchParams.get('surface'),'bus-2-2')
+  assert.equal((await launch()).searchParams.get('surface-time'),'450')
+  assert.equal((await launch()).searchParams.get('lens'),'film80')
+  assert.equal((await launch()).searchParams.has('focus'),false)
+  assert.equal(await rows.nth(3).locator('.number').textContent(),'0:33')
+  await shot('nathan')
+  await page.getByRole('button',{name:'All',exact:true}).click()
+  await rows.last().click()
   await page.locator('#next').click()
   assert.equal(await title(),'Victoria Harbour')
   await page.locator('#prev').click()
   assert.equal(await active(),'shop')
-  for(const [section,start] of [['Streets','street'],['Hills','flight'],['Harbour','harbour']]){
+  for(const [section,start] of [['Film','minibus'],['Streets','nathan'],['Hills','flight'],['Harbour','harbour']]){
    await page.getByRole('button',{name:section,exact:true}).click()
    assert.equal(await active(),start)
    assert.equal(new URL(page.url()).hash,'#'+start)
@@ -69,6 +81,7 @@ async function test(){
   for(const [width,height] of [[390,844],[320,568],[844,390],[1024,768],[640,480]]){
    await page.setViewportSize({width,height})
    await shot('device-'+width)
+   assert.ok(await page.locator('nav').evaluate(e=>e.scrollWidth<=e.clientWidth+1),'clipped guide filters at '+width)
    for(const selector of ['#play','#lens','#prev','#next','#tools']){
     const b=await page.locator(selector).boundingBox()
     assert.ok(b&&b.x>=0&&b.x+b.width<=width+1&&b.y>=0&&b.y+b.height<=height+1,
@@ -79,7 +92,7 @@ async function test(){
    await page.locator('#close').click()
   }
   assert.deepEqual(errors,[])
-  console.log('24 local pictures, routes, filters, scene hashes, all lenses, keyboard, controls and five responsive sizes passed')
+  console.log('30 local pictures, routes, filters, scene hashes, all lenses, keyboard, controls and five responsive sizes passed')
  }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

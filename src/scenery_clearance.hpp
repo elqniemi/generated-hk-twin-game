@@ -1,6 +1,7 @@
 #pragma once
 #include "scenery_field.hpp"
 #include "lane_clearance.hpp"
+#include "ferry_arcade.hpp"
 
 namespace scenery {
 // A podium can be a separate parcel underneath several surveyed towers.
@@ -30,6 +31,9 @@ inline float roofSpace(vec3 p,float radius,float height){
 // volume intersects a walking line, a deck, a fixture or a swept vehicle.
 // Inferred planting must additionally clear the entire paved shoulder.
 inline bool trunk(vec3 p,float radius,float height,bool measured){
+ // The terminal outline is open to pedestrians, but the arcade and
+ // upper deck still occupy the volume above its granite promenade.
+ if(ferry::arcade::underRoof(p)&&p.y<13.51f)return false;
  float size=measured?radius:radius*1.56f+.13f;
  if(local(p).built(p,size,height))return false;
  bool conflict=local(p).test(p,size,[&](const Span&s,vec3 q,float d2){

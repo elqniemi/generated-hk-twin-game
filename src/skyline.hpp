@@ -104,6 +104,9 @@ struct Landmark {
    if(pt[0]>=nv||pt[1]>=nv||pt[2]>=nv)throw std::runtime_error("Invalid triangle "+name);
    vec3 a=pos[pt[0]],b=pos[pt[1]],c=pos[pt[2]];
    vec3 n=unit(cross(b-a,c-a),Y);
+   // The clock dome is the only closed part above the open concourse.
+   // Keep its surveyed vertex heights and replace the conflicting shell.
+   if(layer==62&&min(a.y,min(b.y,c.y))<27.9f)continue;
    if(layer==24&&ferry::clipPierWall<fitout::Passage>(geo,a,b,c,tex[pt[0]],tex[pt[1]],tex[pt[2]],n,skin))continue;
    if(layer==69&&onFoot&&abs(n.y)<.012f&&landmark_detail::courtFace(geo,a,b,c))continue;
    if(layer==147&&onFoot&&level&&abs(n.y)<.012f){
@@ -111,7 +114,15 @@ struct Landmark {
     landmark_detail::clubFoot(geo,b,c,tex[pt[1]],tex[pt[2]]);
     landmark_detail::clubFoot(geo,c,a,tex[pt[2]],tex[pt[0]]);
    }
-   if(layer==61&&abs(n.y)<.05f)continue;
+   // Reuse the crest, skylights, vents and pitched planes of both ferry
+   // roofs. Their survey atlas is too small to resolve the roof finish.
+   if(layer==61||layer==63){
+    if(layer==61&&abs(n.y)<.05f)continue;
+    if(abs(n.y)>.05f&&min(a.y,min(b.y,c.y))>15.18f){
+     if(n.y<0)std::swap(a,b);
+     geo.tri(a,b,c,abs(n.y)>.999f?Paint(0xd2cbb8,PLAIN):Paint(0x51786c,METAL));continue;
+    }
+   }
    if(layer==28&&abs(n.y)<.01f){
     // Each vertical panel has exactly one top and one bottom triangle.
     if(a.y>20&&b.y>20)landmark_detail::culturalWall(geo,a,b,n,level,onFoot);
@@ -141,7 +152,8 @@ struct Landmark {
   landmark_detail::Harbour::quay(geo,layer,level);
   if(layer==28)landmark_detail::promenade(geo,level,onFoot);
   if(layer>=58&&layer<=63)landmark_detail::Piers::build(geo,layer,level);
-  foundation(geo,level);
+  if(layer!=62)foundation(geo,level);
+  if(layer==61||layer==63)landmark_detail::Piers::passages(geo,layer);
   return geo;
  }
 
@@ -229,6 +241,12 @@ struct Skyline {
    }
    if(landmark_detail::Piers::central(o.layer)){
     o.lo-=vec3(9.5f,0,9.5f);o.hi+=vec3(9.5f,.28f,9.5f);
+   }
+   if(o.layer==62){
+    for(int i:{0,ferry::pier::Plaza::cols})for(int j:{0,ferry::pier::Plaza::rows}){
+     auto p=ferry::pier::Plaza::site(i,j);
+     o.lo=min(o.lo,p);o.hi=max(o.hi,p);
+    }
    }
    o.supports=models.load({o.layer,1});
    for(auto&f:o.supports)for(auto p:f.p){

@@ -305,6 +305,9 @@ struct Walker{
    if(t->lod<2||dist(center(k),q)>232)continue;
    for(auto&f:t->buildings){
     if(f.a>q.y+1.6f||f.b<q.y+.35f)continue;
+    // At the ferry arcade the columns carry a roof over two public
+    // levels. Its rectangular map outline is not a solid wall.
+    if(f.id==ferry::arcade::building)continue;
     // The survey records the parapet above the open podium.
     if(f.id==choi_hung::garage&&q.y>=choi_hung::level-.12f)continue;
     if(dist(f.p[0],q)>86&&f.p.size()<15)continue;
@@ -319,6 +322,7 @@ struct Walker{
  }
  bool supports(City&city,vec3 q,float&y,int&next,float&stance){
   if(int held=conveyor.support(p,q,mode,y)){next=-3;return held>0;}
+  if((mode==-1||mode==-3)&&ferry::arcade::blocked(p,q))return false;
   if(mode==-1){
    if(ozone::inside(p)){next=-1;y=ozone::level;return ozone::clear(q);}
    if(ferry::pierBlocked(p,q))return false;

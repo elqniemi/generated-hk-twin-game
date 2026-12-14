@@ -1,5 +1,7 @@
 #pragma once
 #include "ferry_terminal.hpp"
+#include "skyline_arcade.hpp"
+#include "skyline_star.hpp"
 
 // On several public 3DS sheets the sea-facing end has only a flat grey
 // patch in the atlas. Use the actual limits of those walls and keep the
@@ -163,44 +165,29 @@ struct Piers {
   }
  }
 
- static void terminal(Mesh&m,bool close){
-  auto r=unit(vec3(-.924f,0,-.383f)),n=out(r);
-  vec3 c(-323.65f,0,3608.1f);
-  Paint stone(0xf0e7ce,PLAIN,.241f),cap(0x84775f,PLAIN,.24f);
-  auto face=[&](vec3 p,float w,float y,float h,Paint mat,float d){
-   m.rect(at(p,y)+n*d,r*w,Y*h,mat);
-  };
-  // Both side wings and the harbour-facing lunette sit outside the
-  // recessed pedestrian opening. Leave the observed passage clear.
-  face(c,13.33f,18.05f,4.26f,stone,.28f);
-  face(c,13.49f,20.23f,.44f,cap,.37f);
-  face(c,13.06f,16.76f,1.11f,cap,.4f);
-  if(close&&!db.glyphs.empty())m.text(at(c,18.69f)+n*.45f,r,Y,1.13f,"中環碼頭",{0xa52f27,LABEL,.25f},8.f);
-  for(float s:{-1.f,1.f}){
-   auto p=c+r*(s*9.88f)+n*1.55f;
-   float w=8.86f;
-   face(p,w,14.31f,6.53f,stone,.58f);
-   face(p,w+.27f,17.73f,.38f,cap,.74f);
-   face(p,w,10.66f,.55f,cap,.73f);
-   face(p,w,8.35f,3.98f,{0x1d3432,GLASS,.153f},.6f);
-   face(p,1.63f,12.97f,2.77f,{0x2d3f37,PLAIN,.2f},.69f);
-   arch(m,at(p,14.34f)+n*.7f,r,.815f,close);
-   for(int k=-2;k<=2;k++){
-    auto q=p+r*(k*2.08f);
-    face(q,.247f,8.45f,4.1f,stone,.71f);
-    if(k)face(q,.33f,14.32f,6.54f,{0xc7bca2,PLAIN,.24f},.73f);
+ // The survey outlines include the open piers. Fit each stair opening
+ // through the complete beam and gallery assembly, from both directions.
+ // The same cuts also clear the return around the maritime museum.
+ static void passages(Mesh&m,int layer){
+  const auto&net=walkway::network();
+  vector<fitout::Passage> access;
+  vec3 target=ferry::arcade::point(layer==61?-49.f:49.f,0,-32.f);
+  auto home=key(target);
+  for(int x=home.first-1;x<=home.first+1;x++)for(int z=home.second-1;z<=home.second+1;z++){
+   Key cell{x,z};
+   for(auto i:net.near(cell)){
+    const auto&s=net.strips[i];if(s.portal()||s.tube()||key(s.mid())!=cell)continue;
+    auto c=ferry::arcade::local(s.mid());
+    if(abs(c.x-(layer==61?-49.f:49.f))>21.f||c.y>-13.f||c.y< -77.f)continue;
+    auto deck=s.footprint();
+    auto&cut=access.emplace_back(deck.a,deck.b);
+    cut.doorway=true;cut.limit[2]=cut.limit[3]=deck.half+.054f;
+    cut.limit[4]=s.covered()&&!ferry::arcade::underRoof(s.mid())?3.29f:2.286f;
+    cut.limit[5]=.22f;
+    cut.lo-=vec3(2);cut.hi+=vec3(2);
    }
-   if(close)face(p,w*.89f,10.246f,.087f,{0xffdb9e,PLAIN,2.04f},.91f);
   }
-  // The small roof clock is recorded in the mesh, but its original
-  // photographic dial occupies only a handful of texels.
-  vec3 tower(-327.31f,0,3617.25f);
-  face(tower,3.34f,24.78f,5.08f,stone,2.71f);
-  for(float y:{22.52f,27.34f})face(tower,4.72f,y,.34f,cap,2.81f);
-  for(float side:{-1.f,1.f})face(tower+r*(side*1.82f),.31f,24.9f,4.52f,cap,2.83f);
-  auto dial=at(tower,24.93f)+n*2.86f;
-  m.circle(dial,r*1.51f,Y*1.51f,cap,20);
-  m.circle(dial+n*.05f,r*1.27f,Y*1.27f,{0xf9eac5,PLAIN,.83f},16);
+  fitout::trim(m,access);
  }
 
  static void build(Mesh&m,int layer,bool close){
@@ -229,29 +216,12 @@ struct Piers {
    break;
   case 61:{
    vec3 a(-318.75f,0,3504.94f),b(-344.62f,0,3494.38f);
-   arcade(m,a,b,15.37f,4,close,true);
-   arcade(m,b,{-374.69f,0,3566.75f},15.37f,10,close,true);
-   arcade(m,{-349.06f,0,3577.44f},a,15.37f,10,close,true);
-   arcade(m,{-374.69f,0,3566.75f},{-349.06f,0,3577.44f},15.37f,4,close,true);
-   // The west flight and the upper access bridge run through the
-   // gallery. Cut the actual sloping volumes out of the beams, shafts
-   // and balcony skins while retaining the rest of each survey bay.
-   const auto&net=walkway::network();
-   vector<fitout::Passage> access;
-   for(auto i:net.near({-3,22})){
-    const auto&s=net.strips[i];
-    if(s.id!=ferry::pier::westStair&&s.id!=250019635&&s.id!=250020840&&s.id!=250019631)continue;
-    auto deck=s.footprint();
-    auto&cut=access.emplace_back(deck.a,deck.b);
-    cut.doorway=true;cut.limit[2]=cut.limit[3]=deck.half+.054f;
-    cut.limit[4]=3.21f;cut.limit[5]=.22f;
-    cut.lo-=vec3(2);cut.hi+=vec3(2);
-   }
-   fitout::trim(m,access);
+   ferry::arcade::StarHall hall{m,close};hall.build();
+   gable(m,hall.a,hall.b,15.37f,5.49f,close);
    ferry::terminal::kiosk(m,{-3,22},1109346690,true,close);
    gable(m,a,b,15.37f,5.49f,close);break;
   }
-  case 62:terminal(m,close);break;
+  case 62:ferry::arcade::Hall{m,close}.build();break;
   case 63:{
    vec3 a(-229.12f,0,3544.31f),b(-254.81f,0,3533.62f);
    museumWall(m,a,b,4,close);

@@ -1,6 +1,6 @@
 #pragma once
 #include "pavement.hpp"
-#include "ferry_quay.hpp"
+#include "ferry_plaza.hpp"
 #include "hillside.hpp"
 #include "quays.hpp"
 #include "surface_platforms.hpp"
@@ -781,6 +781,22 @@ inline const Network& network(){
   result.fitSubways();
   auto winding=result.fitReturns();
   result.fitRailClearance();result.fitHeadroom(winding);
+  // Keep the original survey plan, return joints, indices and bearings.
+  // Only the heels at the projecting ferry landings and in the two
+  // covered stair wells need to meet the new public paving.
+  for(auto&s:result.strips)if(s.id>=250019633&&s.id<=250019886){
+   if(s.id==250019633||s.id==250019641||s.id==250019646||s.id==250019647){
+    auto seat=[](vec3&v){
+     if(v.y>5.85f)return;
+     auto uv=ferry::pier::Plaza::grid(v);
+     if(ferry::pier::Plaza::contains(uv))v.y=ferry::pier::plaza().sample(uv);
+    };
+    seat(s.a);seat(s.b);
+   }
+   for(auto&landing:ferry::pier::landings)if(s.id==landing.id){
+    landing.seat(s.a);landing.seat(s.b);
+   }
+  }
   hillside::install(result);return result;
  }();
  return index;

@@ -221,7 +221,9 @@ void render(int frames){
 }
 
 int main(int argc,char**argv)try{
- db.terrain.open("terrain");
+ // Public terminal openings use the same fitted pedestrian spans as
+ // the street walker. Exercise their real geometry in both detail tiers.
+ db.init();
  skyline.init();skyline.init();
  map<int,const Landmark*> parts;
  map<u32,int> sources;

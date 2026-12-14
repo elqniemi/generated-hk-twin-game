@@ -286,7 +286,12 @@ struct Passages{
   auto&net=network();
   Blocks buildings;map<Key,vector<Feature>> paths;
   for(u32 i:net.near(k)){
-   auto&s=net.strips[i];if(s.portal()||key(s.mid())!=k)continue;
+   auto&source=net.strips[i];if(source.portal()||key(source.mid())!=k)continue;
+   // The open clock arcade owns the common street floor. A separate
+   // bridge for each at-grade path would put railings across its doors.
+   if(ferry::arcade::groundRoute(source.id))continue;
+   auto s=source;
+   if(ferry::arcade::underRoof(s.mid()))s.flags|=sheltered;
    decks.push_back(i);
    if(s.type==1&&choi_hung::perimeter(s.id)&&choi_hung::onDeck(s.mid()))continue;
    auto deck=s.footprint();
@@ -297,7 +302,7 @@ struct Passages{
    if(s.flags&hillside::conveyor){
     hillside::fixed(hillside::byId(s.id),m,g,barriers);continue;
    }
-   auto near=net.neighbours(s);
+   auto near=net.neighbours(source);
    if((!s.tube()&&s.podiumPath())||(s.tube()&&(s.flags&48))){
     // Building ownership follows the block, not the walkway tile.
     unsigned ends=0;

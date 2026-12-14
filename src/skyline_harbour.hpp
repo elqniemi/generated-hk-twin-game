@@ -35,6 +35,20 @@ struct Harbour {
    };
    wall(a,f);wall(f,c);wall(c,b);
   }
+  if(layer==61||layer==62){
+   using namespace ferry::pier;
+   for(auto&landing:landings)if((landing.x<0)==(layer==61)){
+    float l=landing.x-landing.half,r=landing.x+landing.half;
+    auto corner=[&](float x,float z){return ferry::arcade::point(x,quayHeight,z);};
+    auto a=corner(l,landing.shore(l)),b=corner(r,landing.shore(r));
+    auto c=corner(r,landing.front),d=corner(l,landing.front);
+    m.quad(a,b,c,d,{0xbab5a8,STONE},{0,0},{.62f*landing.half,dist(a,d)*.31f});
+    auto wall=[&](vec3 p,vec3 q){
+     m.quad(at(p,.54f),at(q,.54f),q,p,{0x817e78,CONCRETE},{0,0},{dist(p,q)*.34f,1.3f});
+    };
+    wall(a,d);wall(d,c);wall(c,b);
+   }
+  }
   float y=layer==10?4.65f:ferry::pier::quayHeight;
   auto a=at(coast.front(),y),u=edgeNormal(coast,0);
   for(size_t j=1;j<coast.size();j++){
@@ -52,9 +66,15 @@ struct Harbour {
    // The ferry forecourt rises to the terminal. Its granite ramp joins
    // the surveyed entrance rather than following the DTM down to sea level.
    if(layer==62||layer==61){
-    auto topA=at(a-u*ferry::pier::rampWidth,ferry::pier::rampHeight),topB=at(b-v*ferry::pier::rampWidth,ferry::pier::rampHeight);
-    m.quad(p,q,topB,topA,{0xb7ada2,STONE},{0,0},{w*.274f,3.8f});
-    m.quad(topA,topB,at(topB,3.f),at(topA,3.f),{0x81786e,SLAB});
+    auto highA=a-u*ferry::pier::rampWidth,highB=b-v*ferry::pier::rampWidth;
+    auto top=[&](float t){auto h=mix(highA,highB,t);return at(h,ferry::pier::rimHeight(h));};
+    int pieces=int(ceil(w/(close?2.54f:6.f)));
+    for(int k=0;k<pieces;k++){
+     float s=float(k)/pieces,t=float(k+1)/pieces;
+     auto topA=top(s),topB=top(t);
+     m.quad(mix(p,q,s),mix(p,q,t),topB,topA,{0xb7ada2,STONE},{s*w*.274f,0},{t*w*.274f,3.8f});
+     m.quad(topA,topB,at(topB,3.f),at(topA,3.f),{0x81786e,SLAB});
+    }
    }
    m.quad(at(q,1),at(p,1),p,q,{0x87827a,CONCRETE},{0,0},{w*.29f,.92f});
    if(close){
@@ -63,6 +83,13 @@ struct Harbour {
      // Keep the approaches to the ferry landings clear.
      if(layer!=10&&layer!=62&&abs((k+.5f)/n-.5f)<.19f)continue;
      auto c=mix(a-u*.14f,b-v*.14f,(k+.5f)/n);
+     if(layer==61||layer==62){
+      float x=ferry::arcade::local(c).x;
+      bool opening=false;
+      for(auto&landing:ferry::pier::landings)
+       if(abs(x-landing.x)<landing.half+.5f*w/n)opening=true;
+      if(opening)continue;
+     }
      for(float d:{.47f,.99f})m.rect(c+Y*d,r*(w/n+.015f),Y*.081f,{0x808982,METAL});
      m.rect(c+Y*.5f-r*(w/n*.5f),r*.12f,Y*1.07f,{0x525351,METAL});
     }

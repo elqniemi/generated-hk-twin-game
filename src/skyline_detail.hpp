@@ -1,4 +1,5 @@
 #pragma once
+#include "ferry_arcade.hpp"
 
 // The Cultural Centre's survey has the complete saddle roof and 41 wall
 // sections, but just a few texels of pink for the entire outside wall.
@@ -272,8 +273,9 @@ struct Clock {
   if(displayed!=key){
    Mesh m;
    if(pier){
-    auto n=unit(vec3(.383f,0,-.924f));
-    face(m,vec3(-327.31f,24.93f,3617.25f)+n*2.99f,n,minute,night);
+    auto east=ferry::arcade::axis,south=ferry::arcade::street;
+    for(auto n:{-east,east,-south,south})
+     face(m,ferry::arcade::point(0,24.93f,0)+n*2.447f,n,minute,night);
    }else build(m,minute,night);
    gpu.upload(m);displayed=key;
   }

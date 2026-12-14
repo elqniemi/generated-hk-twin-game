@@ -6,68 +6,9 @@
 #include "ferry_gate.hpp"
 #include "quays.hpp"
 
+#include "ferry_plaza.hpp"
 namespace ferry {
 namespace pier {
-// West of the Central terminal the original ramp ended with a 55 cm
-// drop facing the public path. Extend the exposed part to the surveyed
-// red paving. Landings either side of the door stay outside the building.
-struct Promenade {
- static constexpr int cols=24,rows=4;
- static constexpr float width=35.2f,depth=5.38f;
- vec3 p[rows+1][cols+1];
- Promenade(){
-  auto axis=unit(coast[6]-coast[5]),normal=out(axis);
-  for(int j=0;j<=rows;j++)for(int i=0;i<=cols;i++){
-   float z=depth*j/rows;
-   auto q=coast[5]+axis*(width*i/cols)+normal*(rampWidth+z);
-   float h=db.ground(q)+streets::top(4)+.019f;
-   p[j][i]=at(q,clamp(h,rampHeight-.073f*z,rampHeight+.086f*z));
-  }
- }
- float height(float x,float z)const{
-  float u=clamp(x*cols/width,0.f,float(cols)),v=clamp(z*rows/depth,0.f,float(rows));
-  int i=min(cols-1,int(u)),j=min(rows-1,int(v));u-=i;v-=j;
-  float a=p[j][i].y,b=p[j+1][i].y,c=p[j+1][i+1].y,d=p[j][i+1].y;
-  return u<=v?a+(b-a)*v+(c-b)*u:a+(d-a)*u+(c-d)*v;
- }
- void draw(Mesh&m)const{
-  for(int j=0;j<rows;j++)for(int i=0;i<cols;i++){
-   auto a=p[j][i],b=p[j+1][i],c=p[j+1][i+1],d=p[j][i+1];
-   vec2 scale(depth/rows*.31f,width/cols*.31f);
-   m.quad(a,b,c,d,{0xb7ada2,STONE},scale*vec2(j,-i-1),scale*vec2(j+1,-i));
-   auto fascia=[&](vec3 x,vec3 y){m.quad(x-Y*.57f,y-Y*.57f,y,x,{0x87827a,CONCRETE});};
-   if(i==0)fascia(a,b);
-   if(i+1==cols)fascia(c,d);
-   if(j+1==rows)fascia(b,c);
-  }
- }
-};
-inline const Promenade& promenade(){static const Promenade area;return area;}
-// The landmark's paved apron extends inland from its quay line. Keep its
-// public surface available behind the gangway even where terrain cells
-// slope down into the harbour. The same datum drives both meshes.
-inline float apron(vec3 p,float h){
- if(p.x< -600||p.x> -240||p.z<3480||p.z>3645)return h;
- for(int i=3;i<7;i++){
-  auto a=coast[i],span=coast[i+1]-a;
-  float t=dot(p-a,span)/len2(span);
-  if(t<0||t>1)continue;
-  float z=dot(p-a,out(unit(span)));
-  bool rises=i>=5;
-  if(i==5&&z<0&&z>=-stairDepth){
-   float x=t*length(span);
-   if(x>=stairLeft&&x<=stairRight)h=max(h,quayHeight);
-  }
-  if(i==5&&z>rampWidth&&z<=rampWidth+Promenade::depth){
-   auto x=t*length(span);
-   if(x<=Promenade::width)h=max(h,promenade().height(x,z-rampWidth));
-  }
-  if(z<0||z>(rises?rampWidth:quayWidth))continue;
-  float slope=clamp((z-quayWidth)/(rampWidth-quayWidth),0.f,1.f);
-  h=max(h,mix(quayHeight,rampHeight,slope));
- }
- return h;
-}
 constexpr float half=1.65f;
 constexpr float gateHalf=1.02f;
 constexpr u32 kowloon=1108244376;

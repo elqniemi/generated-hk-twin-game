@@ -271,12 +271,13 @@ struct Walker{
   float inertia=flying?0:bob*(body?2.45f:film?.71f:1.f);
   move*=body?1.49f:film?.73f:1.f;
   float mount=body&&!flying?min(.294f,max(0.f,eyeH-.82f)):.0f;
-  c.eye=p+Y*(eyeH-mount+jump+up*move-impact*bob)+r*side*move;
+  float plant=motion.load*inertia;
+  c.eye=p+Y*(eyeH-mount+jump+up*move-impact*bob-.032f*plant)+r*side*move;
   c.eye+=forward(yaw)*(.011f*move*cos(2*a)-motion.push.y*.00062f*inertia);
   float y=yaw+move*(.0028f*sin(a)+.0023f*gait(step,76));
   float angle=pitch+move*(.0038f*sin(2*a-.9f)+.0018f*gait(step,312))-.045f*impact*bob;
   float roll=lean*bob+move*(.009f*cos(a+.4f)+.004f*gait(step,852));
-  angle+=inertia*(.006f*motion.grade-.00057f*motion.push.y);
+  angle+=inertia*(.006f*motion.grade-.00057f*motion.push.y)-.0105f*plant;
   roll-=inertia*(motion.turn.x*.0021f+motion.push.x*.00054f);
   if(body){
    y+=.012f*move*sin(a-.27f)-motion.turn.x*.015f*inertia;
@@ -645,7 +646,7 @@ struct Walker{
   if(slide>0)v=(v+wish*dt*1.65f)*exp(-1.32f*dt);
   else v=mix(v,wish*speed,1.f-exp(-(grounded?length(wish)<.1f?17.f:11.f:3.4f)*dt));
   vec3 step=horiz(v)*dt;
-  float before=p.y;int previous=mode;
+  float before=p.y;
   if(length(step)>.00001f&&!move(city,step)){
    if(!move(city,X*step.x))v.x=0;
    if(!move(city,Z*step.z))v.z=0;
@@ -653,10 +654,10 @@ struct Walker{
   // Feet land on the rendered treads. Ease the lens over each nosing
   // with the existing eye spring, without changing jump or fall physics.
   float stance=slide>0?.82f:in.duck?1.13f:1.66f;
-  if((mode==-3||mode==-2||mode>=0||previous>=0)&&abs(p.y-before)<.235f&&abs(p.y-before)>.054f){
+  if(motion.footfall(p.y-before,length(step),grounded&&jump<=0,dt)){
    // Fast stair runs should not gradually push a standing eye into
    // crouch, or cancel the act of crouching when descending.
-   float correction=clamp(before-p.y,-.122f,.122f);
+   float correction=clamp((before-p.y)*.71f,-.139f,.139f);
    float low=max(.77f,min(eyeH,stance-.18f)),high=max(eyeH,stance+.16f);
    eyeH=clamp(eyeH+correction,low,high);
   }

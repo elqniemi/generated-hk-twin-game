@@ -30,6 +30,33 @@ int main(){
  check(m.turn.x>.1f&&m.turn.x<.15f&&m.grade>0,"wrapped yaw or climb");
  m.integrate(0,0,X,X,.02f,.01f);
  check(length(m.turn)==0.f,"cut should reset rotational inertia");
+ // One pulse per physical step, with the same response at 30 and 120 Hz.
+ auto loadAfter=[](int rate){
+  Motion pulse;
+  check(!pulse.footfall(.018f,.06f,true,1.f/rate),"smooth grade triggered contact");
+  check(!pulse.footfall(.16f,.06f,false,1.f/rate),"midair rise triggered contact");
+  check(pulse.footfall(.157f,.06f,true,1.f/rate),"missed stair edge");
+  for(int k=1;k<rate/15;k++)pulse.footfall(0,.06f,true,1.f/rate);
+  return pulse.load;
+ };
+ check(loadAfter(30)>.26f&&abs(loadAfter(30)-loadAfter(120))<.0001f,"rate-dependent plant");
+ // Ascend the surveyed flight east of Sir Cecil's Ride at both paces.
+ vec3 trail(4295.7f,0,4148.19f);
+ pedestrianTiles(city,trail);
+ for(bool walking:{true,false}){
+  Walker h;h.place(city.surfacePoint(trail),PI*.5f);
+  Controls commands;commands.fwd=1;commands.walk=walking;
+  float floor=h.p.y,peak=0;int plants=0;
+  for(int j=0;j<(walking?480:204);j++){
+   float y=h.p.y;
+   h.tick(city,commands,1.f/120);
+   if(h.p.y-y>.064f&&h.motion.contact>.24f)plants++;
+   peak=max(peak,h.motion.load);
+   check(h.eyeH>1.45f&&h.eyeH<1.85f,"posture changed on hill stairs");
+  }
+  std::cout<<(walking?"Walk":"Jog")<<" climbed "<<h.p.y-floor<<" m with "<<plants<<" planted steps\n";
+  check(h.p.y>floor+.72f&&plants>=5&&peak>.21f,"missed physical hillside steps");
+ }
  jog.place(start,0);
  check(length(jog.motion.turn)==0&&!jog.motion.ready&&jog.phase==0,"teleport must reset gait");
  std::cout<<"Walk and jog checked at 30 and 120 Hz, sprint override, camera mounts and inertia\n";

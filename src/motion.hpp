@@ -6,6 +6,21 @@ struct Motion {
  float yaw=0,pitch=0,grade=0;
  vec2 turn{},push{};
  bool ready=false;
+ // A foot plants on actual contact changes, independent of the stride
+ // oscillator. This critically damped pulse reaches its maximum 42 ms
+ // after contact and cannot build up while running down a long flight.
+ float contact=0,load=0;
+ bool footfall(float rise,float distance,bool planted,float dt){
+  bool hit=planted&&distance>.00001f&&abs(rise)>.052f+.23f*distance&&abs(rise)<.285f;
+  if(hit){
+   contact=clamp(abs(rise)*(rise<0?1.19f:1.f)/.162f,.32f,1.3f);
+   load=0;
+  }
+  float k=24.f*max(0.f,dt),e=exp(-k);
+  load=(load+contact*k)*e;
+  contact*=e;
+  return hit;
+ }
  void integrate(float heading,float tilt,vec3 velocity,vec3 initial,float rise,float dt){
   if(dt<=0)return;
   if(ready){

@@ -333,7 +333,9 @@ struct Solver {
  void passages(){
   const auto&net=walkway::network();
   for(size_t i=0;i<net.strips.size();i++){
-   auto&s=net.strips[i];if(s.portal()||s.tube()||s.flight()||(s.flags&walkway::duplicateApron))continue;
+   // A narrow comb plate shares the main escalator's existing bearings.
+   auto&s=net.strips[i];
+   if(s.portal()||s.tube()||s.flight()||(s.flags&(walkway::duplicateApron|hillside::landing)))continue;
    auto d=s.footprint();float l=d.run();
    if(l<=10.f||d.mid().y-db.ground(d.mid())<=3.36f)continue;
    Profile profile({d.a,d.b});

@@ -431,7 +431,7 @@ struct Explore{
    ui.notify("No clear lane here    /    Move closer to a road");return false;
   }
   publishTraffic();endJourney(false);guide={};arrival=-1;selectedDoor={};reload=true;r.temporal.reset();
-  if(profile.persistent)ui.notify("McLaren    /    W accelerate    S brake or reverse    A D steer",4.f);
+  if(profile.persistent)ui.notify(ui.touch?"McLaren    /    Steer left or right    Hold brake for reverse":"McLaren    /    W accelerate    S brake or reverse    A D steer",4.f);
   return true;
  }
  bool tunnelDriving()const{return drive.active&&drive.deck&&road_tunnels::locate(drive.p).level(drive.p);}
@@ -675,6 +675,17 @@ struct Explore{
    else if(guest.seated)prompt="X    Stand";
    else if(guest.possible(player))prompt="X    Sit";
   }else if(!riding()&&player.mode<0&&ui.panel==PLAY)prompt=rooms.prompt(city,player);
+#ifdef __EMSCRIPTEN__
+  if(ui.touch&&ui.panel==PLAY){
+   static int previous=-1;
+   static string hint;
+   int state=(drive.active?1:player.flying?2:0)|(riding()?4:0)|(rooms.active()?8:0);
+   if(previous!=state||prompt!=hint){
+    previous=state;hint=prompt;
+    EM_ASM({Module['touchHud']($0,UTF8ToString($1));},state,prompt.c_str());
+   }
+  }
+#endif
   ui.driving=drive.active;ui.atlas.profile=&profile;
   if(drive.parked)ui.atlas.parked={Destination::Car,drive.p,"McLaren","Parked","Vehicle"};
   else ui.atlas.parked={};

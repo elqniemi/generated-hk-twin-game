@@ -1,0 +1,69 @@
+/* The touch layer only receives input over controls. The scene owns free swipes. */
+body[data-touch="1"]{overscroll-behavior:none}
+body[data-touch="1"] main{padding-left:max(25px,env(safe-area-inset-left));padding-right:max(25px,env(safe-area-inset-right));padding-top:max(24px,env(safe-area-inset-top))}
+#touchUI{--edge:max(14px,env(safe-area-inset-right));--left:max(14px,env(safe-area-inset-left));--base:max(17px,env(safe-area-inset-bottom));position:fixed;inset:0;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#touchUI [hidden],#touchUI[hidden],body:not([data-state="playing"]) #touchUI{display:none!important}
+#touchUI button,#touchUI input,#stick,#padTray,#padBar{pointer-events:auto}
+#touchUI button{margin:0;min-height:44px;width:auto;padding:0 12px;font:650 13px/1.1 system-ui,sans-serif;letter-spacing:.01em;color:#fffcf2;background:#081724c9;border:1px solid #e8f5ff50;border-radius:22px;display:grid;place-items:center;touch-action:none;transition:none;box-shadow:0 2px 6px #0002}
+#touchUI button:active,#touchUI button.held{background:#ffcb54;color:#0b1c2a;border-color:#fff8}
+#touchUI svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#padTop{position:absolute;display:flex;gap:6px;right:var(--edge);top:max(12px,env(safe-area-inset-top))}
+#touchUI #padTop button,#touchUI #padClose,#touchUI #padBack{width:44px;padding:0}
+#stick{position:absolute;bottom:calc(var(--base) + 10px);left:calc(var(--left) + 10px);width:clamp(100px,29vmin,136px);aspect-ratio:1;border-radius:50%;border:1.5px solid #fcffff80;background:radial-gradient(circle,#0c253952 45%,#0213228a);box-shadow:0 2px 10px #0002,inset 0 0 0 6px #09142322;color:#fff9;touch-action:none}
+#stick svg{width:100%;height:100%}
+#stickCap{position:absolute;left:29%;top:29%;width:42%;height:42%;border-radius:50%;border:1px solid #ffffffe0;background:#f2f7f7a8;box-shadow:0 2px 8px #0005,inset 0 0 0 4px #ffffff24;pointer-events:none}
+#stick.moving #stickCap{background:#ffcf61e6}
+#pace{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);font-size:11px;line-height:20px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:white;background:#071729aa;padding:0 9px;border-radius:11px;pointer-events:none}
+#stick.fast{border-color:var(--amber)}
+#stick.fast #pace{color:var(--amber)}
+#padActions{position:absolute;right:var(--edge);bottom:var(--base);width:160px;height:150px}
+#padActions button{position:absolute;bottom:0;right:0;border-radius:50%;height:62px;width:62px;padding:0}
+#padActions #jump{height:74px;width:74px;font-size:15px}
+#padActions #duck{right:86px}
+#padActions #use,#padBar #padGo{background:var(--amber);color:#091725;border-color:#ffe69a}
+#padActions #use{bottom:86px;width:auto;height:46px;min-width:76px;border-radius:24px;padding:0 15px;max-width:min(205px,45vw);overflow:hidden}
+#padActions #use:active,#padBar #padGo:active{background:#ffebac}
+#touchUI:not(.car) :is(#drift,#park,#camera),#touchUI.car #use{display:none}
+#padActions #drift{bottom:86px;width:54px;height:54px}
+#padActions #park,#padActions #camera{right:67px;bottom:86px;height:49px;width:49px}
+#padActions #park{right:127px;width:55px;border-radius:23px}
+#touchUI.car #jump{background:#15644fe6}
+#touchUI.car #duck{background:#9e3b2be6}
+#touchUI.car #padActions .held{background:var(--amber)}
+#padTray{position:absolute;inset:0;background:#03101e99;display:grid;place-items:center;padding:8px var(--edge) 8px var(--left);touch-action:none}
+#padSheet{width:min(410px,100%);background:#0b1a28fa;border:1px solid #b1dbff36;border-radius:18px;padding:10px 14px 14px;max-height:calc(100dvh - 16px);overflow:auto;touch-action:pan-y}
+#padSheet>div:first-child{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#padSheet b{font-size:18px}
+#padSheet p{font-size:12px;color:#c5d2d7;margin-top:12px}
+#padGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#padGrid button{border-radius:9px;font-size:12px;padding:0 3px;background:#1c3548;border-color:#9bbace25;touch-action:pan-y}
+#padGrid button:active{background:var(--amber)}
+#padBar{display:flex;align-items:center;gap:6px;padding:max(5px,env(safe-area-inset-top)) var(--edge) 5px var(--left);background:#091724}
+#padBar input{width:0;min-width:0;flex:1;margin:0;height:44px;touch-action:auto;user-select:text;-webkit-user-select:text;background:#1b3345;padding:7px 10px}
+#padBar strong{flex:1}
+#padBar button{border-radius:10px}
+@media (orientation:portrait){
+ #padTop{top:max(46px,calc(env(safe-area-inset-top) + 10px))}
+ #stick{left:var(--left)}
+ #padActions{right:var(--edge)}
+ #padActions #park{right:60px;bottom:148px}
+}
+@media (max-height:380px){
+ #padSheet{padding:6px 12px}#padSheet p{display:none}#padGrid{gap:4px}
+ #stick{bottom:var(--base)}
+}
+/* Keep the start button above the fold after turning the phone sideways. */
+body[data-touch="1"] :is(#station,#arrival){font-size:16px}
+@media (orientation:landscape) and (max-height:600px){
+ body[data-touch="1"] main{padding-block:14px;justify-content:safe center}
+ body[data-touch="1"] header{display:none}
+ body[data-touch="1"] section{margin:0;width:100%;display:grid;grid-template-columns:42% 54%;column-gap:4%;align-items:end}
+ body[data-touch="1"] h1{font-size:3.1vw;letter-spacing:-.06em;line-height:1.1;margin:0 0 12px}
+ body[data-touch="1"] section>p{grid-area:2/1;align-self:start;max-width:29ch;font-size:14px}
+ body[data-touch="1"] form{grid-area:1/2/3/3;margin:0}
+ body[data-touch="1"] :is(input,select){margin:3px 0 7px;padding:7px;min-height:40px}
+ body[data-touch="1"] #launch button{min-height:44px;padding:8px 12px;font-size:14px}
+ body[data-touch="1"] #choose{margin-top:7px}
+ body[data-touch="1"] #activity{font-size:12px;margin:3px 0 0}
+ body[data-touch="1"] footer{font-size:10px;margin-top:8px}
+}

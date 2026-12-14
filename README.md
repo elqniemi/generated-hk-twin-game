@@ -25,6 +25,17 @@ All runtime assets are under `data/`. There is no map service, API key, Python e
 
 Extract the entire Windows package, then open `Harbour.exe` inside the extracted folder. Keep the data folder beside the program. See [Windows builds and controls](docs/windows.md) to make the package from source.
 
+## Phone and tablet controls
+
+[Play in your browser](https://hongkongtwinthegame.elmeriniemi.com/). Turn the device sideways for a wider view. Touch devices default to Fast with adaptive resolution. The city still needs WebGL 2 and a substantial initial download, so start on Wi-Fi if possible.
+
+- Move with the left stick and swipe the scene with your other thumb to look. Push past the rim to sprint and farther to boost. Tap **Jump** or hold **Slide** while sprinting.
+- The gold button changes as you approach doors, train platforms and the McLaren at Macchina. Tap **…** for drone mode, the camcorder, floor controls and other actions.
+- In the car, steer with the stick, hold **Gas** to accelerate and hold **Brake** through a stop to reverse. Tap the camera icon to change view. In drone mode, hold **Rise** or **Down** and tap **Land** to return.
+- Tap the folded map or train icon to search in English or Chinese. Drag to pan, pinch to zoom, then use **Guide** for directions or **Go** for fast travel. The back arrow returns to the previous screen.
+
+On a device with a mouse and touchscreen, use [touch controls](https://hongkongtwinthegame.elmeriniemi.com/?touch=1) or [mouse and keyboard](https://hongkongtwinthegame.elmeriniemi.com/?touch=0) to override automatic detection.
+
 ## Offline browser build
 
 With Emscripten, GLM, CMake, Ninja and Python 3 installed, run the following command from the project root.

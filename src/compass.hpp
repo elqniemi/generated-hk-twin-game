@@ -9,7 +9,7 @@ struct Compass{
  string road;
  void draw(Canvas&c,CityMap&map,City&city,const Walker&player,const Camera&cam,
            const Path&guide,const Interiors&rooms,bool driving,float now){
-  const vec2 p(128,c.h-132);
+  const vec2 p(128,c.touch?128.f:c.h-132);
   bool indoors=rooms.active()||player.mode>=0;
   float yaw=map.northUp?0:yawOf(cam.dir);
   float zoom=rooms.active()?5.6f:player.mode>=0?3.75f:driving?.72f:player.flying?.5f:1.04f;
@@ -129,7 +129,7 @@ struct Compass{
    float a=angle+radians(cam.fov*.62f)*(j-5.5f)/5.5f,b=a+radians(cam.fov*.62f)/5.5f;
    c.m.tri({p,0},{rotate(a,42),0},{rotate(b,42),0},{0xccffef,UI,.14f});
   }
-  for(size_t j=first;j<c.m.v.size();++j)c.m.v[j].pos.z=-1;
+  for(size_t j=first;j<c.m.v.size();++j)c.m.v[j].pos.z=c.touch?-2.f:-1.f;
   for(int i=0;i<36;i++){
    float a=i*PI/18-yaw;
    c.line(rotate(a,98.2f),rotate(a,i%9?101.3f:104.5f),i%9?1.1f:2.f,0xa0b9c9,i%9?.36f:.91f);
@@ -139,8 +139,8 @@ struct Compass{
   c.dot(p,13.4f,0x051323,.92f);c.mark(p,10.1f,paper,angle);c.mark(p,8.6f,amber,angle);
   if(road.empty())road=indoors?"Indoor":driving?"McLaren":player.flying?"Drone":"Hong Kong";
   float size=clamp(width(road)*14.f+31,91.f,223.f);
-  c.round(p.x-size*.5f,c.h-32,size,25,6,0x071624,.92f);
-  c.center(p.x,c.h-19.5f,14.f,road,paper,size-19);
+  c.round(p.x-size*.5f,p.y+100,size,25,6,0x071624,.92f);
+  c.center(p.x,p.y+112.5f,14.f,road,paper,size-19);
  }
  void directions(Canvas&c,const CityMap&map,const Walker&player,const Renderer&r,bool driving){
   using Cue=wayfinding::Cue;

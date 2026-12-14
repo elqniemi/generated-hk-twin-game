@@ -17,14 +17,20 @@ if(EMSCRIPTEN)
   endif()
   target_include_directories(harbour PRIVATE "${CMAKE_BINARY_DIR}/include")
   file(GLOB_RECURSE HARBOUR_DATA CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/data/*")
-  set_property(TARGET harbour APPEND PROPERTY LINK_DEPENDS "${HARBOUR_DATA};${CMAKE_SOURCE_DIR}/web/shell.html")
+  foreach(part IN ITEMS css html js)
+    set(touch_file "${CMAKE_SOURCE_DIR}/web/touch.${part}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${touch_file}")
+    file(READ "${touch_file}" touch_${part})
+  endforeach()
+  configure_file(web/shell.html "${CMAKE_BINARY_DIR}/shell.html" @ONLY)
+  set_property(TARGET harbour APPEND PROPERTY LINK_DEPENDS "${HARBOUR_DATA};${CMAKE_BINARY_DIR}/shell.html")
   target_compile_options(harbour PRIVATE -fexceptions)
   target_link_options(harbour PRIVATE -fexceptions -sUSE_GLFW=3 -sUSE_WEBGL2=1
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -sEXPORTED_RUNTIME_METHODS=callMain,FS
     -sEXIT_RUNTIME=0 -sENVIRONMENT=web -sMINIFY_HTML=0
     --preload-file "${CMAKE_SOURCE_DIR}/data@data"
-    --shell-file "${CMAKE_SOURCE_DIR}/web/shell.html")
+    --shell-file "${CMAKE_BINARY_DIR}/shell.html")
   configure_file(web/cover.jpg cover.jpg COPYONLY)
   configure_file(assets/icon.svg icon.svg COPYONLY)
   set_target_properties(harbour PROPERTIES SUFFIX ".html")

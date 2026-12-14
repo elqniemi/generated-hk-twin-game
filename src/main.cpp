@@ -149,6 +149,9 @@ struct Harbour: Explore {
  vec2 pointer{},dragStart{},clickAt{};
  vector<double> frameTimes;
  int savedX=0,savedY=0,savedW=0,savedH=0;
+#ifdef __EMSCRIPTEN__
+ Controls pad;
+#endif
  bool key(int k)const{return glfwGetKey(win,k)==GLFW_PRESS;}
  int stationId(const string&name){
   auto it=db.ids.find(name);
@@ -438,7 +441,7 @@ struct Harbour: Explore {
   ui.scroll=0;auto v=ui.matches();
   if(v.empty())return;
   int id=v.front();
-  for(auto j:v)if(db.stations[j].code==upper(ui.query)||upper(db.stations[j].en)==upper(ui.query))id=j;
+  for(auto j:v)if(db.stations[j].code==upper(ui.query)||upper(db.stations[j].en)==upper(ui.query)||db.stations[j].zh==ui.query)id=j;
   ui.choose(id,true);
  }
  bool searching()const{return ui.panel==ATLAS||ui.panel==MAP||ui.panel==FINDER;}
@@ -702,7 +705,13 @@ struct Harbour: Explore {
   c.sprint=key(GLFW_KEY_LEFT_SHIFT)||key(GLFW_KEY_RIGHT_SHIFT);
   c.super=key(GLFW_KEY_Q)||(c.sprint&&key(GLFW_KEY_LEFT_ALT));
   c.duck=key(GLFW_KEY_C)||key(GLFW_KEY_LEFT_CONTROL);
-  c.vertical=key(GLFW_KEY_SPACE)-c.duck;c.jump=jump;return c;
+  c.vertical=key(GLFW_KEY_SPACE)-c.duck;c.jump=jump;
+#ifdef __EMSCRIPTEN__
+  c.fwd=clamp(c.fwd+pad.fwd,-1.f,1.f);c.strafe=clamp(c.strafe+pad.strafe,-1.f,1.f);
+  c.vertical=clamp(c.vertical+pad.vertical,-1.f,1.f);
+  c.sprint|=pad.sprint;c.super|=pad.super;c.duck|=pad.duck;
+#endif
+  return c;
  }
  void render(){
   double now=glfwGetTime();float delta=clamp(float(now-last),0.f,.18f);last=now;

@@ -11,7 +11,7 @@ void main(){
  frag=C;
  if(guideDepth<-.5){
   // The moving compass uses the same vector mesh as the full map.
-  vec2 delta=screen*extent-vec2(128.,132.);
+  vec2 delta=screen*extent-vec2(128.,guideDepth<-1.5?extent.y-128.:132.);
   if(dot(delta,delta)>97.*97.)discard;
  }
  if(M==70){frag=vec4(texture(atlasMap,uv).rgb,1.);return;}

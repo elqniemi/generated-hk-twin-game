@@ -13,6 +13,7 @@ string duration(float t){int s=max(0,int(ceil(t)));return digits(s/60)+":"+digit
 string label(const string&name){auto t=split(name,'|');return t.empty()?"":t.back();}
 struct Canvas{
  Mesh m;float w=0,h=0;
+ bool touch=false;
  vec2 mouse{};bool click=false;
  void start(int width,int height,vec2 pointer,bool pressed){
   m.clear();float scale=min(width/1060.f,height/683.f);
@@ -563,7 +564,7 @@ struct Interface:Canvas{
  Compass compass;
  bool driving=false;
  template<class Car>void dash(const Car&c){
-  float x=w-255,y=h-123;
+  float x=touch?(w-231)*.5f:w-255,y=h-123;
   round(x,y,231,99,13,0x08131e,.92f);
   for(int i=0;i<27;i++)rect(x+15+i*7.53f,y+14,5.52f,7,
      c.rpm>float(i)*11800.f/27?(i>23?0xff5842:i>18?amber:mint):0x314453);
@@ -625,24 +626,25 @@ struct Interface:Canvas{
    if(!rooms.active()&&player.mode<0&&guide.points.empty()&&!journey.active())compass.directions(*this,atlas,player,r,driving);
   }
   float header=clamp(max(width(name)*22.f,width(sub)*14.f)+82.f,214.f,390.f);
-  round(23,23,header,67,8,ink,.84f);rect(23,33,3,47,amber);
-  if(player.mode>=0||rail.riding>=0)icon(53,56,16);
+  float x0=touch&&rail.riding<0?252.f:23.f;
+  round(x0,23,header,67,8,ink,.84f);rect(x0,33,3,47,amber);
+  if(player.mode>=0||rail.riding>=0)icon(x0+30,56,16);
   else{
-   dot({51,54},11,amber);dot({51,54},5,ink);
-   m.tri({41,58,0},{61,58,0},{51,71,0},{amber,UI,1});dot({51,54},4,ink);
+   dot({x0+28,54},11,amber);dot({x0+28,54},5,ink);
+   m.tri({x0+18,58,0},{x0+38,58,0},{x0+28,71,0},{amber,UI,1});dot({x0+28,54},4,ink);
   }
-  text(81,45,22,name,paper,header-95);text(81,70,14,sub,muted,header-94);
+  text(x0+58,45,22,name,paper,header-95);text(x0+58,70,14,sub,muted,header-94);
   if(!player.flying&&!rooms.active())tripStatus(rail);
   if(!player.flying&&!driving){dot(vec2(w,h)*.5f,2.4f,ink,.66f);dot(vec2(w,h)*.5f,1.45f,paper,.9f);}
   bool showPlan=player.mode>=0||rooms.active()||approachStation>=0;
-  if(rail.riding<0&&!driving){
+  if(!touch&&rail.riding<0&&!driving){
    if(showPlan){
     round(w-449,h-58,135,34,6,ink,.82f);badge(w-438,h-41,"I");text(w-409,h-41,15,"Floor plan",paper,85);
    }
    round(w-306,h-58,281,34,6,ink,.82f);badge(w-296,h-41,"M");text(w-267,h-41,15,"Map");
    badge(w-220,h-41,"K");text(w-191,h-41,15,"MTR");badge(w-139,h-41,"Esc");text(w-92,h-41,15,"Controls",paper,62);
   }
-  if(!prompt.empty()){
+  if(!touch&&!prompt.empty()){
    float widthPx=min(w-535.f,width(prompt)*17.f+38);
    // Keep the centred prompt clear of the right-hand key hints on
    // narrow canvases. Use the actual text width, including local names.

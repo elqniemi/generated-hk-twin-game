@@ -4,11 +4,30 @@
 // drawing-buffer units. Convert absolute coordinates at the event, independent
 // of the render scale, device pixel ratio, browser zoom and letterboxing.
 static Harbour* webGame=nullptr;
+// Analog axes go straight to the fixed-step simulation. Discrete actions
+// share the keyboard path, including shortcuts that depend on the open panel.
+extern "C" EMSCRIPTEN_KEEPALIVE void harbourPad(float side,float forward,int flags){
+ if(!webGame)return;
+ auto&p=webGame->pad;
+ p={};
+ if(webGame->ui.panel!=PLAY)return;
+ p.strafe=side;p.fwd=forward;
+ p.sprint=flags&1;p.super=flags&2;p.duck=flags&4;
+ p.vertical=bool(flags&8)-p.duck;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void harbourKey(int code,int mods){
+ if(!webGame)return;
+ webGame->press(code,GLFW_PRESS,mods);
+ webGame->press(code,GLFW_RELEASE,mods);
+}
 // Browsers deliver IME commits and clipboard text outside GLFW keypress.
 // Refresh the 280k-entry directory only once at the end of the string.
 extern "C" EMSCRIPTEN_KEEPALIVE void harbourText(int scalar){
  if(!webGame||!webGame->searching())return;
- if(scalar<0)webGame->searchChanged();
+ if(scalar==-2){
+  auto&u=webGame->ui;
+  (u.panel==ATLAS?u.atlas.query:u.panel==FINDER?u.directory.query:u.query).clear();
+ }else if(scalar<0)webGame->searchChanged();
  else webGame->type(u32(scalar),false);
 }
 extern "C" EMSCRIPTEN_KEEPALIVE void harbourInput(int kind,double x,double y,double dx,double dy){
@@ -62,6 +81,7 @@ void webFrame(void*p){
     const ext=Module.ctx.getExtension('KHR_parallel_shader_compile');
     return ext?ext.COMPLETION_STATUS_KHR:0;
    });
+   game.ui.touch=EM_ASM_INT({return Module['touch']?1:0;});
    loading=glfwGetTime();game.prepare();++step;return;
   }
   if(step<=Renderer::setupSteps){

@@ -1,5 +1,8 @@
 #pragma once
 #include "citizens.hpp"
+#ifdef HARBOUR_FILM_MASTER
+#include "night_walker.hpp"
+#endif
 #include "ferry_cabin.hpp"
 #include "ferry_sight.hpp"
 #include "ferry_wake.hpp"
@@ -124,8 +127,14 @@ struct Vessels {
    r.model(frame);r.draw(far);return;
   }
   moving.clear();
+#ifdef HARBOUR_FILM_MASTER
+  night_walker::aboard(moving,*crowd,v,distance);
+#endif
   for(int i=0;i<int(list.size());i++)if(occupied(v,i)){
    auto&seat=list[i];
+#ifdef HARBOUR_FILM_MASTER
+   if(night_walker::reserved(v,distance,seat.p))continue;
+#endif
    int bank=(seat.p.y==v.upper?2:0)+(seat.p.x>0?1:0);
    if(!(visible&(1<<bank)))continue;
    vec3 centre=vec3(frame*vec4(seat.p,1)),to=centre-r.cam.eye;
@@ -149,6 +158,9 @@ struct Vessels {
   for(auto lamp:model.lights){
    lamp.p=vec3(frame*vec4(lamp.p,1));lamps.push_back(lamp);
   }
+#ifdef HARBOUR_FILM_MASTER
+  night_walker::fill(lamps,v,d,frame);
+#endif
   r.environment(false,lamps);
   // +X = out(bow), +Y = up, +Z = bow makes a left-handed transform.
   // Correct the box winding during this draw and restore the world default.

@@ -2,6 +2,9 @@
 #include "shop_access.hpp"
 #include "shop_fixtures.hpp"
 #include "shop_cashier.hpp"
+#ifdef HARBOUR_FILM_MASTER
+#include "night_walker.hpp"
+#endif
 
 namespace retail {
 // One retained mesh per visible shop. The motor, glass leaves and clerk
@@ -374,6 +377,9 @@ struct RoomMesh {
     vec3 dir=unit(counter.n+v.n*rng.range(.09f,.31f));
     crowd.people[female].draw(m,q,{out(dir),Y,dir},phase,piece.id,female,detail,Cycle::Idle,0,true);
    }else{
+#ifdef HARBOUR_FILM_MASTER
+    if(night_walker::checkout(crowd,counter))continue;
+#endif
     Cashier sale(crowd.people[female],female,phase,counter.tillX());
     sale.draw(crowd,counter,piece.id,female,detail,phase);
    }

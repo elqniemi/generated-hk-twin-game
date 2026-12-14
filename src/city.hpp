@@ -469,6 +469,9 @@ struct City{
   // Compact in place to preserve the same order, budget and poses.
   const anatomy::Ground pavement=[this](vec3 p){return surfaceHeight(p);};
   for(auto&w:people){
+#ifdef HARBOUR_FILM_MASTER
+   if(night_walker::reserved(w.p))continue;
+#endif
    if(drawn.size()>=size_t(quality==0?6:quality==1?13:quality==3?34:24))break;
    if(!w.inside){
     if(!pedestrians::place(*this,cars,w)||hillside::inMachinery(w.p))continue;
@@ -519,6 +522,11 @@ struct City{
   for(int grade:{2,1})for(auto&car:rail.fleet.cars)if(car.grade==grade)
    budget-=crowd.passengers(peopleMesh,car.frame,c,time,car.id,quality,budget,car.grade);
   if(c.interior<.99f)mobility::marine(carsMesh,c,time,quality);
+#ifdef HARBOUR_FILM_MASTER
+  night_walker::walk(peopleMesh,crowd,pavement);
+  if(night_walker::shot==night_walker::Shot::Crossing)
+   contact(peopleMesh,night_walker::position(),night_walker::track(),.924f,1.392f);
+#endif
   peopleGPU.upload(peopleMesh,GL_STREAM_DRAW);carsGPU.upload(carsMesh,GL_STREAM_DRAW);
  }
  void draw(Renderer&r){

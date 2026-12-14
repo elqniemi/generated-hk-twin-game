@@ -262,6 +262,9 @@ struct Street {
   }
   if(!drawn)return;
   if(usingProbes)ShopLight::restore(r);
+#ifdef HARBOUR_FILM_MASTER
+  night_walker::fill(lights);
+#endif
   r.environment(true,lights);
   people.upload(moving,GL_STREAM_DRAW);r.draw(people);
  }

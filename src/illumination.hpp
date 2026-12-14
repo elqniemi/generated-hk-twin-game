@@ -1,8 +1,11 @@
 #pragma once
+#include "lamp_shadows.hpp"
 // Depth caches in a world-space frame avoid redrawing the entire city for
 // every step. One covers the sun, the other supplies local sky visibility.
 struct Sunlight{
  Shader depth;
+ LampShadows lamps;
+ int nightSize=1;
  GLuint fbo{},maps[2]{};
  int side=0,maxSide=4096;
  bool direct=true;
@@ -22,13 +25,14 @@ struct Sunlight{
  void allocate(int n,bool withSun=true){
   n=min(n,maxSide);
   if(n==side&&direct==withSun)return;
+  // High and Ultra repurpose the daylight unit for four small
+  // projections. Balanced retains only the overhead sky map at night.
+  nightSize=!withSun&&n>=2048?min(n/4,1024):1;
   for(int i=0;i<2;i++){
-   // Both night presets only use the overhead sky and rain map. Leave a
-   // complete comparison texture bound, without a 4096² sun allocation.
    if(n==side&&i==1)continue;
    glActiveTexture(i?GL_TEXTURE15:GL_TEXTURE13);
    glBindTexture(GL_TEXTURE_2D,maps[i]);
-   int size=i?n/2:withSun?n:1;
+   int size=i?n/2:withSun?n:nightSize;
    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,size,size,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_INT,nullptr);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -47,7 +51,7 @@ struct Sunlight{
   world.set("sun",beam);
   bool sunActive=weather!=2&&weather!=5;
   world.set("shaded",enabled?(sunActive?1:2):0);
-  if(!enabled)return;
+  if(!enabled){lamps.reset(eye);dirty=true;return;}
   allocate(quality==3?4096:quality==2?3072:1536,sunActive);
   vec3 targetCell=round(eye/vec3(4,16,4))*vec3(4,16,4);
   if(lastSeed!=seed||lastWeather!=weather||(!streaming&&(pending||anchor!=targetCell))||dirty){
@@ -67,9 +71,11 @@ struct Sunlight{
    // Collect outside the view frustum too. A tower behind the lens can
    // shadow the street ahead. Ignore clusters outside each light volume.
    vector<const GPU*> casters[2];
+   lamps.reset(anchor);
    collect([&](vec3 lo,vec3 hi,const GPU&g){
     if(hi.y<anchor.y-130||lo.x>hi.x||(!g.cubes&&!g.indices))return;
     if(len2(clamp(anchor,lo,hi)-anchor)>610.f*610.f)return;
+    if(nightSize>1)lamps.add(lo,hi,g);
     for(int i=direct?0:1;i<2;i++){
      auto&matrix=i?sky:solar;
      vec3 midpoint=(hi+lo)*.5f-anchor;
@@ -79,12 +85,17 @@ struct Sunlight{
      if(abs(u.x)-halfSize.x>1||abs(u.y)-halfSize.y>1)continue;
      casters[i].push_back(&g);
     }
-   });
-   for(int i=direct?0:1;i<2;i++){
+   },[&](const Light&l){if(nightSize>1)lamps.select(l);});
+   for(int i=direct||nightSize>1?0:1;i<2;i++){
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,maps[i],0);
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
      throw std::runtime_error("Light buffer unavailable");
-    int n=i?side/2:side;glViewport(0,0,n,n);glClear(GL_DEPTH_BUFFER_BIT);
+    int n=i?side/2:direct?side:nightSize;glViewport(0,0,n,n);glClear(GL_DEPTH_BUFFER_BIT);
+    if(!i&&!direct){
+     lamps.draw(depth,inst,nightSize);
+     depth.set("anchor",anchor);
+     continue;
+    }
     depth.set("lightVP",i?sky:solar);
     for(auto g:casters[i])g->draw(inst);
    }
@@ -95,6 +106,7 @@ struct Sunlight{
    // settling, never perpetually while walking.
    dirty=false;pending=streaming;
   }else if(streaming)pending=true;
+  world.set("lampTexel",1.f/nightSize);
   world.set("solarVP",solar);world.set("zenithVP",sky);
   world.set("lightCenter",anchor);world.set("pcfStep",1.f/side);
  }

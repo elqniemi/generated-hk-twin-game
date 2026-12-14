@@ -17,14 +17,27 @@ struct Instance{vec3 center,r,u,n;u32 color;float emit;};
 struct Light{
  vec3 p,color;
  float radius;
- // Horizontal half-axis for a luminous opening. Zero is a point light.
+ // Horizontal half-axis of a luminous opening, or the unit vector
+ // pointing across the street for a directional luminaire.
  vec2 halfSpan{};
+ bool downlight=false;
+ float span()const{return downlight?0.f:length(halfSpan);}
+ // Projected sideways throw of a shielded lamp. The mounting arm
+ // biases the light away from the pole and towards the carriageway.
+ float distribution(vec3 toLamp)const{
+  if(!downlight)return 1;
+  float cone=(toLamp.y-.19f*dot(flat(toLamp),halfSpan))/sqrtf(max(.0001f,len2(toLamp)));
+  return smoothstep(.16f,.76f,cone)*(2.18f-.88f*cone*cone);
+ }
 };
 struct Mesh{
  vector<Vertex> v;vector<u32> idx,transparent;vector<Instance> boxes;
  vector<Light> lights;
  void clear(){v.clear();idx.clear();transparent.clear();boxes.clear();lights.clear();}
  void light(vec3 p,vec3 c,float radius){lights.push_back({p,c,radius});}
+ void streetLamp(vec3 p,vec3 c,float radius,vec3 arm){
+  lights.push_back({p,c,radius,flat(unit(horiz(arm),X)),true});
+ }
  void vertex(vec3 p,vec3 n,vec2 uv,Paint c){
   v.push_back({p,uv,packSnorm4x8(vec4(n,0)),c.pack(),c.e});
  }

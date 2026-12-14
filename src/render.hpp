@@ -369,8 +369,11 @@ struct Renderer{
   // The lens and a point ahead both count. This keeps the shop beside
   // a walker lit even when a bus crosses the street further ahead.
   auto cost=[&](const Light&l){
-   return min(len2(p-l.p),len2(cam.eye-l.p)+9.f)-dot(l.halfSpan,l.halfSpan);
+   float d=min(len2(p-l.p),len2(cam.eye-l.p)+9.f);
+   return l.downlight?d*.4f:d-dot(l.halfSpan,l.halfSpan);
   };
+  if(climate().day>=.6f)
+   ls.erase(std::remove_if(ls.begin(),ls.end(),[](auto&l){return l.downlight;}),ls.end());
   int n=min(int(ls.size()),quality==0?4:quality==1?12:24);
   std::partial_sort(ls.begin(),ls.begin()+n,ls.end(),[&](const Light&a,const Light&b){
    float d=cost(a),e=cost(b);if(d!=e)return d<e;
@@ -383,10 +386,14 @@ struct Renderer{
   bool panels=false;
   for(int i=0;i<n;++i){
    const auto&l=ls[i];
-   float span=length(l.halfSpan);
-   a[i]=vec4(l.p,1.f/sq(l.radius));b[i]=vec4(l.color,span);
-   axes[i]=span>0?l.halfSpan/span:vec2(0);
-   panels|=span>0;
+   float span=l.span();
+   // The fourth power component tags point lights (0), window half
+   // widths (>0), and downlights (-1, or -2..-5 for a shadow tile).
+   float tag=l.downlight?float(-2-sunlight.lamps.find(l.p)):span;
+   float gain=l.downlight?1.f-smoothstep(.15f,.6f,climate().day):1.f;
+   a[i]=vec4(l.p,1.f/sq(l.radius));b[i]=vec4(l.color*gain,tag);
+   axes[i]=l.downlight?l.halfSpan:span>0?l.halfSpan/span:vec2(0);
+   panels|=span>0||l.downlight;
   }
   world.set("numLights",n);
   if(n){

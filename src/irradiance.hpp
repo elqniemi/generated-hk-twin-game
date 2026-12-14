@@ -99,7 +99,9 @@ struct Irradiance {
    if(d2>=radius*radius)continue;
    auto&c=cells[index(x,y,z)];
    if(c.solid)continue;
-   vec3 energy=light.color*(sq(1.f-d2/sq(radius))/(1.f+.13f*d2));
+   float aperture=light.distribution(light.p-position(x,y,z));
+   if(aperture<=0.f)continue;
+   vec3 energy=light.color*(aperture*sq(1.f-d2/sq(radius))/(1.f+.13f*d2));
    if(potential)(*potential)[index(x,y,z)]+=energy.r+energy.g+energy.b;
    vec3 path=q-vec3(x+.5f,y+.5f,z+.5f);
    int steps=int(ceil(max(abs(path.x),max(abs(path.y),abs(path.z)))));

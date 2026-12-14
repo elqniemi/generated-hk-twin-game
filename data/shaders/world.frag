@@ -27,7 +27,24 @@ uniform mat4 object;
 uniform sampler2DShadow solarDepth,zenithDepth;
 uniform vec3 sun,lightCenter;
 uniform mat4 solarVP,zenithVP;
-uniform float pcfStep,rain;
+uniform float pcfStep,rain,lampTexel;
+// Perspective down a street lamp's -Y axis. Its camera has a near
+// plane of 3/8 m, a 24 m far plane, and a 2.4:1 horizontal slope.
+// Small receiver bias and a bounded soft edge keep the sockets clean.
+float lampVisibility(vec3 d,vec3 n,float slot){
+ d-=n*.037;
+ if(d.y<=.39)return 1.;
+ vec2 local=vec2(-d.x,d.z)*(.5/2.4)/d.y;
+ float edge=smoothstep(.442,.492,max(abs(local.x),abs(local.y)));
+ if(edge>=1.)return 1.;
+ vec2 tile=vec2(mod(slot,2.),floor(.5*slot));
+ vec3 q=vec3((local+.5+tile)*.5,(64./63.)*(1.-.375/d.y)-.00044);
+ vec3 a=vec3(.39,.87,0.)*lampTexel;
+ vec3 b=vec3(a.y,-a.x,0.);
+ float v=texture(solarDepth,q+a)+texture(solarDepth,q-a)
+        +texture(solarDepth,q+b)+texture(solarDepth,q-b);
+ return mix(.085+.22875*v,1.,edge);
+}
 uniform int shaded;
 uniform sampler3D probeField;
 uniform vec3 volumeOrigin,volumeScale;
@@ -720,6 +737,15 @@ void main(){
    float d2=dot(d,d),fall=max(0.,1.-d2*lights[i].w);
    if(fall<=0.)continue;
    vec3 l=d*inversesqrt(max(.001,d2));
+   if(span<0.){
+    float cone=l.y-.19*dot(l.xz,shopAxis[i]);
+    if(cone<=.16)continue;
+    aperture=smoothstep(.16,.76,cone)*(2.18-.88*cone*cone);
+    // Keep an elongated pool along the kerb, with almost no upward
+    // spill through the weatherproof back of the fixture.
+    aperture*=1.24+.38*abs(dot(l.xz,vec2(-shopAxis[i].y,shopAxis[i].x)));
+    if(span< -1.5)aperture*=lampVisibility(d,n,-2.-span);
+   }
    vec3 energy=power[i].rgb*lampReach*aperture*fall*fall/(1.+.133*d2);
    irradiance+=energy*(.112+.774*max(0.,dot(n,l)));
    if(rough<.86){

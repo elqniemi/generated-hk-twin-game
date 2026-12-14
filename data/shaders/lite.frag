@@ -220,6 +220,10 @@ void main(){
    aperture=smoothstep(-.6,.38,front)*mix(.879,.184,day);
   }
   float l=dot(d,d),fall=max(0.,1.-l*lights[i].w);
+  if(span<0.){
+   float cone=(d.y-.19*dot(d.xz,shopAxis[i]))*inversesqrt(max(.001,l));
+   aperture=smoothstep(.16,.76,cone)*(1.77-.78*cone*cone);
+  }
   light+=power[i].rgb*fall*fall*aperture/(1.+.15*l);
  }
  if(inside==0&&(M==16||M==19))emit*=1.+.48*(1.-day)*smoothstep(.17,.78,emit);

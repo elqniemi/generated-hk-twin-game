@@ -37,6 +37,37 @@ void terrain(vec3 eye,int quality){
  require(float(extent-80)>sight::skylineRange(quality),"skyline outside the ground ring");
 }
 
+void streetLamps(){
+ LampShadows atlas;
+ vec3 centre(12756,22,-16178);
+ std::array<vec3,6> locations{X*3.f,Z*3.f,X*13.f,-X*5.f,-Z*11.f,Z*54.f};
+ auto populate=[&](){
+  atlas.reset(centre);
+  for(auto p:locations){
+   Light lamp{p+centre+Y*6.4f,vec3(2),15.5f,vec2(1,0),true};
+   atlas.select(lamp);atlas.select(lamp);
+  }
+  require(atlas.count==4,"lamp shadow budget");
+ };
+ populate();
+ auto expected=atlas.lamps;
+ std::reverse(locations.begin(),locations.end());populate();
+ auto projection=LampShadows::projection();
+ for(int i=0;i<atlas.count;i++){
+  auto &lamp=atlas.lamps[i];
+  require(expected[i].p==lamp.p&&atlas.find(lamp.p)==i,"lamp order changed across tile traversal");
+  require(!atlas.contains(lamp,lamp.p+Y,lamp.p+2.f*Y),"upward lamp shadow");
+  require(atlas.contains(lamp,lamp.p-7.f*Y-X,lamp.p-2.f*Y+X),"below lamp caster discarded");
+ }
+ for(float y:{.39f,2.4f,6.17f,17.92f})for(float x:{-2.27f,.23f,1.86f}){
+  vec3 p(x*y,-y,-.538f*y);
+  vec4 q=projection*vec4(p,1.f);
+  vec3 uvw=vec3(q)*(.5f/q.w)+.5f;
+  vec3 address(.5f+p.x/(4.8f*y),.5f-p.z/(4.8f*y),64.f/63.f*(1.f-.375f/y));
+  require(distance(uvw,address)<.00001f,"street light projection differs from material lookup");
+ }
+}
+
 void districts(){
  using namespace skyline_sectors;
  std::set<Key> keys;
@@ -86,5 +117,6 @@ int main(){
  require(model.detail({-480,23,17},3)==pair<int,bool>(1,false),"Ultra landmark range");
  require(model.detail({-480,23,17},2)==pair<int,bool>(0,false),"High landmark range");
  require(model.detail({-55,23,17},2)==pair<int,bool>(1,true),"close survey model");
+ streetLamps();
  districts();
 }

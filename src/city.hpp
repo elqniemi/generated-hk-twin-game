@@ -496,11 +496,13 @@ struct City{
    }
   }
   bool aerial=quality>0&&focus.y>db.ground(focus)+6.f;
-  r.sunlight.prepare(r.world,r.fbo,r.w,r.h,c.eye,c.interior<.99f,r.weather,quality,streaming,[&](auto add){
+  r.sunlight.prepare(r.world,r.fbo,r.w,r.h,c.eye,c.interior<.99f,r.weather,quality,streaming,[&](auto add,auto lamp){
    auto groups=[&](Groups&g){for(auto&[key,part]:g.parts)add(part.lo,part.hi,part.gpu);};
    for(auto&[key,t]:tiles){
     if(aerial&&dist(center(key),focus)<=(quality==3?408.f:quality==2?352.f:292.f))groups(t->rooftop);
     groups(t->shells);groups(t->ground);groups(t->roadsGeo);groups(t->fixtures);groups(t->posts.groups);groups(t->bridges.elevated);
+    if(r.sunlight.nightSize>1&&t->lod==2)
+     for(auto&part:t->posts.groups.parts)for(auto&l:part.second.lights)lamp(l);
    }
    for(auto&[key,f]:faces)add(f.geo.lo,f.geo.hi,f.geo.gpu);
    for(auto&m:stations)groups(m->street);

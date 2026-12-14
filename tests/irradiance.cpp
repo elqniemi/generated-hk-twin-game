@@ -11,6 +11,18 @@ int main(){
   v.start(world,q);
   for(int z=0;z<v.width;z++)for(int x=0;x<v.width;x++)v.column(x,z,-100,0,vec3(.21f));
   int x=v.width/2,y=v.height/3,z=x;
+  {
+   Mesh fixture;
+   auto bulb=v.position(x,y+2,z);
+   fixture.streetLamp(bulb,{2.1,1.55,.93},15.5f,X*1.76f);
+   auto&lamp=fixture.lights.front();
+   require(lamp.downlight&&lamp.span()==0,"fixture should not be a shop strip");
+   require(lamp.distribution(-Y)==0&&lamp.distribution(Y)>1,"light escaped through the housing");
+   require(lamp.distribution(3.f*Y+7.f*X)<lamp.distribution(3.f*Y-7.f*X),"lamp pointed at the pavement");
+   auto cone=v;cone.illuminate(lamp);
+   require(len2(cone.cells[v.index(x,y,z)].source)>.02f,"no light beneath head");
+   require(len2(cone.cells[v.index(x,y+3,z)].source)==0,"voxel above shield received direct light");
+  }
   auto p=v.position(x,y,z);
   auto wall=[&](float at,float base,float top){
    v.building({world+X*at-Z*70.f,world+X*at+Z*70.f,world+X*(at+2)+Z*70.f,world+X*(at+2)-Z*70.f},

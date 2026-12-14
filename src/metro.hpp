@@ -78,7 +78,12 @@ struct Groups{
              g.flight?min(range,range<=75.f?26.f:79.f):range;
    float height=flights.empty()||near?vert:min(vert,2.77f);
    if(!g.visible(c,far,height)){
-    if(!near||g.closeDetail)continue;
+    // Shielded lamps can illuminate a footway in front of the lens
+    // while their pole, and even the entire cluster, lies behind it.
+    if(!near||g.closeDetail){
+     for(auto&l:g.lights)if(l.downlight&&len2(l.p-c.eye)<1600)lights.push_back(l);
+     continue;
+    }
     auto delta=landing-clamp(landing,g.lo,g.hi);
     if(abs(delta.y)>2.94f||len2(delta)>sq(31.f)||!c.intersects(g.lo,g.hi))continue;
    }

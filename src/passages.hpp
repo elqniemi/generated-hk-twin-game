@@ -295,6 +295,11 @@ struct Passages{
    decks.push_back(i);
    if(s.type==1&&choi_hung::perimeter(s.id)&&choi_hung::onDeck(s.mid()))continue;
    auto deck=s.footprint();
+   auto lip=deck;
+   if(ferry::pier::doorway(lip)){
+    if(deck.flags&16)lip.b=deck.a;else lip.a=deck.b;
+    approaches.push_back(lip);
+   }
    auto a=deck.a,b=deck.b,p=deck.mid(),d=s.axis(),r=out(d),u=r*s.half;
    float w=2*s.half,l=s.run();
    auto&g=s.tube()?subways:elevated;

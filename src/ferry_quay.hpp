@@ -43,6 +43,19 @@ inline constexpr Landing landings[]={{250019843,-31.75f,2.14f,-31.03f},
  {250019634,-51.62f,1.94f,-29.53f},{250019885,66.94f,2.13f,-28.43f},
  {250019886,32.35f,2.11f,-28.45f},{250019882,45.52f,1.94f,-28.02f}};
 
+// Both lower doors are just inside the recorded building outline. Join
+// the exposed end of the ramp to the quay, through the full wall depth.
+// The same short opening controls collision and gallery rail clipping.
+template<class Strip>bool doorway(Strip&s){
+ if(!((s.id==250019634&&(s.flags&16))||(s.id==250019882&&(s.flags&32))))return false;
+ for(auto&landing:landings)if(s.id==landing.id){
+  auto lip=arcade::point(landing.x,quayHeight,landing.shore(landing.x)+.73f);
+  if(s.flags&16)s.a=lip;else s.b=lip;
+  return true;
+ }
+ return false;
+}
+
 inline float rimHeight(vec3 p){
  float x=arcade::local(p).x;
  float level=4.704f+.582f*clamp(-x/52.f,0.f,1.f);

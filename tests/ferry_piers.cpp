@@ -266,8 +266,189 @@ void approach(City&city,const ferry::pier::Approach&walk,const Pack&models){
  for(int i=0;i<60;i++)if(!w.move(city,dir*.055f)){stopped=true;break;}
  require(stopped&&dist(w.p,stop.gate)>.65f&&dist(w.p,stop.gate)<1.56f,"unprotected water");
 }
+
+// Simulate public passage without starting a fresh walker at each bend.
+// Probe the actual rendered surfaces too. A survey span on its own does
+// not establish that its canopy, the adjacent terminal or the quay is open.
+void centralWalks(City&city,const Pack&models){
+ using ferry::arcade::local;
+ using ferry::arcade::point;
+ city.tiles.clear();
+ auto&pier=ferry::pier::approaches()[4];
+ for(auto q:{point(0,0,0),point(-60,0,-62),point(60,0,-55),point(-12,0,153),point(-79,0,310)})
+  pedestrianTiles(city,q);
+ vector<std::pair<string,Mesh>> meshes;
+ for(auto&entry:city.tiles){
+  auto k=entry.first;
+  if(dist(center(k),point(0,0,0))>240&&dist(center(k),point(-40,0,250))>235)continue;
+  auto&t=*entry.second;
+  t.bridges.compose(k);
+  t.survey=streets::Map();t.survey.load(k);
+  t.roads=highways::load(k);t.bank.filter(t.roads);
+  Groups roads,fixtures,nearby;
+  streets::Build{t.survey,roads,fixtures,nearby,2}.create(t.roads,&t.posts.items,&t.shopLimits);
+  for(auto&f:t.roads)if(f.k==2)Surface::road(roads.get(at((f.p.front()+f.p.back())*.5f,0),38.f),f,1,&t.survey);
+  bearings::survey().collision(k,[&](vec3 a,vec3 b,float radius,float height){
+   t.shopLimits.push_back({a,b,radius,height});
+  });
+  t.footway.build(t.posts.items,t.shopLimits);
+  auto collect=[&](Groups&items,const string&what){
+   for(auto&part:items.parts)meshes.emplace_back(what,std::move(part.second.m));
+  };
+  collect(t.bridges.elevated,"pedestrian deck");
+  collect(roads,"road");collect(fixtures,"fixture");collect(nearby,"street");
+ }
+ for(int layer:{61,62,63}){
+  Landmark site;site.layer=layer;site.supports=models.load({layer,1});site.grade=4.1f;site.cornice=15;
+  for(int lod:{0,1})meshes.emplace_back("landmark "+to_string(layer)+" lod "+to_string(lod),site.geometry(models,lod,true));
+ }
+ auto&approach=meshes.emplace_back("approach",Mesh());
+ ferry::pierMesh(approach.second,key((pier.stop.shore+pier.stop.gate)*.5f),2);
+ int moves=0;
+ auto step=[&](Walker&w,vec3 p,float tolerance,u32 id){
+  auto before=w.p;
+  if(!w.move(city,horiz(p-w.p))||dist(p,w.p)>.013f||abs(w.p.y-p.y)>tolerance||abs(w.p.y-before.y)>.298f){
+   auto a=local(before),b=local(p);
+   std::cerr<<"route "<<id<<" at local "<<a.x<<" "<<before.y<<" "<<a.y<<" to "
+            <<b.x<<" "<<p.y<<" "<<b.y<<" reached "<<w.p.y<<" layer "<<w.mode<<"\n";
+   require(false,"blocked public ferry passage");
+  }
+  ++moves;
+ };
+ auto checkMesh=[&](vec3 a,vec3 b,u32 id){
+  fitout::Passage through(a,b);
+  for(auto&m:meshes)if(through.obstructed(m.second)){
+   auto p=local(a),q=local(b);
+   std::cerr<<m.first<<" crosses route "<<id<<" between "<<p.x<<" "<<a.y<<" "<<p.y
+            <<" and "<<q.x<<" "<<b.y<<" "<<q.y<<"\n";
+   require(false,"obstruction across ferry walk");
+  }
+ };
+ int strips=0;
+ for(auto&s:walkway::network().strips){
+  auto p=local(s.mid());
+  if(s.id!=290065356&&(abs(p.x)>70||p.y>30||p.y< -71))continue;
+  bool ground=ferry::arcade::groundRoute(s.id);
+  auto a=ground?city.surfacePoint(s.a):s.a,b=ground?city.surfacePoint(s.b):s.b;
+  checkMesh(a,b,s.id);
+  for(int dir=0;dir<2;dir++){
+   Walker w;w.place(a,0,ground?-1:-3);
+   int n=int(ceil(dist(a,b)/.081f));
+   for(int i=1;i<=n;i++){
+    auto q=mix(a,b,float(i)/n);
+    step(w,ground?city.surfacePoint(q):q,ground?.12f:.356f,s.id);
+   }
+   std::swap(a,b);
+  }
+  ++strips;
+ }
+ require(strips>=228,"missing ferry walk links");
+ // From the public gangway to the street, then up each return stair.
+ // Follow the measured order of links at each change of level, including
+ // the full footbridge and a street stair on the far side of the road.
+ using Path=vector<vec3>;
+ auto chain=[&](Path&path,std::initializer_list<u32> ids){
+  for(u32 id:ids){
+   vector<const walkway::Strip*> parts;
+   for(auto&s:walkway::network().strips)if(s.id==id)parts.push_back(&s);
+   require(!parts.empty(),"missing route "+to_string(id));
+   bool first=true;
+   while(!parts.empty()){
+    size_t index=0;float best=1e6f;vec3 from{},to{};
+    for(size_t j=0;j<parts.size();j++){
+     auto p=parts[j]->a,q=parts[j]->b;
+     if(distance(q,path.back())<distance(p,path.back()))std::swap(p,q);
+     if(distance(p,path.back())<best){best=distance(p,path.back());index=j;from=p;to=q;}
+    }
+    if(best>(first?3.4f:.043f))throw std::runtime_error("route join "+to_string(id)+" gap "+to_string(best));
+    if(best>.015f)path.push_back(from);
+    path.push_back(to);first=false;
+    parts.erase(parts.begin()+index);
+   }
+  }
+ };
+ auto ground=[&](float x,float z){return city.surfacePoint(point(x,0,z));};
+ Path gate=pier.line;gate[0]=pier.stop.gate;
+ for(size_t j=1;j<pier.landing.size();j++)gate.push_back(pier.landing[j][2]);
+ auto follow=[&](Path path,int label,bool endOnDeck=false){
+  for(int direction=0;direction<2;direction++){
+   Walker w;w.place(path.front(),0,direction&&endOnDeck?-3:-1);
+   for(size_t j=1;j<path.size();j++){
+    auto a=path[j-1],b=path[j];
+    if(!direction)checkMesh(a,b,label);
+    int n=int(ceil(dist(a,b)/.076f));
+    for(int i=1;i<=n;i++)step(w,mix(a,b,float(i)/n),.375f,label);
+    require(distance(w.p,b)<.206f,"wrong ferry landing "+to_string(label)+" node "+to_string(j));
+   }
+   std::reverse(path.begin(),path.end());
+  }
+ };
+ auto cityExit=[&](Path&path){
+  chain(path,{290065357,290065358,290065356,290065359,290065367,290065364,290065366,
+              290065376,290065377,250011393,290066844,250011336,250011887});
+  path.push_back(ground(-92.1f,300.f));
+ };
+ for(int side:{0,1}){
+  Path route=gate;
+  route.push_back(ground(-58.75f,-19.4f));
+  if(!side){
+   // Follow the outside of the boarding ramp, then turn behind its
+   // guardrail. A direct diagonal would cut through the ticket lane.
+   route.push_back(ground(-62.02f,-26.18f));route.push_back(ground(-65.99f,-27.18f));
+   chain(route,{250019842,250019837,250019850});
+  }else{
+   route.push_back(ground(-49.f,-23.3f));route.push_back(ground(-31.59f,-26.7f));
+   chain(route,{250019843,250020636,250019844,250019825});
+  }
+  chain(route,{250019846,250019631,250019849,250019845,250019848,250019836,250019834});
+  cityExit(route);follow(route,side?843:842);
+ }
+ Path street=gate;
+ for(auto p:{ground(-58.f,-16.5f),ground(-51.68f,-16.5f),ground(-51.68f,-8.51f),
+             ground(-51.7f,-2.71f),ground(-54.15f,-2.69f)})street.push_back(p);
+ Path arcade(street.begin(),street.end()-1);
+ // Start at the public clock view. The pedestrian railing stops left
+ // of the clock. Cross at its open end and turn into the colonnade.
+ for(auto p:{ground(-31.f,-2.9f),ground(-8.14f,-3.04f),ground(-8.14f,5.25f),
+             ground(-8.14f,13.61f),ground(-8.14f,28.48f),
+             city.surfacePoint({-339.72f,0,3647.07f})})arcade.push_back(p);
+ follow(arcade,7);
+ chain(street,{250019633,250019833});
+ cityExit(street);follow(street,633);
+ follow({ground(0,13.f),ground(0,6.f),ground(0,-3.15f),ground(0,-12.f),ground(0,-18.f)},491);
+ for(auto&landing:ferry::pier::landings){
+  if(landing.id==250019843)continue; // included in the return to the city
+  float shore=landing.shore(landing.x);
+  Path path{ground(landing.x,shore+1.2f),ground(landing.x,.5f*(shore+landing.front))};
+  chain(path,{landing.id});
+  follow(path,landing.id,true);
+ }
+ int active=0,upper=0;
+ auto&net=walkway::network();
+ for(auto&entry:city.tiles)for(auto&f:entry.second->paths){
+  if(f.sub!=1||(f.flags&8))continue;
+  float l=0;
+  for(size_t j=1;j<f.p.size();j++)l+=distance(f.p[j-1],f.p[j]);
+  if(l<2.8f)continue; // same eligibility as City::populate
+  for(auto index:net.near(entry.first)){
+   auto&s=net.strips[index];
+   if(f.id!=s.id)continue;
+   auto q=local(s.mid());
+   if(abs(q.x)>69||q.y>8||q.y< -62||ferry::arcade::groundRoute(s.id))continue;
+   for(float shift:{0.f,-.41f,.41f}){
+    auto p=s.mid()+out(s.axis())*shift;
+    float y=ferry::pier::crowdFloor(f,p,city.surfaceHeight(p));
+    require(abs(y-s.height(.5f))<.021f,"passenger sunk into gallery on "+to_string(f.id));
+    ++active;if(y>10.f)++upper;
+   }
+  }
+ }
+ require(active>180&&upper>90,"incomplete passenger coverage");
+ std::cout<<strips<<" public ferry links, "<<moves<<" player movements through Central\n";
+}
 }
 int main(){
  db.init();surface::load();sailing();City city;Pack models;models.open("landmarks");
  for(auto&walk:ferry::pier::approaches())approach(city,walk,models);
+ centralWalks(city,models);
 }

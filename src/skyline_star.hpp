@@ -108,6 +108,44 @@ struct StarHall {
    }
   }
  }
+ void waiting(){
+  // The main concourse has two long, shallow bays of waiting seats.
+  // Keep the entire footprint outside the public ramps and turnbacks.
+  for(float floor:{4.03f,7.439f})for(float side:{-1.f,1.f}){
+   auto r=street*side,n=out(r);
+   for(int bay=0;bay<4;bay++){
+    auto p=point(-49.183f+8.41f*side,floor,-45.42f-bay*5.61f);
+    for(float end:{-1.f,1.f})m.box(p+r*(end*1.262f)+Y*.207f,r,.148f,.414f,.453f,bronze);
+    m.box(p+Y*.354f,r,3.319f,.104f,.222f,bronze);
+    for(int j=-2;j<=2;j++){
+     auto chair=p+r*(j*.669f);
+     auto paint=(j+bay)%2?Paint(0x415e56,METAL):Paint(0x597369,METAL);
+     m.box(chair+Y*.452f,r,.628f,.105f,.569f,paint);
+     m.box3(chair+Y*.691f-n*.29f,r*.628f,Y*.433f-n*.103f,n*.069f+Y*.016f,paint);
+    }
+   }
+  }
+  for(int j=0;j<7;j++){
+   float z=-39.406f-j*4.878f;
+   for(float h:{7.032f,12.558f}){
+    m.box(point(-49.139f,h,z),axis,26.883f,.184f,.34f,white);
+    for(float x:{-56.13f,-49.139f,-42.13f}){
+     auto p=point(x,h-.16f,z);
+     m.box(p,axis,3.144f,.137f,.323f,bronze);
+     m.rect(p-Y*.072f,axis*3.06f,street*.256f,light);
+    }
+   }
+  }
+  if(db.glyphs.empty())return;
+  auto board=[&](vec3 p,float w,float h,const string&text){
+   m.box(p,axis,w,h,.148f,green);
+   m.sign(p+street*.084f,axis,w-.17f,h*.923f,text,0xfffcf4,.73f);
+   m.rect(p+street*.081f-Y*(.46f*h),axis*(w-.094f),Y*.027f,{0xecc750,PLAIN,.324f});
+  };
+  board(point(-51.62f,7.174f,-27.887f),4.336f,.534f,"七號碼頭|Pier 7     Star Ferry");
+  board(point(-49.217f,6.11f,-68.848f),7.207f,.92f,"尖沙咀|Tsim Sha Tsui");
+  board(point(-49.217f,10.448f,-68.848f),7.207f,.92f,"天星小輪|Star Ferry");
+ }
  void roof(){
   auto ridgeNear=point(-49.23f,20.83f,-28.52f),ridgeFar=point(-49.03f,20.83f,-106.94f);
   m.bar(ridgeNear,ridgeFar,.224f,.184f,edge);
@@ -132,6 +170,7 @@ struct StarHall {
  void build(){
   gallery(a,b,4,false);gallery(b,c,10,true);gallery(c,d,4,false);gallery(d,a,10,true);
   rooms();roof();
+  if(close)waiting();
  }
 };
 }

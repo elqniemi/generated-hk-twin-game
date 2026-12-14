@@ -402,7 +402,7 @@ struct City{
     if(step.returning)d=-d;
     float phase=time*speed/2.6f+random.f();
     if(!inside){
-     float y=surfaceHeight(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.013f;
+     float y=ferry::pier::crowdFloor(f,p,surfaceHeight(p));if(abs(y-p.y)>1.34f)continue;p.y=y+.013f;
      if(!surface::trackMap().pedestrian(p,d))continue;
     }else p.y+=.018f;
     float dis=distance(eye,p);

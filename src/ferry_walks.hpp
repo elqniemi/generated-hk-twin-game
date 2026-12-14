@@ -1,7 +1,25 @@
 #pragma once
-#include "base.hpp"
+#include "walkway.hpp"
 
 namespace ferry::pier {
+// A lower gallery and a public balcony can have identical map positions.
+// Match the original link before using its height, including the two
+// short entrance ramps. A pedestrian on the quay stays on the quay.
+inline float crowdFloor(const Feature&f,vec3 p,float baseline){
+ if(p.x< -406||p.x> -232||p.z<3478||p.z>3665)return baseline;
+ if(((f.flags&7)!=2&&f.id!=250019847)||arcade::groundRoute(f.id))return baseline;
+ auto&net=walkway::network();
+ float best=1e6f,result=baseline;
+ for(auto i:net.near(key(p))){
+  auto&s=net.strips[i];if(s.id!=f.id)continue;
+  auto t=proj(p,s.a,s.b);auto gap=dist(p,mix(s.a,s.b,t));
+  if(gap<best&&gap<s.half-.22f){
+   best=gap;result=s.height(t);
+  }
+ }
+ return result;
+}
+
 // Ambient walkers keep the surveyed route and source ID. At the six
 // landings, the 3DPN links predate the added gate approaches. Fit only
 // the conflicting walks around the public ends of their guard rails.

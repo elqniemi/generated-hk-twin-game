@@ -26,7 +26,7 @@ inline bool underRoof(vec3 p){
  if(p.x< -402||p.x> -235||p.z<3488||p.z>3665)return false;
  auto v=local(p);
  return (abs(v.x)<65.8f&&abs(v.y)<10.3f)||
-        (abs(abs(v.x)-49.2f)<14.67f&&v.y< -29.45f);
+        (abs(abs(v.x)-49.2f)<18.94f&&v.y< -26.28f);
 }
 
 struct Post {float x,z,halfX,halfZ;};

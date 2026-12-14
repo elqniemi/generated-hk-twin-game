@@ -180,6 +180,7 @@ struct Piers {
     auto c=ferry::arcade::local(s.mid());
     if(abs(c.x-(layer==61?-49.f:49.f))>21.f||c.y>-13.f||c.y< -77.f)continue;
     auto deck=s.footprint();
+    ferry::pier::doorway(deck);
     auto&cut=access.emplace_back(deck.a,deck.b);
     cut.doorway=true;cut.limit[2]=cut.limit[3]=deck.half+.054f;
     cut.limit[4]=s.covered()&&!ferry::arcade::underRoof(s.mid())?3.29f:2.286f;

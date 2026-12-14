@@ -182,15 +182,17 @@ struct Hall {
   auto sign=[&](float x,float z,float side,const string&what){
    auto n=axis*side,r=rightOf(n);
    auto p=point(x,8.78f,z);
-   for(float s:{-1.f,1.f})m.bar(p+r*(s*1.591f),at(p,12.36f)+r*(s*1.591f),.054f,.069f,edge);
-   m.box(p,r,4.436f,.754f,.144f,green);
+   if(side>0){
+    for(float s:{-1.f,1.f})m.bar(p+r*(s*1.591f),at(p,12.36f)+r*(s*1.591f),.054f,.069f,edge);
+    m.box(p,r,4.436f,.754f,.144f,green);
+   }
    m.rect(p+n*.075f,r*4.34f,Y*.657f,{0x174374,PLAIN,.103f});
    if(!db.glyphs.empty())m.sign(p+n*.083f,r,4.105f,.647f,what,0xfffcf4,.821f);
    m.rect(p+n*.081f-Y*.299f,r*4.28f,Y*.033f,{0xf3cb59,PLAIN,.173f});
   };
   for(int j=-2;j<=2;j++){
    sign(j*18.f,-3.04f,1.f,"七號碼頭  尖沙咀|Pier 7     Tsim Sha Tsui");
-   sign(j*18.f+.19f,-3.04f,-1.f,"八號碼頭  海事博物館|Pier 8     Maritime Museum");
+   sign(j*18.f,-3.04f,-1.f,"八號碼頭  海事博物館|Pier 8     Maritime Museum");
   }
  }
  void build(){

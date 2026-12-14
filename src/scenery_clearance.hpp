@@ -34,6 +34,10 @@ inline bool trunk(vec3 p,float radius,float height,bool measured){
  // The terminal outline is open to pedestrians, but the arcade and
  // upper deck still occupy the volume above its granite promenade.
  if(ferry::arcade::underRoof(p)&&p.y<13.51f)return false;
+ if(!measured&&ferry::arcade::nearby(p)){
+  auto v=ferry::arcade::local(p);
+  if(abs(v.x)<65.5f+.31f*height&&abs(v.y)<11.16f+.31f*height)return false;
+ }
  float size=measured?radius:radius*1.56f+.13f;
  if(local(p).built(p,size,height))return false;
  bool conflict=local(p).test(p,size,[&](const Span&s,vec3 q,float d2){

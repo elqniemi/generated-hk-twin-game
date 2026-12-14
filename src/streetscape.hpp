@@ -227,8 +227,15 @@ struct Layout {
   }
   // The thin pedestrian grille can shear away one span at a time.
   // Heavy crash barriers (type 2) and concrete planters remain fixed.
+  vector<vec3> parapet;
   for(auto&f:map.paths)if(f.layer==Fence&&f.type!=2)
-   panels(f,[&](vec3 a,vec3 b,vec3,bool last){result.push_back(Post::railing(a,b,last));});
+   panels(f,[&](vec3 a,vec3 b,vec3,bool last){
+    auto center=(a+b)*.5f;
+    if(nature::pavilionEdge(center)){
+     if(geometry)nature::pavilionRail(geometry->get(center,18),a,b,parapet);
+     if(limits)limits->push_back({a,b,.114f,1.17f});
+    }else result.push_back(Post::railing(a,b,last));
+   });
   for(auto&f:ways){
    if(f.k==4){
     vec3 p=f.p.front();

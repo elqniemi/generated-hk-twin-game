@@ -156,6 +156,31 @@ inline void moonGate(Mesh&m,int lod){
  }
 }
 
+// The lookout parapet is the curved fence in the survey. A second,
+// straight railing on the slope behind it left grass and daylight
+// between two barriers, and made the stone one unreachable.
+inline bool pavilionEdge(vec3 p){
+ return p.x>-1436.f&&p.x<-1410.f&&p.z>=5312.f&&p.z<5318.f&&p.y>390.f;
+}
+inline void pavilionRail(Mesh&m,vec3 a,vec3 b,vector<vec3>&supports){
+ auto axis=unit(horiz(b-a));
+ auto post=[&](vec3 at){
+  for(auto p:supports)if(dist(p,at)<.2f)return;
+  supports.push_back(at);
+  m.box(at+Y*.414f,axis,.224f,1.346f,.224f,{0xcac1ab,CONCRETE});
+  m.box(at+Y*.151f,axis,.268f,.297f,.268f,{0xafa695,CONCRETE});
+  m.box(at+Y*1.073f,axis,.261f,.083f,.261f,{0xcbbfa6,SLAB});
+  m.box(at+Y*1.14f,axis,.301f,.069f,.301f,{0xe1d5bc,SLAB});
+ };
+ post(a);post(b);
+ m.bar(a+Y*.92f,b+Y*.92f,.176f,.14f,{0xd9ccb8,SLAB});
+ m.bar(a+Y*.24f,b+Y*.24f,.18f,.18f,{0xafa695,CONCRETE});
+ int gaps=max(1,int(round(dist(a,b)/.32f)));
+ for(int j=1;j<gaps;j++){
+  auto c=mix(a,b,float(j)/gaps);
+  m.box(c+Y*.56f,axis,.103f,.68f,.117f,{0xc3b89f,CONCRETE});
+ }
+}
 inline void lions(Mesh&m,int lod){
  // LandsD 1103118632 is a series of connected hexagonal bays. Leave the
  // sides open and the footway at DTM height. North faces the harbour.
@@ -164,20 +189,25 @@ inline void lions(Mesh&m,int lod){
   {-1416.67f,399.49f,5317.43f},{-1412.97f,399.52f,5319.68f},
   {-1416.86f,399.83f,5322.13f}};
  for(int j=0;j<7;j++)pavilionBay(m,bays[j],j==0||j==6?2.91f:2.55f,lod,j==0||j==6);
- Surface::groundPoly(m,{{-1436,0,5319},{-1427,0,5314.9f},{-1414,0,5314.9f},
-                         {-1410,0,5319},{-1412,0,5325},{-1435,0,5325}},
+ // Extend the continuous paving under the surveyed path and toe of
+ // the parapet. Keep its lift below the measured concrete pavement.
+ Surface::groundPoly(m,{{-1436,0,5316.7f},{-1430,0,5313.75f},{-1425,0,5312.75f},
+                        {-1419,0,5312.65f},{-1413.1f,0,5313.94f},{-1409.8f,0,5316},
+                        {-1411,0,5325},{-1435,0,5325}},
                      {0xbbb5aa,STONE},.052f,.285f);
  if(!lod)return;
- for(int i=0;i<11;i++){
-  vec3 a=db.floorPoint({-1435.f+i*2.19f,0,5312.67f}),b=db.floorPoint(a+X*2.19f);
-  m.block(a+Y*.395f,.26f,1.39f,.26f,{0xcac1ab,CONCRETE});
-  m.block(a+Y*1.1f,.312f,.127f,.31f,{0xe1d5bc,SLAB});
-  m.bar(a+Y*.92f,b+Y*.92f,.176f,.14f,{0xd9ccb8,SLAB});
-  m.bar(a+Y*.24f,b+Y*.24f,.18f,.18f,{0xafa695,CONCRETE});
-  for(int j=1;j<=6;j++){
-   vec3 c=mix(a,b,j/7.f);
-   m.block(c+Y*.56f,.103f,.68f,.117f,{0xc3b89f,CONCRETE});
-  }
+ if(lod<2||std::getenv("HARBOUR_NO_SURVEY")){
+  streets::Map survey;survey.load({-9,33});
+  vector<vec3> supports;
+  for(auto&f:survey.paths)if(f.layer==streets::Fence)
+   for(size_t j=1;j<f.p.size();j++){
+    auto a=db.floorPoint(f.p[j-1],streets::roadway),b=db.floorPoint(f.p[j],streets::roadway);
+    int n=max(1,int(round(dist(a,b)/2.01f)));
+    for(int k=0;k<n;k++){
+     auto p=mix(a,b,float(k)/n),q=mix(a,b,float(k+1)/n);
+     if(pavilionEdge((p+q)*.5f))pavilionRail(m,p,q,supports);
+    }
+   }
  }
  moonGate(m,lod);
 }

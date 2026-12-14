@@ -286,8 +286,8 @@ void horizon(Mesh&m,vec3 p,int quality){
  auto ht=[](int x,int z){return x<0||x>=3188||z<0||z>=2401?0.f:.1f*db.horizon[z*3188+x];};
  int b=quality==0?24:quality==1?48:64;
  int inner=0;
- for(int step=1;step<=8;step*=2){
-  int extent=step==8?(quality==0?208:328):b*step;
+ for(int step=1;step<=16;step*=2){
+  int extent=step==16?sight::outerRing(quality):step==8?sight::middleRing(quality):b*step;
   int row=extent*2/step+1;
   for(int i=-extent;i<=extent;i+=step)for(int j=-extent;j<=extent;j+=step){
    int x=cx+i,z=cz+j;

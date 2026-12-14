@@ -44,8 +44,8 @@ void main(){
    // A transfer can double back beneath the player's feet. Hide the
    // markers behind a wall or on a different storey, including at stairs.
    float depth=textureLod(depthTex,screen,0.).x;
-   float n=max(.075,nearPlane);
-   float z=n/(1.-depth*(1.-n/6400.));
+   float n=nearPlane>0.?nearPlane:.075;
+   float z=n/((1.-depth)+depth*(n/cameraFar));
    frag.a*=1.-smoothstep(.147,.47,guideDepth-z);
   }
  }

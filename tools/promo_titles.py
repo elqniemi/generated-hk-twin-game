@@ -133,7 +133,7 @@ def opener(frame,depth,near,index):
     # The IFC and Bank of China towers pass in front of the letters. Keep
     # the lens-space threshold fixed in metres when the near plane changes.
     h,w=frame.shape[:2]
-    cutoff=(1-near/2100.)/(1-near/6400.)
+    cutoff=(1-near/2100.)/(1-near/12800.)
     visible=cv.compare(depth,float(cutoff),cv.CMP_GT)
     matte=cv.GaussianBlur(visible,(0,0),max(.44,h/1530.)).astype('f')*(1/255)
     end=ease((89-index)/9.)

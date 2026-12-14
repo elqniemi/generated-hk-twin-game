@@ -30,7 +30,7 @@ struct Scene {
 #endif
   }
   void prepare(Renderer&r,float distance){
-   constexpr float farPlane=6400.f;
+   constexpr float farPlane=sight::farPlane;
    float n=r.cam.nearPlane;
    start=(1.f-n/distance)/(1.f-n/farPlane);
    location=r.world.loc("vp");

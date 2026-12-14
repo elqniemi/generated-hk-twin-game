@@ -1,9 +1,9 @@
 uniform vec3 eye;
 uniform float nearPlane;
-float cameraNear(){return max(.075,nearPlane);}
+float cameraNear(){return nearPlane>0.?nearPlane:.075;}
 float viewDistance(float d){
  float n=cameraNear();
- return n/(1.-d*(1.-n/6400.));
+ return n/((1.-d)+d*(n/cameraFar));
 }
 uniform float time,day,wet,cloud,seed;
 uniform mat4 invVP;

@@ -6,7 +6,7 @@ uniform vec3 parallax;
 uniform float offsetW;
 
 void main(){
- float n=cameraNear(),eps=n/6400.;
+ float n=cameraNear(),eps=n/cameraFar;
  vec4 ray=remote*vec4(tc*2.-1.,1.,1.);
  vec2 uv=ray.xy/ray.w*.5+.5;
  // First solve for the distance on the current ray, then sample the

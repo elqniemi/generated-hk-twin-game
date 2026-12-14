@@ -1,6 +1,7 @@
 #pragma once
 #include "mesh.hpp"
 #include "texture_budget.hpp"
+#include "draw_distance.hpp"
 struct Shader{
  GLuint id=0;
  unordered_map<string,int> locations;
@@ -23,6 +24,7 @@ struct Shader{
 #else
    string source="#version 330 core\n";
 #endif
+   if(file==fs)source+="const float cameraFar="+std::to_string(sight::farPlane)+";\n";
    if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
    if(file=="world.frag"||file=="lite.frag")source+=slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl");
    if(file=="world.frag")source+=slurp("data/facade.glsl");
@@ -66,7 +68,7 @@ struct Camera{
   // Project relative to the lens. With a world-space translation inside VP,
   // subtracting 20 km floats after projection loses the millimetres separating
   // signs, glazing, lane paint and the surfaces directly behind them.
-  vp=perspective(radians(fov),aspect,nearPlane,6400.f)*lookAt(vec3(0),dir,up);inv=inverse(vp);
+  vp=perspective(radians(fov),aspect,nearPlane,sight::farPlane)*lookAt(vec3(0),dir,up);inv=inverse(vp);
   mat4 tr=transpose(vp);int j=0;
   for(int axis=0;axis<3;axis++)for(float s:{-1.f,1.f}){
    auto p=tr[3]+tr[axis]*s;planes[j++]=p/max(1e-8f,length(vec3(p)));

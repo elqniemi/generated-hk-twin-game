@@ -115,7 +115,7 @@ def focus(img,z,near,name,t):
         return img
     h,w=z.shape
     d=cv.resize(z,(w//2,h//2),interpolation=cv.INTER_NEAREST)
-    inverse=(1-d)/near+d/6400
+    inverse=(1-d)/near+d/12800
     mask=np.minimum(1,np.maximum(0,(np.abs(inverse-target)-.013)*strength))
     mask=cv.GaussianBlur(mask.astype("f"),(0,0),max(.55,h/1450))
     small=cv.resize(img,(w//2,h//2),interpolation=cv.INTER_AREA)

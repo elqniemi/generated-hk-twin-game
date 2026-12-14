@@ -222,7 +222,7 @@ struct City{
   auto horizonCenter=round(horiz(eye)/80.f)*80.f;
   if(origin!=horizonCenter&&!underground){
    origin=horizonCenter;Mesh m;horizon(m,origin,quality);far.upload(m);
-   m.clear();m.rect(at(origin,.69f),X*13600.f,Z*13600.f,{0x527588,SEA});sea.upload(m);
+   m.clear();m.rect(at(origin,.69f),X*(sight::farPlane*2.08f),Z*(sight::farPlane*2.08f),{0x527588,SEA});sea.upload(m);
   }
   stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){
    return dist(m->s.platform,eye)>=stationRadius;
@@ -499,11 +499,7 @@ struct City{
    for(auto&m:stations)groups(m->street);
    glActiveTexture(GL_TEXTURE11);
    for(auto&[i,s]:skyline.landmarks)if(distance(c.eye,clamp(c.eye,s.lo,s.hi))<468){
-    float proximity=distance(focus,clamp(focus,s.lo,s.hi));
-    int lod=proximity<420?1:0;
-    bool close=lod&&((s.layer==28&&proximity<78)||
-                       (s.layer==10&&distance(focus,vec3(946,8,3844))<107));
-    if(s.lod!=lod||s.close!=close)s.load(skyline.models,lod,close);
+    s.ensure(skyline.models,focusOf(c.eye),quality);
     add(s.lo,s.hi,s.mesh);
    }
   });

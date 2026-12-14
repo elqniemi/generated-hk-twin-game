@@ -155,19 +155,34 @@ struct Landmark {
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   skin=lod;
  }
+ // Both the shadow collector and colour pass request the same mesh.
+ // Otherwise the Ultra tier alternated between its full and distant
+ // survey every frame as the player crossed the 420–546 m annulus.
+ pair<int,bool> detail(vec3 focus,int quality)const{
+  float d=distance(focus,clamp(focus,lo,hi));
+  int level=d<sight::landmarkDetail(quality)?1:0;
+  bool pedestrian=level&&quality&&((layer==28&&d<78)||
+       ((layer==69||layer==147)&&d<110)||
+       (layer==10&&distance(focus,vec3(946,8,3844))<107));
+  return {level,pedestrian};
+ }
+ void ensure(const Pack&models,vec3 focus,int quality){
+  auto choice=detail(focus,quality);
+  if(lod!=choice.first||close!=choice.second)load(models,choice.first,choice.second);
+ }
  float range(int quality)const{
   if(!surveyed()){
    if(supports.front().sub==landmark_detail::Site::Planter)return 188;
-   return quality==0?2350.f:quality==1?3440.f:4520.f;
+   return quality==0?2350.f:quality==1?3850.f:quality==2?5260.f:6320.f;
   }
   vec3 span=hi-lo;
-  float reach=900+span.y*19+max(span.x,span.z)*10;
+  float reach=950+span.y*(quality>=2?28:20)+max(span.x,span.z)*11;
   // Keep the bases beneath the tall towers visible from the opposite shore.
   switch(layer){
    case 52:case 70:case 78:case 83:case 85:case 89:case 90:
    case 96:case 102:case 135:case 145:reach=4850;break;
   }
-  return min(quality==0?2850.f:quality==1?4100.f:5400.f,max(1550.f,reach));
+  return min(quality==0?2850.f:sight::skylineRange(quality),max(1550.f,reach));
  }
 };
 
@@ -337,7 +352,11 @@ struct Skyline {
   auto eye=cam.eye;
   auto key=::key(eye/3.f);
   auto focus=round(eye/vec3(4,16,4))*vec3(4,16,4);
-  float limit=r.quality==0?1870:r.quality==1?3130:4630;
+  float limit=sight::skylineRange(r.quality);
+  // Very distant buildings have less than one percent contrast in a
+  // monsoon. Avoid decoding and uploading what the haze already hides.
+  if(r.weather==3)limit=min(limit,4930.f);
+  else if(r.weather==0||r.weather==5)limit=min(limit,8360.f);
   float inner=r.quality==0?252:416;
   if(pass==Pass::Full||(pass==Pass::Nearby)==(dist(anchor,HarbourWheel::hub)<226))wheel.draw(r);
   glActiveTexture(GL_TEXTURE11);
@@ -351,14 +370,11 @@ struct Skyline {
    if(pass!=Pass::Full&&(pass==Pass::Nearby)!=nearby(s,anchor))continue;
    float d=distance(clamp(eye,s.lo,s.hi),eye),range=s.range(r.quality);
    if(d>range+200){if(s.lod>=0)s.release();continue;}
-   if(d>488&&s.lod==1)s.release();
-   else if(d>488&&s.skin==1)s.releaseSkin();
+   float retire=sight::landmarkDetail(r.quality)+76.f;
+   if(d>retire&&s.lod==1)s.release();
+   else if(d>retire&&s.skin==1)s.releaseSkin();
    if(d>=range||!cam.intersects(s.lo,s.hi))continue;
-   float proximity=distance(focus,clamp(focus,s.lo,s.hi));
-   int lod=proximity<(r.quality==0?145:r.quality==3?546:420)?1:0;
-   bool onFoot=lod&&r.quality&&((s.layer==28&&proximity<78)||
-                  (s.layer==10&&distance(focus,vec3(946,8,3844))<107));
-   if(s.lod!=lod||s.close!=onFoot)s.load(models,lod,onFoot);
+   s.ensure(models,focus,r.quality);
    if(s.surveyed()&&s.skin!=s.lod)s.bind();
    order.emplace_back(d,&s);
   }

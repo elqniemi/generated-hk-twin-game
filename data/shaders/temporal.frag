@@ -16,7 +16,7 @@ void main(){
  float viewZ=viewDistance(d);
  // Store log depth alongside the presentation colour, even on WebGL
  // implementations without floating point colour attachments.
- float packedZ=log2(1.+viewZ)/13.;
+ float packedZ=log2(1.+viewZ)/14.;
  frag=vec4(centre,packedZ);
  if(reuse==0)return;
  if(stillSample>0){
@@ -29,7 +29,7 @@ void main(){
  vec2 old=.5+.5*q.xy/q.w;
  if(min(old.x,old.y)<.001||max(old.x,old.y)>.999)return;
  vec4 before=textureLod(previous,old,0.);
- float error=abs(log2(1.+q.w)-before.a*13.);
+ float error=abs(log2(1.+q.w)-before.a*14.);
  float hold=1.-smoothstep(.067,.212,error);
  if(hold<=0.)return;
  // Clip reprojected colour to the luminance and chroma neighbourhood.

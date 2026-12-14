@@ -1,4 +1,5 @@
 from geo import *
+from feature_bytes import expand_page
 def read(name,x,z):
  with open('data/'+name+'.hk','rb') as f:
   n,=struct.unpack('<I',f.read(4))
@@ -16,6 +17,7 @@ def all_tiles(name):
    f.seek(o)
    yield (i,j),decode(zlib.decompress(f.read(s)))
 def decode(data):
+  data=expand_page(data)
   offset=0
   def get(fmt):
    nonlocal offset

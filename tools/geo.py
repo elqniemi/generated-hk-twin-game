@@ -23,15 +23,20 @@ def string(s):
 def record(k,idx,pts,sub=0,flags=0,a=0,b=0,name='',extra=b''):
     p=np.asarray(pts,dtype='<f4').reshape(-1,3)
     return struct.pack('<BBHIffH',k,sub,flags,int(idx)&0xffffffff,a,b,len(p))+string(name)+p.tobytes()+extra
-def pack(path,tiles):
+def pack(path,tiles,*,features=False):
+    if features:
+        from feature_bytes import compress_page
     tmp=Path(str(path)+'.new.tmp')
     with open(tmp,'wb') as out:
         out.write(struct.pack('<I',len(tiles)))
         out.seek(4+16*len(tiles))
         directory=[]
         for (x,z),content in sorted(tiles.items()):
-            buf=zlib.compress(content,6)
-            directory.append(struct.pack('<hhIII',x,z,out.tell(),len(buf),len(content)))
+            if features:
+                buf,size=compress_page(content)
+            else:
+                buf,size=zlib.compress(content,6),len(content)
+            directory.append(struct.pack('<hhIII',x,z,out.tell(),len(buf),size))
             out.write(buf)
         out.seek(4);out.writelines(directory)
     tmp.replace(path)

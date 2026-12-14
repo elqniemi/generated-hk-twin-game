@@ -36,6 +36,7 @@
 #include <vector>
 #include "stb_image.h"
 #include "stb_image_write.h"
+#include "feature_points.hpp"
 #include "earcut.hpp"
 #include "pack_file.hpp"
 using namespace glm;
@@ -97,9 +98,12 @@ struct Reader{
 struct Shop{u16 edge;float t;u8 type;string name;};
 struct Feature{
  u8 k,sub;u16 flags;u32 id;float a,b;string name;vector<vec3> p;vector<Shop> shops;vector<u16> ends;
- Feature(Reader&r){
+ Feature(Reader&r,FeaturePoints*columns=nullptr){
   k=r.get<u8>();sub=r.get<u8>();flags=r.get<u16>();id=r.get<u32>();a=r.get<float>();b=r.get<float>();
-  p.resize(r.get<u16>());name=r.str();r.bytes(p.data(),12*p.size());
+  static_assert(sizeof(vec3)==12);
+  p.resize(r.get<u16>());name=r.str();
+  if(columns&&columns->planes)columns->take(p.data(),p.size());
+  else r.bytes(p.data(),12*p.size());
   if(k==1){int n=r.get<u16>();while(n--)shops.push_back({r.get<u16>(),r.get<float>(),r.get<u8>(),r.str()});}
   if(k==7){ends.resize(r.get<u16>());r.bytes(ends.data(),2*ends.size());}
  }
@@ -156,7 +160,9 @@ struct Pack{
  }
  vector<Feature> load(Key k)const{
   string s=decode(k);Reader r(s);vector<Feature> v;
-  while(r.more())v.emplace_back(r);return v;
+  FeaturePoints columns(r);
+  while(r.more())v.emplace_back(r,&columns);
+  columns.finish();return v;
  }
 };
 struct Station{string code,zh,en,lines;vec3 platform,street;float yaw;};

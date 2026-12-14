@@ -16,6 +16,7 @@ import numpy as np
 import osmium as osm
 import shapely as sh
 from geo import llshape, pack, record, xy
+from feature_bytes import expand_page
 from osm import label
 from city import shoptype
 
@@ -129,7 +130,7 @@ def buildings():
     n,=struct.unpack_from('<I',buf)
     info=[];polys=[]
     for x,z,off,size,_ in struct.iter_unpack('<hhIII',buf[4:4+16*n]):
-        b=zlib.decompress(buf[off:off+size])
+        b=expand_page(zlib.decompress(buf[off:off+size]))
         i=0
         while i<len(b):
             k,style,storeys,idx,lo,hi,count,nb=struct.unpack_from('<BBHIffHH',b,i)

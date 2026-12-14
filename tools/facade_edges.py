@@ -7,6 +7,7 @@ Run after a blocks.hk rebuild. No changes to the source shapes or heights.
 from pathlib import Path
 import struct
 import zlib
+from feature_bytes import expand_page
 
 import numpy as np
 import shapely as sh
@@ -18,7 +19,7 @@ def fronts(path):
         n, = struct.unpack("<I", f.read(4))
         for _, _, offset, size, _ in struct.iter_unpack("<hhIII", f.read(n * 16)):
             f.seek(offset)
-            data = zlib.decompress(f.read(size))
+            data = expand_page(zlib.decompress(f.read(size)))
             pos = 0
 
             def read(fmt):

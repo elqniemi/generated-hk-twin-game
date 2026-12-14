@@ -10,6 +10,7 @@ from pathlib import Path
 import math
 import struct
 import zlib
+from feature_bytes import expand_page
 
 
 TILE = 160
@@ -26,6 +27,8 @@ def routes(pack):
                 continue  # Nature metadata.
             source.seek(offset)
             raw = zlib.decompress(source.read(size))
+            if pack != "nature":
+                raw = expand_page(raw)
             i = 1089 if pack == "nature" else 0
             while i < len(raw):
                 kind, _, flags, _, _, _, n, label = FEATURE.unpack_from(raw, i)

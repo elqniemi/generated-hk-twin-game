@@ -19,5 +19,5 @@ def paths():
                 tiles[tile(x,z)]+=record(6,row.PedestrianRouteID,pts,subtype,int(row.Location)+indoor*8+16*(row.WeatherProof==1),0,0,name)
                 counts[indoor,subtype]+=1
     print(counts)
-    pack('data/paths.hk',tiles)
+    pack('data/paths.hk',tiles,features=True)
 if __name__=='__main__':paths()

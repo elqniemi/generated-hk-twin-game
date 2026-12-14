@@ -9,6 +9,50 @@ namespace {
 void require(bool ok,const char*what){
  if(!ok)throw std::runtime_error(what);
 }
+void featureCodec(){
+ // No conversion through float arithmetic. Preserve signed zero, close
+ // survey readings and the sign changes at the two map axes exactly.
+ const u32 words[][3]={
+  {0x80000000u,0,0x3f800000u},{0x468003ffu,0xc41c2000u,0x3f800001u},
+  {0x46800400u,0xc41c2001u,0x80000000u},{0xc0ad0000u,0,0}
+ };
+ string page("\xffXY1\x04\x00\x00\x00",8);
+ page+="metadata";
+ for(int col=0;col<12;++col){
+  u32 last=0;
+  for(auto&row:words){
+   auto next=row[col/4];
+   u32 step=next-last;
+   u32 encoded=(step<<1)^(0u-(step>>31));
+   page+=char(encoded>>(8*(col%4)));
+   last=next;
+  }
+ }
+ Reader r(page);
+ FeaturePoints points(r);
+ require(string(r.cur,r.end)=="metadata","feature planes invade metadata");
+ u32 decoded[4][3]{};
+ points.take(decoded,1);points.take(nullptr,0);
+ bool extra=false;
+ try{points.finish();}catch(const std::runtime_error&){extra=true;}
+ require(extra,"trailing vertices");
+ points.take(decoded+1,3);points.finish();
+ require(!std::memcmp(words,decoded,sizeof words),"feature coordinates changed");
+ bool truncated=false;
+ try{points.take(decoded,1);}catch(const std::runtime_error&){truncated=true;}
+ require(truncated,"point stream overrun");
+ for(size_t n:{size_t(4),size_t(7),size_t(8),size_t(55)}){
+  string broken=page.substr(0,n);
+  Reader input(broken);
+  bool caught=false;
+  try{FeaturePoints invalid(input);}catch(const std::runtime_error&){caught=true;}
+  require(caught,"accepted truncated coordinate data");
+ }
+ string old("legacy");
+ Reader legacy(old);
+ FeaturePoints plain(legacy);
+ require(!plain.planes&&legacy.cur==old.data(),"legacy feature cursor moved");
+}
 void terrainCodec(){
  array<int16_t,1024> target{},decoded{},deltas{};
  string page(2049,0);
@@ -100,5 +144,5 @@ int main(int argc,char**argv){
   }
   std::cout<<tiles<<" tiles, "<<sum<<" bytes, checksum "<<h<<", "<<elapsed(start)<<" ms\n";
  }
- if(!bench){boundaries();terrainCodec();}
+ if(!bench){boundaries();terrainCodec();featureCodec();}
 }

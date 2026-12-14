@@ -102,7 +102,7 @@ def street():
                     for piece in parts(sh.clip_by_rect(pg,i*T,j*T,(i+1)*T,(j+1)*T)):
                         pts=[(x,0,z) for x,z in piece.exterior.coords[:-1]]
                         if len(pts)>=3:tiles[i,j]+=record(5,idx,pts,typ,0,0,0,name);counts[5]+=1
-    print(counts);pack('data/streets.hk.tmp',tiles)
+    print(counts);pack('data/streets.hk.tmp',tiles,features=True)
     Path('data/streets.hk.tmp').replace('data/streets.hk')
 def shoptype(s):
     if s in ('chemist','pharmacy','cosmetics','clinic','dentist','doctors','beauty'):return 0
@@ -202,7 +202,7 @@ def buildings():
         extra=struct.pack('<H',len(shops))+b''.join(struct.pack('<HfB',j,f,t)+string(n) for j,f,t,n in shops)
         tiles[tile(x,z)]+=record(1,idx,pts,style,int(stories),base,top,name,extra)
     print(stats,landmarks)
-    pack('data/blocks.hk',tiles)
+    pack('data/blocks.hk',tiles,features=True)
 if __name__=='__main__':
     if 'street' in sys.argv:street()
     else:buildings()

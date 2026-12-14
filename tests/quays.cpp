@@ -1,5 +1,5 @@
 #include "terrain.hpp"
-#include "harbour_shore.hpp"
+#include "harbour_shingle.hpp"
 #include <iostream>
 static void check(bool ok,const char*what){if(!ok)throw std::runtime_error(what);}
 struct Contact {
@@ -38,8 +38,43 @@ struct Contact {
   }
  }
 };
+void shingle(){
+ for(auto&walk:ferry::pier::approaches()){
+  check(harbourWater::Shingle::protectedLanding(walk.stop.berth,1.f),"shingle in docked hull");
+  for(auto p:walk.line)check(harbourWater::Shingle::protectedLanding(p,1.f),"shingle in ferry walk");
+ }
+ for(vec3 root:{vec3(818,0,2862),vec3(-14100,0,12220),vec3(-13100,0,3820),vec3(-12483,0,3293)}){
+  Key tile=key(root);
+  quays::Strip strip;strip.load(tile);
+  Mesh m;Surface::terrain(m,tile,false,2,&strip);
+  size_t start=m.v.size();harbourWater::Shore shore{tile,strip};shore.build(m);
+  for(int quality:{0,1,3}){
+   Groups g;harbourWater::Shingle{shore,quality}.build(m,start,g);
+   size_t faces=0;
+   for(auto&item:g.parts){
+    check(strip.segments.empty(),"shingle on surveyed quay");
+    const auto&part=item.second.m;
+    faces+=part.idx.size()/3;
+    for(auto&v:part.v){
+     check(shore.wet(v.pos)&&!harbourWater::Shingle::protectedLanding(v.pos,.01f),"rock in dry terrain or landing");
+     check(!quays::data().index.count(key(v.pos))&&v.pos.y<1.25f,"shingle reaches deck height");
+    }
+    for(size_t j=2;j<part.idx.size();j+=3){
+     auto&a=part.v.at(part.idx[j-2]);auto&b=part.v.at(part.idx[j-1]);auto&c=part.v.at(part.idx[j]);
+     auto n=vec3(unpackSnorm4x8(a.normal))+vec3(unpackSnorm4x8(b.normal))+vec3(unpackSnorm4x8(c.normal));
+     check(dot(n,cross(b.pos-a.pos,c.pos-a.pos))>0,"fold in rounded waterline");
+     auto mid=a.pos+((b.pos-a.pos)+(c.pos-a.pos))/3.f;
+     check(shore.wet(mid),"shingle reaches above the intertidal zone");
+    }
+   }
+   if(root.x==-12483)check(faces>120,"bare Peng Chau bank");
+   check(faces<=size_t(quality==0?4200:quality==1?9200:19800),"shingle budget exceeded");
+  }
+ }
+}
 int main(){
  db.init();
+ shingle();
  Contact wash;
  int cells=0,triangles=0,walls=0,probes=0,decks=0,piles=0;double length=0,rail=0;
  float worst=0;

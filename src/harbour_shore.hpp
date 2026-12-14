@@ -79,7 +79,16 @@ struct Shore {
    for(float span:{5.f,11.f,19.f,28.f}){
     if(!wet(p+d*span))continue;
     float influence=1.f-smoothstep(9.f,32.f,span);
-    v.emit=-influence;break;
+    v.emit=-influence;
+    if(bank.segments.empty()&&n.y<.975f){
+     // Spread highlights around a sharp change in section. The dry
+     // contour and every terrain vertex stay at their surveyed height.
+     vec3 average=db.groundNormal(p+X*4.f)+db.groundNormal(p-X*4.f)
+                 +db.groundNormal(p+Z*4.f)+db.groundNormal(p-Z*4.f);
+     float amount=.79f*influence*smoothstep(.025f,.217f,1.f-n.y);
+     v.normal=packSnorm4x8(vec4(unit(mix(n,unit(average,Y),amount)),0));
+    }
+    break;
    }
   }
  }

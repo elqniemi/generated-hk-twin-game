@@ -49,6 +49,9 @@ struct Shopfront {
  }
  void identify(bool known,townscape::Street district=townscape::Local){
   observed=known;
+  // These businesses can be live walk-ins up close. Keep a distant
+  // shutter from rolling away in a single frame on approach.
+  if((known&&type<=Bakery)||type==Grocery)closed=false;
   street=district;
   meal=diningStyle(type,name,known);
   laundry=known&&type==General&&(name.find("洗衣")!=string::npos||name.find("洗熨")!=string::npos||

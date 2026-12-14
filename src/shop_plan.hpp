@@ -25,7 +25,7 @@ struct Lot {
   // meeting a level threshold. The diagonal runs from (0,0) to (1,1).
   return p.y+(1.f-max(u,v))*(left-p.y)+max(u-v,0.f)*(right-p.y);
  }
- bool measured=false,supermarket=false,seven=false;
+ bool measured=false,supermarket=false,seven=false,arcade=false,footwear=false;
  u32 id()const{return std::get<2>(key);}
  vec3 at(float x,float y,float z)const{return p+r*x+Y*y-n*z;}
  vec3 local(vec3 v)const{return {dot(v-p,r),v.y-p.y,dot(p-v,n)};}
@@ -39,6 +39,11 @@ struct Lot {
  float head()const{return min(2.284f,front-.069f);}
  bool tech()const{return trade==Electronics||trade==Mobile;}
  bool boutique()const{return trade==Jewellery||trade==Watches||trade==Fashion;}
+ int offer(int slot)const{
+  // Coprime strides visit every card once before repeating. The front
+  // windows and the first endcaps should never repeat a deal at eye level.
+  return 55+int((hash32(id()+223)%11+slot*4)%11);
+ }
  // A single panel needs a full pocket on its opening side. If the
  // storefront cannot take it, use opposed half-leaves on the same sill.
  int slide()const{
@@ -142,8 +147,15 @@ inline vector<Lot> allot(const Feature&f,const Architecture&t){
    auto upper=upperAscii(s.name);
    shop.supermarket=supermarket(upper);shop.seven=sevenEleven(upper);
    shop.trade=grocer(upper)?Grocery:s.kind;
-   if(!retailTrade(shop.trade))continue;
-   Shopfront bay(unused,point,row.r,s.w,height,shop.trade,s.name,s.id,2);
+   auto has=[&](const char*word){return upper.find(word)!=string::npos;};
+   shop.arcade=has("G1 CATCH")||has("CLAW MACHINE")||has("夾公仔")||has("娃娃機");
+   shop.footwear=has("MIRABELL")||has("SHOES")||has("SNEAKER")||has("鞋店");
+   if(shop.footwear)shop.trade=Fashion;
+   bool beauty=shop.trade==Beauty&&(has("DR PLANT")||has("COSMETIC")||has("SKIN")||has("莎莎")||has("化妝"));
+   if(!retailTrade(shop.trade)&&!beauty)continue;
+   // Fit the enclosure to the same fascia as the outer face, even when
+   // a measured label gives more specific merchandising than its slot.
+   Shopfront bay(unused,point,row.r,s.w,height,s.kind,s.name,s.id,2);
    bay.identify(shop.measured,t.street);
    if((bay.closed&&!shop.measured&&shop.trade!=Grocery&&!t.gallery)||bay.laundry)continue;
    shop.colors=bay.color;shop.r=row.r;shop.n=row.n;
@@ -247,7 +259,7 @@ struct Plan:Lot {
  vector<Piece> furniture;
  explicit Plan(const Lot&shop):Lot(shop){furnish();}
  bool food()const{return trade==Diner||trade==Cafe||trade==Roast;}
- bool bright()const{return trade==Grocery||trade==Pharmacy||tech();}
+ bool bright()const{return trade==Grocery||trade==Pharmacy||trade==Beauty||tech()||arcade;}
  bool shopFloor(vec3 q,float margin=.18f)const{
   if(abs(q.x)>=width*.5f-.086f-margin||q.z>depth-.083f-margin)return false;
   for(auto&item:furniture)if(item.hits(q,margin))return false;
@@ -307,12 +319,12 @@ struct Plan:Lot {
    int count=clamp(int(round(span/(food()?1.67f:1.97f))),1,8);
    for(int i=0;i<count;i++){
     auto type=wall(side,i);
-    float d=type==F::Table?1.12f:type==F::Produce?.851f:type==F::Kitchen||type==F::HotDrinks?.76f:.595f;
+    float d=type==F::Table?1.12f:type==F::Produce?.851f:arcade?.88f:type==F::Kitchen||type==F::HotDrinks?.76f:.595f;
     along(type,near+span*i/count,near+span*(i+1)/count-.041f,d);
    }
    // Price rails run parallel to a second walkable aisle. Keep the
    // ends of each island free for a turn around a shopping basket.
-   if((trade==Grocery||trade==Pharmacy||trade==General)&&freeWidth>=2.31f){
+   if(!arcade&&(trade==Grocery||trade==Pharmacy||trade==General)&&freeWidth>=2.31f){
     float begin=side==counterSide?2.97f:1.41f;
     float finish=end-1.026f;
     if(finish-begin>1.15f){

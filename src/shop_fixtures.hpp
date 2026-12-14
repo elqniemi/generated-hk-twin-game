@@ -1,18 +1,18 @@
 #pragma once
 #include "shop_plan.hpp"
-#include "shop_goods.hpp"
+#include "shop_specialty.hpp"
 
 namespace retail {
 // Piece space is shared with collision. +n faces the aisle, +r runs along
 // the countertop, and the fixture starts at the finished floor.
-struct FixtureMesh:Goods {
+struct FixtureMesh:Specialty {
  const Plan&room;
  const Piece&piece;
  int lod;
  float w,d,front;
  Paint enamel,ink;
  FixtureMesh(Mesh&m,const Plan&room,const Piece&item,int level):
-  Goods(m,room.at(item.x,0,item.z),item.face?rightOf(-float(item.face)*room.r):room.r),
+  Specialty(m,room.at(item.x,0,item.z),item.face?rightOf(-float(item.face)*room.r):room.r),
   room(room),piece(item),lod(level),w(item.w),d(item.d),front(.5f*d),enamel(room.colors.bg),ink(room.colors.ink){}
  vec3 attendant()const{return at(-.099f,0,-front+.32f);}
  bool staffed()const{return piece.kind==Fixture::Checkout&&d>=1.215f&&w>=1.24f;}
@@ -233,10 +233,55 @@ struct FixtureMesh:Goods {
   }
   m.light(at(middle,1.608f,front+.109f),vec3(.373f,.174f,.047f),1.71f);
  }
+ // Small bilingual specials above each booth. The back is fastened to
+ // the actual wall rather than floating over the table in a narrow room.
+ void specials(float width)const{
+  static constexpr const char* names[]={"雲吞麵","叉燒飯","紅豆冰","港式奶茶","咖啡","蛋撻"};
+  static constexpr const char* english[]={"WONTON NOODLES","BBQ PORK RICE","RED BEAN ICE","MILK TEA","COFFEE","EGG TART"};
+  static constexpr u32 accent[]={0x09655a,0x97251d,0x6e2930,0x136551,0x874c32,0xc85123};
+  int item=room.trade==Cafe?3+int(piece.id%3):int(piece.id%4);
+  bool drink=item>=2&&item<=4;
+  float z=-front+.014f,a=min(.62f,width-.115f);
+  if(a<.288f)return;
+  auto onWall=[&](float x,float y){return at(x*a,1.666f+y*a,z);};
+  box(0,1.666f,z-.024f,a,1.252f*a,.058f,{0x523428,PLASTER});
+  face(0,1.666f,z+.011f,.948f*a,1.206f*a,{0xffedc4,PLAIN,.196f});
+  face(0,1.666f+.421f*a,z+.015f,.947f*a,.344f*a,{accent[item],PLAIN,.256f});
+  m.text(onWall(0,.428f)+n*.021f,r,Y,.208f*a,names[item],{0xffefd7,LABEL,.527f},.844f*a);
+  m.text(onWall(0,-.466f)+n*.021f,r,Y,.09f*a,english[item],{accent[item],LABEL,.251f},.871f*a);
+  auto icon=onWall(-.154f,-.062f)+n*.019f;
+  if(drink){
+   m.rect(icon,r*(.265f*a),Y*(.381f*a),0x93542b);
+   m.rect(icon+Y*(.166f*a)+n*.003f,r*(.291f*a),Y*(.043f*a),0xfff8e6);
+   m.rect(icon+r*(.094f*a)+n*.003f,r*(.027f*a),Y*(.303f*a),0xdca15c);
+   m.rect(icon+n*.005f,r*(.312f*a),Y*(.048f*a),accent[item]);
+  }else{
+   m.circle(icon,r*(.242f*a),Y*(.241f*a),0xf9f8ea,13);
+   m.circle(icon+n*.003f,r*(.195f*a),Y*(.189f*a),item==5?0xffbe38:0xdc9a42,11);
+   if(lod&&item!=5)for(float t:{-1.f,0.f,1.f})
+    m.circle(icon+Y*(t*.089f*a)+n*.006f,(r+Y*.23f)*(.123f*a),Y*(.046f*a),item?0xad3725:0xffe6aa,8);
+  }
+  m.text(onWall(.245f,-.045f)+n*.023f,r,Y,.184f*a,"$"+to_string(item<2?39:item==5?8:17),{accent[item],LABEL,.172f},.367f*a);
+ }
  void table()const{
   float width=min(w-.08f,1.434f),span=min(.637f,width*.5f);
   float z=front-.5f*d;
-  Paint wood(0xa0663e,PLASTER),pad(0x386253);
+  specials(width);
+  Paint wood(0xa0663e,PLASTER),pad(room.trade==Cafe?0x644939:room.trade==Roast?0x8a3026:0x386253);
+  if(d>.579f){
+   // Condiments, chopsticks and a napkin holder against the wall.
+   float back=-.311f*d;
+   box(0,.849f,back,.118f,.114f,.081f,0x6e4030);
+   box(0,.927f,back,.104f,.054f,.019f,0xfff7df);
+   for(float s:{-1.f,1.f}){
+    auto c=at(s*.123f,.791f,back);
+    turn(c,Y,lod?7:4,{{0,.039f,0x612c17},{.101f,.041f,0x753820},{.136f,.031f,0xc43e22},{.148f,0,0xe54412}});
+    if(lod)for(float dx:{-.011f,.011f}){
+     auto chopstick=at(s*.183f+dx,.795f,.162f);
+     m.bar(chopstick-r*.119f,chopstick+r*.119f,.008f,.009f,0xf6d8b3);
+    }
+   }
+  }
   box(0,.759f,z,span,.058f,d*.86f,wood);box(0,.391f,z,.081f,.724f,.081f,chrome);
   box(0,.039f,z,span*.73f,.054f,d*.58f,dark);
   for(float s:{-1.f,1.f}){
@@ -283,16 +328,20 @@ struct FixtureMesh:Goods {
    case Fixture::HotDrinks:hotDrinks();break;
    case Fixture::Table:table();break;
    case Fixture::Phones:case Fixture::Jewels:showcase(w,d,piece.id,lod,piece.kind==Fixture::Jewels);break;
-   case Fixture::Garments:clothes();break;
+   case Fixture::Garments:
+    if(room.footwear)shoes(w,d,piece.id,lod);else clothes();
+    break;
    case Fixture::Shelves:case Fixture::Chiller:
-    shelving(w,d,2.166f,piece.id,lod,piece.kind==Fixture::Chiller,room.trade==Pharmacy?4:-1);break;
+    if(room.arcade)prizes(w,d,piece.id,lod);
+    else shelving(w,d,2.166f,piece.id,lod,piece.kind==Fixture::Chiller,room.trade==Pharmacy||room.trade==Beauty?4:-1);
+    break;
    case Fixture::Island:
     for(float s:{-1.f,1.f})
      Goods(m,p+n*(s*d*.25f),r*s).shelving(w,d*.5f,1.441f,piece.id+(s>0?1985u:0u),lod,false,room.trade==Pharmacy?4:-1);
     for(float s:{-1.f,1.f}){
      vec3 end=p+r*(s*w*.5f)+Y*.746f;
      m.box(end,n,d-.016f,1.423f,.036f,0x424845);
-     print(m,end+r*(s*.022f),-s*n*(d-.085f),Y*.996f,55+(piece.id+(s>0))%11,.19f);
+     print(m,end+r*(s*.022f),-s*n*(d-.085f),Y*.996f,room.offer(6+(piece.face>0?2:0)+(s>0)),.19f);
     }
     break;
   }

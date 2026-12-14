@@ -84,6 +84,31 @@ struct Goods:ultra_street::Bench {
    m.tri(mid+s*b,edge,high+s*a,color*.799f);
   }
  }
+ // Tapered paper tubs. The printed front wraps round the flared rim,
+ // while a small foil tab breaks the otherwise circular lid silhouette.
+ void noodles(vec3 base,float w,float h,int cell,float emit)const{
+  float radius=w*.5f;
+  auto top=base+Y*h;
+  LabelUV crop(cell);
+  vec3 tint=rgb(wrapper(cell));
+  auto first=u32(m.v.size());
+  for(int j=0;j<=8;j++){
+   float t=j*.125f,a=(t-.5f)*2*PI;
+   auto radial=r*sin(a)+n*cos(a);
+   auto normal=unit(radial-Y*(.26f*radius/h));
+   float u=mix(crop.lo.x,crop.hi.x,clamp(t*2-.5f,0.f,1.f));
+   m.vertex(base+radial*(radius*.74f),normal,{u,crop.hi.y},{vec3(.744f),packageMat,emit});
+   m.vertex(top+radial*radius,normal,{u,crop.lo.y},{vec3(.96f),packageMat,emit});
+   if(j){
+    auto i=first+u32(j-1)*2;
+    m.idx.insert(m.idx.end(),{i,i+2,i+3,i,i+3,i+1});
+   }
+  }
+  m.circle(top,r*(radius+.004f),n*(radius+.004f),0xf5ebd6,8);
+  m.circle(top+Y*.002f,r*(radius-.004f),n*(radius-.004f),tint,8);
+  auto corner=top+n*(radius-.003f);
+  m.tri(corner-r*.013f,corner+r*.013f,corner+n*.012f-Y*.006f,0xdedbc8);
+ }
  // A stable key per shelf controls the sequence of flavours, facing
  // discontinuities, missing items and price tags. It never advances the
  // random state used for planning the entrance or physical fixtures.
@@ -118,10 +143,14 @@ struct Goods:ultra_street::Bench {
     drink(at(px,y,dz-half),w,h,cell,bottles,emit);
    }else if(lod>=2&&bags){
     bag(at(px,y,dz-.023f),w,h,cell,emit);
+   }else if(lod>=2&&((cell>=33&&cell<=36)||cell==38)){
+    float cup=min(.122f,w-.009f);
+    noodles(at(px,y,dz-half),cup,min(h,cup*1.17f),cell,emit);
+   }else if(lod>=2&&cell>44&&cell%3==0){
+    drink(at(px,y,dz-half),w,h,cell,true,emit);
    }else{
     if(lod>=1)box(px,y+h*.5f,dz-.056f,w,h,.107f,rgb(wrapper(cell))*.841f);
     print(m,at(px,y+h*.5f,dz),r*w,Y*h,cell,emit);
-    if(lod>=2&&cell>=44&&cell%3==0)box(px,y+h+.011f,dz-.054f,w*.519f,.023f,.067f,chrome);
    }
    if(lod&&j%group==0){
     bool promo=rng.yes(.29f);

@@ -200,6 +200,18 @@ void singleLeaf(){
   check(door.clear(v,center+X*(side*v.gap*.25f)),"empty side of single door blocked");
   door.travel=1;
   check(door.clear(v,center),"single leaf failed to retract");
+  // A passer-by steps back into the opening during closure. The motor
+  // must reverse, even in manual mode and from either side of the glass.
+  for(bool automatic:{false,true})for(float z:{-.18f,.31f}){
+   door={};door.travel=.581f;door.latched=false;
+   float before=door.open();
+   door.advance(v,v.entry(z),.05f,automatic);
+   check(door.open()>before,"closing panel hit returning walker");
+   door.advance(v,v.entry(z),.56f,automatic);
+   check(door.clear(v,center),"closing door failed to reopen");
+   door.latched=true;
+   check(!door.operate(v,v.entry(z),false)&&door.latched,"manual door ignored safety beam");
+  }
  }
 }
 
@@ -336,6 +348,61 @@ void district(Explore&game){
  std::cout<<doors<<" doors walked on the starting street, "<<returns<<" with two fitted returns\n";
 }
 
+void passage(const Plan&v){
+ auto trim=[&](float a,float b){
+  auto site=Lot(v);
+  walkway::Strip deck{v.at(-v.width,a,4.f),v.at(v.width,b,4.f),.61f,0,1,10};
+  check(reservePassage(site,deck,[&](vec3 x,vec3 y){site.clipLocal(x,y,.054f);}),"wrong end of reserved walkway");
+  return site.depth;
+ };
+ check(trim(.1f,.1f)<3.35f&&trim(.1f,.1f)>3.06f,"rail crossed fitted room");
+ check(trim(-4.6f,-4.6f)==v.depth&&trim(7.33f,7.33f)==v.depth,"wrong storey reserved");
+ check(trim(-5.4f,6.f)<3.35f,"rising walkway went through shop");
+}
+
+void businesses(Explore&game){
+ // Actual map names and camera poses. Keep the routes discoverable at
+ // normal walking height on the production surfaces, including two tight
+ // party walls at a small roadside shop and the public passage behind the
+ // western row of the rainy Mong Kok walk.
+ struct Visit{u32 block;const char*name;float x,z,yaw;};
+ Visit checkouts[]={
+  {1108247018,"PARKnSHOP",308.66653f,1255.63403f,1.80933f},
+  {1108246619,"Wellcome",468.92413f,420.03110f,-.18379f},
+  {1103123482,"Yiu Fung Store",-1151.88025f,3792.65503f,-2.40286f},
+  {1108246239,"Kam Hoi Supermarket",540.61591f,-103.24031f,-1.76469f},
+  {1108234518,"Dr Plant",555.72308f,-86.2411f,1.38260f},
+  {1108234444,"G1 Catch",554.14264f,-94.57848f,1.38258f},
+  {1108246331,"Mirabell",511.73163f,-7.61954f,1.38109f}
+ };
+ auto&city=game.city;auto&street=city.stores;
+ for(auto&branch:checkouts){
+  city.tiles.clear();street.clear();
+  vec3 start{branch.x,0,branch.z};neighbourhood(city,start);
+  retail::Shop*shop=nullptr;
+  for(auto&[id,s]:street.live)
+   if(std::get<0>(id)==branch.block&&s->plan.name.find(branch.name)!=string::npos)shop=s.get();
+  if(!shop)throw std::runtime_error(string("lost mapped shop ")+branch.name);
+  auto&v=shop->plan;
+  if(branch.block==1108246239)check(v.depth>3.74f&&v.depth<4.26f,"walkway through Kam Hoi");
+  else check(v.measured,"missing observation");
+  if(branch.block==1103123482)check(v.leftPier>0&&v.rightPier>0,"roadside corner returns missing");
+  if(branch.block==1108234444)check(v.arcade,"lost crane arcade");
+  if(branch.block==1108234518)check(v.trade==Beauty,"lost beauty counter");
+  if(branch.block==1108246331)check(v.footwear,"lost shoe boutique");
+  if(branch.block==1108247018||branch.block==1108246619){
+   check(v.supermarket&&v.trade==Grocery,"mapped grocer misclassified");
+   passage(v);
+  }
+  dimensions(v);
+  check(dist(v.entry(-3.1f),start)<.018f&&dot(-v.n,forward(branch.yaw))>.9999f,"camera misses doorway");
+  auto count=geometry(v,2);
+  check(count<93000&&geometry(v,0)<17000,"specialty store geometry budget");
+  std::cout<<v.name<<"  "<<v.width<<" x "<<v.depth<<" m, "<<count<<" triangles\n";
+  walk(game,*shop,false);
+ }
+}
+
 void local(){
  Explore game;auto&city=game.city;
  game.rooms.init();surface::load();
@@ -366,6 +433,7 @@ void local(){
   walk(game,*site,true);
   walk(game,*site,false);
  }
+ businesses(game);
 }
 }
 int main(int argc,char**argv){

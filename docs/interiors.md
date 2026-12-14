@@ -2,6 +2,8 @@
 
 ## Exploring on foot
 
+At an illuminated [walk-in street shop](retail.md), approach the glass and walk through. In manual mode use **E** or **Use** first. The rear lobby leads to this building interior. In malls, markets share the street shops’ individual product artwork, shelf stock and chilled cases.
+
 Face a loaded building edge from within 3.45 m and press **E**. A footbridge or deck can enter above ground. The approach must be outside the footprint and near its vertical extent. Flight, underground street travel, stations and trains use their own controls.
 
 | Control | Action |

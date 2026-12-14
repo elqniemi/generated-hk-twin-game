@@ -3,6 +3,7 @@
 #include "shop_light.hpp"
 #include "pavement.hpp"
 #include "footway_collision.hpp"
+#include "walkway_mesh.hpp"
 
 namespace retail {
 // Only the accepted panels and trunks from the street solver are solid.
@@ -90,6 +91,32 @@ struct Returns {
  }
 };
 
+// Fitted public passages can run behind an apparently solid frontage.
+// Intersect only the vertical range that crosses the room, so an upper
+// deck, or a subway well below the floor, costs no retail space. Use the
+// resolved bias and width, which include changes made for tight turns.
+template<class Clip>
+bool reservePassage(const Lot&lot,const walkway::Strip&s,Clip&&clip){
+ if(s.portal())return true; // Already reserved by frontage::transit().
+ float roof=s.tube()?walkway::subwayRoof:s.covered()?walkway::roof+.12f:2.064f;
+ float low=lot.p.y-roof-.071f,high=lot.p.y+lot.ceiling+s.thickness()+.039f;
+ if(min(s.a.y,s.b.y)>high||max(s.a.y,s.b.y)<low)return true;
+ auto deck=s.footprint();
+ vec3 a=deck.a,b=deck.b;
+ if(a.y>b.y)std::swap(a,b);
+ if(a.y<low)a=mix(a,b,(low-a.y)/(b.y-a.y));
+ if(b.y>high)b=mix(a,b,(high-a.y)/(b.y-a.y));
+ vec3 dir=unit(horiz(b-a),s.axis()),across=out(dir);
+ a-=dir*.093f;b+=dir*.093f;
+ float half=s.half+.064f;
+ auto first=lot.at(0,0,.39f)-a;
+ if(abs(dot(first,across))<=half&&dot(first,dir)>=0&&dot(first,dir)<=dist(a,b))return false;
+ vec3 side=across*half;
+ auto x=lot.local(a-side),y=lot.local(a+side),z=lot.local(b+side),w=lot.local(b-side);
+ clip(x,y);clip(y,z);clip(z,w);clip(w,x);
+ return true;
+}
+
 // The original block is only one part of a city survey. A second podium,
 // kiosk or passage can cross it at street level. First try the full width,
 // then recover the largest usable rectangle with the measured centre clear.
@@ -97,6 +124,17 @@ template<class Town>
 bool fitStreet(const Town&city,Lot&lot){
  const float half=.5f*lot.width;
  Returns fit[]={{lot.depth},{min(lot.depth,5.2f)},{min(lot.depth,2.77f)}};
+ auto clip=[&](vec3 a,vec3 b){
+  if(min(a.x,b.x)>half+.066f||max(a.x,b.x)<-half-.066f)return;
+  lot.clipLocal(a,b,.054f);
+  for(auto&candidate:fit)candidate.include(a,b,half);
+ };
+ const auto&net=walkway::network();
+ auto mid=lot.at(0,0,lot.depth*.5f);
+ auto radius=abs(lot.r)*(half+.18f)+abs(lot.n)*(lot.depth*.5f+.18f);
+ auto lo=key(mid-radius),hi=key(mid+radius);
+ for(int x=lo.first;x<=hi.first;x++)for(int z=lo.second;z<=hi.second;z++)
+  for(auto id:net.near({x,z}))if(!reservePassage(lot,net.strips[id],clip))return false;
  for(auto&[key,t]:city.tiles){
   if(t->lod!=2||dist(center(key),lot.p)>180.f)continue;
   for(auto&f:t->buildings){
@@ -105,10 +143,7 @@ bool fitStreet(const Town&city,Lot&lot){
    auto previous=lot.local(f.p.back());
    for(auto q:f.p){
     auto next=lot.local(q);
-    if(min(previous.x,next.x)<=half+.066f&&max(previous.x,next.x)>=-half-.066f){
-     lot.clipLocal(previous,next,.054f);
-     for(auto&candidate:fit)candidate.include(previous,next,half);
-    }
+    clip(previous,next);
     previous=next;
    }
   }

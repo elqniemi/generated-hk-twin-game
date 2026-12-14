@@ -2,6 +2,8 @@
 
 ## Integration
 
+An active [walk-in shop](retail.md) fills its own interior. The display pass skips these bays so older posters, equipment and counters cannot block the new door or spill into the aisles.
+
 The city renderer includes `ultra_street.hpp`. In `City::update` it appends the detail after `shopRow` and before baking the same `Facing` mesh.
 
 ```cpp

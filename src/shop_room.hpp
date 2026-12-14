@@ -98,11 +98,13 @@ struct RoomMesh {
   box(x,.005f,.067f,a,.018f,.183f,metal);
   for(float z:{.02f,.071f,.121f})box(x,.014f,z,a-.051f,.009f,.014f,edge);
   float mat=min(1.09f,v.gap-.075f);
-  auto cloth=v.seven?0x005143:v.tech()?0x162c42:v.food()?0x682524:0x243133;
+  auto cloth=v.seven?0x005143:v.tech()?0x162c42:v.food()?0x682524:v.arcade?0x3e234d:
+             v.trade==Beauty?0x375b48:v.footwear?0x4e3b2b:0x243133;
   box(x,.008f,.574f,mat,.012f,.703f,cloth);
   if(lod){
    for(int j=0;j<22;j++)box(x,.016f,.257f+.029f*j,mat-.024f,.004f,.011f,rgb(cloth)*1.25f);
-   string text=v.seven?"7-Eleven":v.tech()?"5G":v.food()?"歡迎光臨":"WELCOME";
+   string text=v.seven?"7-Eleven":v.tech()?"5G":v.food()?"歡迎光臨":v.arcade?"CATCH!":
+               v.footwear?"SHOES":v.supermarket?"超級市場":"WELCOME";
    m.text(p(x,.021f,.568f),v.r,-v.n,v.tech()?.258f:.143f,text,{v.tech()?0x88cfffu:0xede4ccu,LABEL,.061f},mat-.147f);
    if(v.seven)for(float t:{.322f,.733f}){
     box(x,.021f,t,mat-.076f,.005f,.026f,0xe64624);
@@ -125,7 +127,7 @@ struct RoomMesh {
   bool lantern=v.food()||v.trade==Bakery||v.trade==Jewellery;
   for(int j=0;j<rows;j++)for(int k=0;k<cols;k++){
    float z=d*(j+.5f)/rows,x=w*(k+.5f)/cols-.5f*w;
-   Paint lamp(lantern?0xffdca1:v.tech()?0xbadfff:v.bright()?0xfff7e9:0xffe6c1,PLAIN,1.48f);
+   Paint lamp(lantern?0xffdca1:v.tech()?0xbadfff:v.arcade?0xffc7ea:v.bright()?0xfff7e9:0xffe6c1,PLAIN,1.48f);
    auto q=p(x,h-.087f,z);
    if(lantern){
     auto b=q-Y*.347f;
@@ -148,6 +150,7 @@ struct RoomMesh {
    }
    m.light(q-Y*(lantern?.641f:.294f),
            lantern?vec3(1.219f,.713f,.334f):v.tech()?vec3(.49f,.753f,1.136f):
+           v.arcade?vec3(.703f,.369f,.742f):v.trade==Beauty?vec3(.811f,.969f,.827f):
            v.bright()?vec3(.937f,.875f,.783f):vec3(.967f,.765f,.523f),4.247f);
   }
   if(lod&&w>3.64f){
@@ -175,6 +178,16 @@ struct RoomMesh {
    m.text(p(x,y+a*.328f,-.041f),v.r,Y,a*.578f,"5G",{0xc4f6ff,LABEL,.973f},a*.823f);
    m.text(p(x,y-a*.188f,-.033f),v.r,Y,a*.133f,"PREPAID SIM",{0xfffdf5,LABEL,.713f},a*.832f);
    m.text(p(x,y-a*.466f,-.034f),v.r,Y,a*.293f,"$98",{0xffcd48,LABEL,.703f},a*.905f);
+  }else if(v.arcade||v.footwear||v.trade==Beauty){
+   u32 base=v.arcade?0x442162:v.footwear?0x862d13:0xe9f3dc;
+   u32 light=v.arcade?0xff9ddf:v.footwear?0xffecd4:0x264f32;
+   u32 accent=v.arcade?0x6bebff:v.footwear?0xffca65:0x74955c;
+   auto title=v.arcade?"夾公仔":v.footwear?"新貨上市":"護膚";
+   auto line=v.arcade?"PLAY":v.footwear?"NEW":"SKIN";
+   box(x,y,-.021f,a,a*1.173f,.017f,{base,PLAIN,.252f});
+   for(float s:{-.509f,.509f})box(x,y+a*s,-.033f,a*.843f,a*.033f,.016f,{accent,PLAIN,.559f});
+   m.text(p(x,y+a*.146f,-.039f),v.r,Y,.297f*a,line,{light,LABEL,.776f},a*.83f);
+   m.text(p(x,y-a*.226f,-.039f),v.r,Y,.175f*a,title,{light,LABEL,.574f},a*.758f);
   }else if(v.trade==Pharmacy){
    box(x,y,-.021f,a,a*1.33f,.011f,{0xf4efe7,PLAIN,.337f});
    box(x,y+.135f*a,-.029f,a*.73f,a*.243f,.011f,{0x008263,PLAIN,.57f});
@@ -215,7 +228,7 @@ struct RoomMesh {
    box(axis,.106f,-.076f,a,.151f,.023f,metal);
    if(a>.348f&&v.trade==Grocery){
     float width=min(a-.081f,.565f);
-    print(m,p(axis,1.473f,-.079f),v.r*width,Y*(width*1.638f),55+v.id()%11,.207f);
+    print(m,p(axis,1.473f,-.079f),v.r*width,Y*(width*1.638f),v.offer(side>0?9:10),.207f);
    }
   }
   // Sidelights are fixed. The two leaves run behind them on a separate
@@ -255,11 +268,18 @@ struct RoomMesh {
     RNG rng(v.id()+(s>0?517:3811));
     float size=min(.394f,side-.197f);
     int ads=clamp(int(side/.546f),1,v.seven||v.supermarket?3:2);
-    int first=rng.i(11);
+    // Distinct offers on either side of the door. A small roll and
+    // translucent mounting strips break up the computer-perfect grid.
     for(int k=0;k<ads;k++){
      float x1=x0+s*(k+.5f-.5f*ads)*(size+.052f),y=rng.range(.704f,.74f);
-     box(x1,y,-.021f,size+.017f,size*1.41f+.014f,.006f,0xf4efe6);
-     print(m,p(x1,y,-.026f),v.r*size,Y*(size*1.41f),55+(first+4*k)%11,.167f);
+     float tilt=rng.range(-.023f,.023f);
+     vec3 axis=unit(v.r+Y*tilt),up=unit(Y-v.r*tilt),q=p(x1,y,-.021f);
+     m.box3(q,axis*(size+.017f),up*(size*1.41f+.014f),v.n*.006f,0xf4efe6);
+     int slot=(s>0?3:0)+k;
+     print(m,q+v.n*.006f,axis*size,up*(size*1.41f),v.offer(slot),.167f);
+     print(m,q-v.n*.006f,-axis*size,up*(size*1.41f),v.offer(slot+5),.091f,.852f);
+     if(lod>=1)for(float t:{-.389f,.389f})
+      m.rect(q+axis*(size*t)+up*(size*.719f)+v.n*.01f,axis*.052f,up*.031f,0xddd4b5);
     }
    }
    if(s<0)offer(x0,side);
@@ -267,6 +287,15 @@ struct RoomMesh {
     float pos=x+s*(v.gap*.5f+.247f);
     box(pos,1.592f,-.017f,.278f,.163f,.008f,{0x113c39,PLAIN,.284f});
     m.text(p(pos,1.59f,-.024f),v.r,Y,.081f,v.seven?"24 HRS":"OPEN",{0xffe7a9,LABEL,.911f},.225f);
+    m.text(p(pos,1.59f,-.009f),-v.r,Y,.073f,"出口",{0xfff5df,LABEL,.762f},.225f);
+    if(lod&&v.trade==Grocery){
+     // Small payment stickers are on the fixed pane, clear of the leaf.
+     box(pos,1.406f,-.018f,.269f,.135f,.009f,0xecede2);
+     box(pos-.062f,1.407f,-.025f,.117f,.105f,.006f,0x14648b);
+     box(pos+.062f,1.407f,-.025f,.117f,.105f,.006f,0x196947);
+     m.text(p(pos-.062f,1.408f,-.031f),v.r,Y,.046f,"PAY",{0xfff6e2,LABEL,.284f},.097f);
+     m.text(p(pos+.062f,1.408f,-.031f),v.r,Y,.047f,"現金",{0xfff6e2,LABEL,.284f},.101f);
+    }
    }
   }
  }
@@ -291,7 +320,8 @@ struct RoomMesh {
      for(float y:{.94f,1.259f})box(handle,y,z+a*.5f,.024f,.023f,abs(a),metal);
     }
    }
-   auto sticker=v.seven?0x016243u:v.tech()?0x123660u:v.food()?0x992319u:0x123344u;
+   auto sticker=v.seven?0x016243u:v.tech()?0x123660u:v.food()?0x992319u:
+                v.arcade?0x90295bu:v.trade==Beauty?0x245732u:v.boutique()?0x432d24u:0x123344u;
    box(x,1.444f,z,.259f,.117f,.011f,{sticker,PLAIN,.17f});
    for(float side:{1.f,-1.f}){
     vec3 dir=v.r*side;

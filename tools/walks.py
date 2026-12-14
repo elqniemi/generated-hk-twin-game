@@ -159,8 +159,7 @@ def capture(binary, selected, missing_only):
         # playable ride starts earlier with manual focus on the street.
         start = ['--scene',name]
         if name == 'nathan':
-            query = 'surface=bus-2-2&mode=ride&surface-time=453.5&yaw=-.089&pitch=-.055&fov=47&weather=5&focus=glass'
-            start = arguments(query)
+            start += arguments('surface-time=453.5&yaw=-.089&pitch=-.055&fov=47&focus=glass')
         cmd = [binary.resolve(), '--no-hud','--mute','--quality','3','--samples','5',
                '--size','1440','810',*start,'--capture',image]
         subprocess.run(cmd,cwd=ROOT,check=True)

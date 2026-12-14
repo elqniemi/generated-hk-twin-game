@@ -112,6 +112,20 @@ void webFrame(void*p){
   if(EM_ASM_INT({const p=Module['lockReleased'];Module['lockReleased']=0;return p|0;})&&game.ui.panel==PLAY)
    game.panel(MENU);
   game.render();
+  static int opticsState=-1;
+  int optics=game.lens+int(game.walking)*4+int(game.r.hdr)*8+game.r.weather*16;
+  if(opticsState!=optics){
+   opticsState=optics;
+   EM_ASM({
+    const state=document.body.dataset;
+    state.lens='eyes tape bodycam film80'.split(' ')[$0&3];
+    state.pace=($0&4)?'walk':'jog';
+    state.hdr=($0&8)?'on':'off';
+    state.weather=String($0>>4);
+    const pace=document.getElementById('padWalk');
+    if(pace)pace.textContent=($0&4)?'Jog':'Walk';
+   },optics);
+  }
   static int scaleState=-1;
   int scale=int(game.r.ratio*100+.5f)+(game.scaling.automatic?1000:0);
   if(scale!=scaleState){

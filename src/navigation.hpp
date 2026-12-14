@@ -236,10 +236,12 @@ inline bool stationRail(const Metro&m,vec3 p,vec3 q){
  return false;
 }
 }
+#include "motion.hpp"
 struct Controls{
- float fwd=0,strafe=0,vertical=0;bool sprint=false,super=false,duck=false,jump=false;
+ float fwd=0,strafe=0,vertical=0;bool sprint=false,super=false,duck=false,jump=false,walk=false;
 };
 struct Walker{
+ Motion motion;
  // -1 street, -2 public subway, -3 footbridge, -4 road deck, nonnegative station index.
  vec3 p{},v{};int mode=-1;
  float yaw=3,pitch=.055f,fall=0,jump=0,impact=0,slide=0,eyeH=1.66f,phase=0,lean=0,fov=0;
@@ -255,18 +257,36 @@ struct Walker{
   auto value=[&](int i){return (hash32(seed^hash32(channel+u32(i)))/2147483648.f)-1.f;};
   return mix(value(a),value(a+1),f*f*(3.f-2.f*f));
  }
- void setCamera(Camera&c,float bob=1,float baseFov=66)const{
-  float move=flying?0:clamp(length(v)/4,0.f,1.35f)*(jump>.01f?.2f:slide>0?.15f:1.f)*bob;
+ void setCamera(Camera&c,float bob=1,float baseFov=66,int lens=0)const{
+  bool body=lens==cameraMode::Body;
+  bool film=lens==cameraMode::Film;
+  float speed=length(v);
+  float amplitude=.62f*smoothstep(.04f,1.62f,speed)+.39f*smoothstep(1.62f,4.f,speed)+.32f*smoothstep(4.f,9.f,speed);
+  float move=flying?0:amplitude*(jump>.01f?.2f:slide>0?.15f:1.f)*bob;
   vec3 r=forward(yaw+PI*.5f);
   float step=phase/PI;
   float a=phase+.13f*gait(step,137);
   float up=sin(2*a)*(.031f+.007f*gait(step,7945))+.005f*sin(4*a);
   float side=.026f*cos(a)+.008f*gait(step,501);
-  c.eye=p+Y*(eyeH+jump+up*move-impact*bob)+r*side*move;
+  float inertia=flying?0:bob*(body?2.45f:film?.71f:1.f);
+  move*=body?1.49f:film?.73f:1.f;
+  float mount=body&&!flying?min(.294f,max(0.f,eyeH-.82f)):.0f;
+  c.eye=p+Y*(eyeH-mount+jump+up*move-impact*bob)+r*side*move;
+  c.eye+=forward(yaw)*(.011f*move*cos(2*a)-motion.push.y*.00062f*inertia);
   float y=yaw+move*(.0028f*sin(a)+.0023f*gait(step,76));
   float angle=pitch+move*(.0038f*sin(2*a-.9f)+.0018f*gait(step,312))-.045f*impact*bob;
+  float roll=lean*bob+move*(.009f*cos(a+.4f)+.004f*gait(step,852));
+  angle+=inertia*(.006f*motion.grade-.00057f*motion.push.y);
+  roll-=inertia*(motion.turn.x*.0021f+motion.push.x*.00054f);
+  if(body){
+   y+=.012f*move*sin(a-.27f)-motion.turn.x*.015f*inertia;
+   angle+=.014f*move*sin(2*a-.4f)-motion.turn.y*.012f*inertia-.042f;
+   roll+=.019f*move*cos(a);
+  }
+  angle=clamp(angle,-1.553f,1.553f);
   c.dir=forward(y)*cos(angle)+Y*sin(angle);
-  c.fov=baseFov+fov;c.roll=lean*bob+move*(.009f*cos(a+.4f)+.004f*gait(step,852));
+  c.fov=clamp(baseFov+fov+(body?22.f:film?-9.f:0.f),35.f,114.f);
+  c.roll=clamp(roll,-.168f,.168f);
   float dh=db.ground(p)-p.y;
   c.interior=indoors()?smoothstep(.2f,3.8f,dh):0;
  }
@@ -604,11 +624,13 @@ struct Walker{
    v=mix(v,fly*(in.super?94.f:in.sprint?36.f:9.f),1-exp(-6.f*dt));p+=v*dt;
    p=clamp(p,vec3(-34900,-120,-27900),vec3(28600,2200,19900));return;
   }
+  vec3 initial=v;
   bool grounded=jump<=0;
   if(in.duck&&!prevDuck&&length(v)>5.1f&&grounded){slide=.77f;v*=1.13f;}
   prevDuck=in.duck;slide=max(0.f,slide-dt);
-  float speed=in.super?12.8f:in.sprint?7.4f:3.85f;
-  if(in.duck&&slide==0)speed=2.2f;
+  bool walking=in.walk&&!in.sprint&&!in.super;
+  float speed=in.super?12.8f:in.sprint?7.4f:walking?1.6f:3.85f;
+  if(in.duck&&slide==0)speed=walking?1.04f:2.2f;
   if(in.jump&&grounded){fall=6.38f;slide=0;}
   fall-=17.9f*dt;jump+=fall*dt;
   impact*=exp(-12.f*dt);
@@ -633,7 +655,8 @@ struct Walker{
    eyeH=clamp(eyeH+correction,low,high);
   }
   float run=length(v);
-  phase+=run*dt*mix(2.42f,1.24f,smoothstep(3.f,11.f,run));
+  motion.integrate(yaw,pitch,v,initial,p.y-before,dt);
+  phase+=run*dt*Motion::cadence(run,walking);
   lean=mix(lean,-dot(v,r)*.0028f-(slide>0?.048f:0),1-exp(-9*dt));
   fov=mix(fov,min(9.f,max(0.f,run-3.85f)*1.14f),1-exp(-5*dt));
   bool rising=eyeH<stance-.00001f;

@@ -40,6 +40,7 @@ struct Explore{
  ServiceRef chosen;
  int arrival=-1;vec3 approachPoint{};
  int lens=0;
+ bool walking=false;
  float view=66,bob=1;
  bool reload=true;
  int navigationLayer=-100;
@@ -180,7 +181,9 @@ struct Explore{
  }
  void camera(){
   if(rooms.active())rooms.update(city,player);
-  player.setCamera(r.cam,bob,view);r.cam.nearPlane=.075f;
+  bool mounted=surfaceActive()||drive.active||gondola.aboard()||rail.seated;
+  player.setCamera(r.cam,bob,view,mounted?cameraMode::Eyes:lens);r.cam.nearPlane=.075f;
+  r.readout=mounted||player.flying?vec2(0):player.motion.turn*vec2(.0016f,.0023f)*bob;
   if(rooms.active()){rooms.camera(r.cam);r.lens=lens;return;}
   city.surfaceFleet={surfaceRide.route,surfaceDriver.active?surfaceDriver.route:-1,
                      surfaceRide.start,surfaceDriver.p,surfaceDriver.dir,surfaceStop()};
@@ -317,7 +320,8 @@ struct Explore{
   if(length(wish)>1)wish=normalize(wish);
   if(rail.seated&&(length(wish)>.01f||in.jump)){rail.seated=false;rail.lateral=rail.lateral<0?-.43f:.43f;}
   if(!rail.seated){
-   player.v=mix(player.v,wish*(in.sprint?4.7f:2.7f),1-exp(-12.f*dt));
+   vec3 initial=player.v;
+   player.v=mix(player.v,wish*(in.sprint?4.7f:in.walk?1.6f:2.7f),1-exp(-12.f*dt));
    float x=clamp(rail.lateral+dot(player.v,side)*dt,-.83f,.83f);
    float z=rail.alongCar+dot(player.v,dir)*dt;
    // The end passage is narrower than the saloon. Prevent diagonal motion
@@ -331,7 +335,8 @@ struct Explore{
    float dz=z-round(z/4.32f)*4.32f;
    if(abs(dz)<.21f&&abs(x)<.21f&&abs(z)<9.2f)x=rail.lateral>0?.21f:-.21f;
    if(abs(dz)>1.988f&&abs(x)>.523f&&abs(z)<8.f)x=x>0?.523f:-.523f;
-   rail.lateral=x;rail.alongCar=z;player.phase+=length(player.v)*dt*2.25f;
+   player.motion.integrate(player.yaw,player.pitch,player.v,initial,0.f,dt);
+   rail.lateral=x;rail.alongCar=z;player.phase+=length(player.v)*dt*(in.walk&&!in.sprint?Motion::cadence(length(player.v),true):2.25f);
   }
   s=rail.carS(line,tr,rail.currentCar);frame=coaches::Pose(line,s);
   player.p=frame.p+frame.right*rail.lateral+frame.axis*rail.alongCar;
@@ -661,6 +666,7 @@ struct Explore{
   }
  }
  void tick(Controls in,float dt){
+  in.walk=walking;
   float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
   if(surfaceRide.active&&surfaceRide.express&&surfaceRide.state.stop<0)speed=4.f;
   float phase=player.phase;
@@ -702,7 +708,7 @@ struct Explore{
   }
  }
  void display(){
-  string prompt,sub=skies[r.weather]+"   /   "+(player.flying?"Drone":player.mode==-2?"Subway":player.mode==-3?"Footbridge":player.mode==-4?"Bridge":lens==1?"Camcorder":"Street");
+  string prompt,sub=skies[r.weather]+"   /   "+(player.flying?"Drone":player.mode==-2?"Subway":player.mode==-3?"Footbridge":player.mode==-4?"Bridge":lens?cameraMode::name[lens]:walking?"Walk":"Street");
   if(riding()){
    auto&t=rail.onboard;
    if(t.open>.65f)prompt="E    Leave at "+db.stations[rail.services[t.line].stops[t.stop].station].en;

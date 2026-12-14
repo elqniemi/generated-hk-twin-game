@@ -73,6 +73,7 @@ struct Camera{
   }
  }
 };
+#include "optics.hpp"
 #include "temporal.hpp"
 struct Weather{float day=.19f,cloud=.8f,wet=1,rain=.62f;};
 const Weather presets[]={{.21f,.85f,1,.65f},{1,.1f,.14f,0},{.03f,.52f,.89f,0},{.88f,1,1,1},{.45f,.34f,.45f,0},{.067f,.91f,1.f,.88f}};
@@ -124,6 +125,8 @@ struct Renderer{
  LightVolume indirect;
  District district;
  Temporal temporal;
+ Optics optics;
+ vec2 readout{};
  GLuint atlasTex=0;
  // Cache the static street, building and rail layers at display resolution.
  // Pan, tilt and zoom invalidate it. The player, route, pins and controls
@@ -341,6 +344,7 @@ struct Renderer{
   if(!streetField&&!fast&&presets[weather].day<.6f&&cam.interior<.99f)loadLampField();
   cam.halfViewport=vec2(w,h)*.5f;
   cam.update(float(sw)/sh);cam.focal=.5f*h/tan(radians(cam.fov*.5f));
+  optics.prepare(lens,sw,sh);
   temporal.begin(*this);
   flushedTriangles=triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);
@@ -414,7 +418,7 @@ struct Renderer{
    glDepthMask(GL_FALSE);uniforms(sky);fullscreen();glDepthMask(GL_TRUE);
   }
   shower();layers();mark("glass");
-  glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:0);glViewport(0,0,sw,sh);
+  glBindFramebuffer(GL_FRAMEBUFFER,temporal.active?temporal.fbo[0]:optics.target);glViewport(0,0,sw,sh);
   glDisable(GL_DEPTH_TEST);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,scene);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,quality>0?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
   if(quality>0)glGenerateMipmap(GL_TEXTURE_2D);
@@ -422,6 +426,7 @@ struct Renderer{
   post.set("temporalPhase",temporal.active?temporal.phase:-1);
   fullscreen();mark("composite");
   temporal.finish(*this);mark("temporal");
+  if(!temporal.active||!temporal.still||temporal.still==temporal.total)optics.finish(*this);
  }
  // The map shares a texture unit with the material array of the world
  // shader. Each program only samples one target at this unit.

@@ -561,20 +561,20 @@ struct Interface:Canvas{
   if(button(x+474,y+25,141,40,driving?"Park the car":"City map"))action=driving?CALLCAR:OPENATLAS;
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
   text(x+28,y+119,16,operatorView?"DRIVING A SERVICE":passenger?"ON BOARD":driving?"McLAREN":"EXPLORATION",amber);
-  static vector<pair<string,string>> keys={{"W A S D / Mouse","Walk / Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for service / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
-  static vector<pair<string,string>> carKeys={{"W / S","Throttle / Brake or reverse"},{"A / D","Steer left / right"},{"Space","Handbrake"},{"C","Chase / Cockpit / Nose"},{"Mouse","Look around"},{"E / U","Park and exit"},{"R","Recover on a clear lane"},{"M / K","City map / Rail network"},{"J","End route"},{"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone (park first) / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"N","Toggle sound"}};
+  static vector<pair<string,string>> keys={{"WASD / Mouse","Move / Look"},{"1 / Shift / Q","Walk toggle / Sprint / Boost"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for service / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camera mode"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
+  static vector<pair<string,string>> carKeys={{"W / S","Throttle / Brake or reverse"},{"A / D","Steer left / right"},{"Space","Handbrake"},{"C","Chase / Cockpit / Nose"},{"Mouse","Look around"},{"E / U","Park and exit"},{"R","Recover on a clear lane"},{"M / K","City map / Rail network"},{"J","End route"},{"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone (park first) / Lens"},{"[   ]   or wheel","Adjust FOV"},{"N","Toggle sound"}};
   static const vector<pair<string,string>> operatorKeys={
    {"W / S","Throttle / Brake"},{"Space","Handbrake"},{"A / D","Steer a bus manually"},
    {"E","Open or close doors at stop"},{"U","Exit when stationary"},{"R","Recover / Return service"},
    {"C","Chase / Cab / Nose"},{"Mouse","Look around"},{"Y","Transit directions"},
    {"M / K","City map / Rail network"},{"Z / O","Minimap zoom / Orientation"},
-   {"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"B","Camcorder"},{"N","Toggle sound"}};
+   {"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"B","Camera mode"},{"N","Toggle sound"}};
   static const vector<pair<string,string>> passengerKeys={
    {"E","Request next stop / Cancel"},{"E at a stop","Leave the vehicle"},
    {"T","Normal speed / 4× speed"},{"C","Front / Side / Chase"},
    {"Mouse","Look around"},{"Y","Transit directions"},{"M / K","City map / Rail network"},
    {"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"N","Toggle sound"},
-   {"H / F3","Hide HUD / Performance"},{"B","Camcorder"}};
+   {"H / F3","Hide HUD / Performance"},{"B","Camera mode"}};
   int row=0;
   auto&instructions=operatorView?operatorKeys:passenger?passengerKeys:driving?carKeys:keys;
   for(auto&[key,action]:instructions){
@@ -595,9 +595,14 @@ struct Interface:Canvas{
   const int widths[]={65,99,69,75};float start=a;
   for(int i=0;i<4;i++){if(button(start,y+325,widths[i],33,levels[i],false,quality==i)){option=i;action=QUALITY;}start+=widths[i]+6;}
   text(a,y+380,16,"VIEWPOINT",amber);
-  if(button(a,y+395,104,33,"Eyes",false,viewMode==0&&!drone)){option=0;action=LENS;}
-  if(button(a+111,y+395,105,33,"Camcorder",false,viewMode==1)){option=1;action=LENS;}
-  if(button(a+222,y+395,105,33,"Drone",false,drone))action=DRONE;
+  const char* labels[]={"Eyes","Tape","Body cam","35 mm"};
+  const int widthsLens[]={50,53,78,65};
+  float xLens=a;
+  for(int mode=0;mode<cameraMode::Count;mode++){
+   if(button(xLens,y+395,widthsLens[mode],33,labels[mode],false,viewMode==mode&&!drone)){option=mode;action=LENS;}
+   xLens+=widthsLens[mode]+5;
+  }
+  if(button(xLens,y+395,60,33,"Drone",false,drone))action=DRONE;
   if(button(a,y+438,36,32,"−")){option=-4;action=FIELD;}
   center(a+83,y+454,16,"FOV "+integer(int(fov))+"°");
   if(button(a+129,y+438,36,32,"+")){option=4;action=FIELD;}
@@ -725,9 +730,10 @@ struct Interface:Canvas{
   }
   if(until>now){float a=min(width(toast)*16.f+42,w*.72f);round(w*.5f-a*.5f,32,a,37,8,ink,.92f);center(w*.5f,50,16,toast,paper,a-22);}
   if(debug){
-   round(23,100,318,86,6,ink,.87f);
+   round(23,100,318,110,6,ink,.87f);
    text(35,119,15,integer(int(fps+.5f))+" FPS    "+integer(r.w)+" × "+integer(r.h)+"   "+integer(r.triangles/1000)+"k triangles",mint);
    text(35,143,14,"HK1980   "+integer(int(835000+player.p.x))+" E    "+integer(int(820000-player.p.z))+" N    "+integer(int(player.p.y))+" m");
+   text(35,191,14,string(r.hdr?"HDR":"SDR")+(r.quality&&r.indirect.enabled&&r.cam.interior<.99f?"    GI":"")+"    "+cameraMode::name[r.lens]+"    "+integer(int(r.draws))+" draws",muted);
    text(35,168,14,"Seed "+to_string(seed)+"    "+skies[r.weather]+"    "+integer(int(length(player.v)*3.6f))+" km/h",muted);
   }
  }

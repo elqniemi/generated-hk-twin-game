@@ -252,7 +252,9 @@ struct Interiors{
   if(!active()){w.tick(city,in,dt);return;}
   vec3 side=forward(w.yaw+PI*.5f),wish=forward(w.yaw)*in.fwd+side*in.strafe;
   if(length(wish)>1)wish=normalize(wish);
-  float speed=in.duck?1.62f:in.super?7.3f:in.sprint?5.3f:3.14f;
+  vec3 initial=w.v;
+  bool walking=in.walk&&!in.sprint&&!in.super;
+  float speed=in.duck?(walking?1.04f:1.62f):in.super?7.3f:in.sprint?5.3f:walking?1.6f:3.14f;
   w.v=mix(w.v,wish*speed,1.f-exp(-(length(wish)<.1f?20.f:13.f)*dt));
   if(in.jump&&w.jump<=0)w.fall=4.f;
   w.fall-=16.8f*dt;w.jump+=w.fall*dt;
@@ -262,7 +264,8 @@ struct Interiors{
   int steps=max(1,int(ceil(length(w.v)*dt/.093f)));
   for(int i=0;i<steps;i++)plan.advance(w.p,w.v*(dt/steps));
   float run=dist(start,w.p)/max(.00001f,dt);
-  w.phase+=run*dt*mix(2.44f,1.58f,smoothstep(3.f,8.f,run));
+  w.motion.integrate(w.yaw,w.pitch,w.v,initial,0.f,dt);
+  w.phase+=run*dt*(walking?Motion::cadence(run,true):mix(2.44f,1.58f,smoothstep(3.f,8.f,run)));
   w.lean=mix(w.lean,-dot(w.v,side)*.0023f,1-exp(-11*dt));
   w.fov=mix(w.fov,max(0.f,run-3.14f),1-exp(-6*dt));
   w.eyeH=mix(w.eyeH,in.duck?1.11f:1.66f,1-exp(-15*dt));

@@ -373,6 +373,10 @@ function start(choose){
  if(!choose&&!surfaceStart&&query.get('waypoint'))args.push('--waypoint',query.get('waypoint').slice(0,96));
  if(!choose&&!surfaceStart&&query.get('via')==='mtr')args.push('--via-mtr');
  if(!choose&&!surfaceStart&&query.get('directions')&&query.get('via')==='surface')args.push('--via-surface');
+ if(['bodycam','film80','camcorder'].includes(query.get('lens')))args.push('--'+query.get('lens'));
+ if(query.has('walk'))args.push('--walk');
+ if(query.has('shutter')&&/^\d{1,3}$/.test(query.get('shutter'))&&Number(query.get('shutter'))<=360)args.push('--shutter',query.get('shutter'));
+ if(query.has('bob')&&/^(?:0|1|0?\.\d+|1\.[0-5])$/.test(query.get('bob')))args.push('--bob',query.get('bob'));
  if(query.has('mute'))args.push('--mute');
  requestAnimationFrame(function(){
   setTimeout(function(){try{Module.callMain(args)}catch(e){if(e!=='unwind')failure(e.message||e)}},35);

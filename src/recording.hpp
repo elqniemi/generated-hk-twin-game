@@ -98,7 +98,7 @@ struct Recording {
    else if(key=='Z'&&g.ui.panel==ATLAS){
     atlasTravel=g.frame;atlasZoom=g.ui.atlas.zoom;atlasFocus=g.ui.atlas.focus;
    }
-   else if(string("EXGFTBNVHURC").find(key)!=string::npos)g.press(int(key),GLFW_PRESS,0);
+   else if(string("EXGFTBNVHURC1").find(key)!=string::npos)g.press(int(key),GLFW_PRESS,0);
   }
   if(g.ui.panel!=ATLAS)atlasTravel=-1;
   if(atlasTravel>=0){

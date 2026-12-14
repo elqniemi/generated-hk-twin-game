@@ -13,12 +13,12 @@ struct Options {
  float mapZoom=0;
  int samples=0,carView=0;bool temporal=true,driving=false;
  int width=1440,height=900,frames=0,quality=2,weather=5;
- bool benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
+ bool slowWalk=false,benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
  string film,audio;int filmRate=30,filmStride=1;bool trace=false;
  string capture,station,line,platform,branch,layer,place,destination,room,find,exitName;
  int floor=0;bool floorSpecified=false;
  std::optional<float> ride,dwell,time,yaw,pitch,scale,wheelTime;
- float fov=66,bob=1,shutter=0;int lens=0;
+ float fov=66,bob=1,shutter=-1;int lens=0;
  std::optional<vec3> position;
  void parse(int argc,char** argv){
 #ifdef __EMSCRIPTEN__
@@ -100,7 +100,10 @@ struct Options {
    else if(opt=="--via-surface")viaSurface=true;
    else if(opt=="--menu")menu=true;
    else if(opt=="--drone")drone=true;
-   else if(opt=="--camcorder")lens=1;
+   else if(opt=="--camcorder")lens=cameraMode::Tape;
+   else if(opt=="--bodycam")lens=cameraMode::Body;
+   else if(opt=="--film80")lens=cameraMode::Film;
+   else if(opt=="--walk")slowWalk=true;
    else if(opt=="--no-hud")hide=true;
    else if(opt=="--stats")stats=true;
    else if(opt=="--mute")mute=true;
@@ -111,7 +114,7 @@ struct Options {
  bool batch()const{return frames>0||!capture.empty()||!film.empty();}
 };
 const char* usage=R"(Harbour   香港
-  --shutter DEGREES  Camera motion blur, 0 to 360, default off
+  --shutter DEGREES  Override lens motion blur, 0 (off) to 360
   --directory        Browse buildings, shops and street addresses
   --find NAME        Go to a matching interior, or use --street for outside
   --floor-plan    Inspect the current building or selected station
@@ -145,7 +148,8 @@ const char* usage=R"(Harbour   香港
   --layer MOK        Use the specified station floor with --at
   --seed N --time SEC --weather 0..5 --quality 0..3 --scale 0.25..2 --auto-scale
   --size WIDTH HEIGHT --fov 35..108 --bob 0..1.5 --yaw RAD --pitch RAD
-  --drone --camcorder --map --menu --guide --no-hud --stats --mute
+  --walk --drone --camcorder --bodycam --film80
+  --map --menu --guide --no-hud --stats --mute
   --capture FILE.png [--samples 1..16] --no-taa
   --benchmark FRAMES --benchmark-walk FRAMES
 )";
@@ -182,7 +186,7 @@ struct Harbour: Explore {
   r.temporal.enabled=options.temporal;
   r.weather=options.weather;if(options.scale)r.ratio=*options.scale;
   if(options.autoScale&&!options.batch())scaling.toggle(r.quality,r.ratio);
-  view=options.fov;bob=options.bob;lens=options.lens;
+  view=options.fov;bob=options.bob;lens=options.lens;walking=options.slowWalk;
   int w,h;glfwGetFramebufferSize(win,&w,&h);r.resize(w,h);ui.start(w,h,{},false);
   ui.hidden=options.hide;ui.debug=options.stats;
   home();
@@ -494,7 +498,7 @@ struct Harbour: Explore {
    case LENS:
     if(player.flying)drone();
     lens=ui.option;break;
-   case BOB:bob=bob>=1?0:bob+.5f;break;
+   case BOB:bob=bob>=1.5f?0:min(1.5f,bob+.25f);break;
    case DRONE:drone();if(player.flying)lens=0;panel(PLAY);break;
    case FIELD:field(ui.option);break;
    case EXIT:glfwSetWindowShouldClose(win,1);break;
@@ -754,7 +758,10 @@ struct Harbour: Explore {
     else if(ui.journey.active())endJourney();
     else if(!guide.points.empty()){guide={};chosen={};ui.notify("Walking guide ended");}
     break;
-   case GLFW_KEY_B:lens=1-lens;ui.notify(lens?"Camcorder":player.flying?"Drone":"Eyes");break;
+   case GLFW_KEY_B:
+    lens=(lens+1)%cameraMode::Count;
+    ui.notify(player.flying&&!lens?"Drone":cameraMode::name[lens]);break;
+   case GLFW_KEY_1:walking=!walking;ui.notify(walking?"Walking pace":"Jogging pace");break;
    case GLFW_KEY_R:if(rooms.active())leaveBuilding();else visitStreet(player.mode>=0?player.mode:db.nearest(player.p));break;
    case GLFW_KEY_V:r.weather=(r.weather+1)%std::size(skies);ui.notify(skies[r.weather]);break;
    case GLFW_KEY_N:sound.toggle();ui.notify(sound.enabled?"Sound on":"Sound off");break;
@@ -889,15 +896,17 @@ struct Harbour: Explore {
   if(world){
    camera();r.profile=frame==6&&std::getenv("HARBOUR_PROFILE");
    bool still=!options.capture.empty()&&options.frames==0;
-   int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens==0?
+   int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens!=cameraMode::Tape?
      (options.samples?options.samples:r.quality==3?8:r.quality==2?4:2):1;
    r.temporal.total=samples;
-   r.temporal.shutter=riding()||surfaceActive()||gondola.aboard()?0.f:options.shutter;
+   float shutter=options.shutter;
+   if(shutter<0)shutter=bob==0?0.f:lens==cameraMode::Film?.42f:lens==cameraMode::Body?.23f:0.f;
+   r.temporal.shutter=riding()||surfaceActive()||gondola.aboard()?0.f:shutter;
    for(int pass=0;pass<samples;pass++){
     r.temporal.still=still?pass+1:0;
     r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);surfaceDriver.draw(r,city);}r.finish();
    }
-   pausedScene=r.temporal.active?r.temporal.colour[0]:r.scene;
+   pausedScene=r.optics.target?r.optics.image:r.temporal.active?r.temporal.colour[0]:r.scene;
   }else{
    glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,w,h);glDisable(GL_DEPTH_TEST);
    if(frozen){

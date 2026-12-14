@@ -42,8 +42,9 @@ inline void cushion(Mesh&m,vec3 p,vec3 r,vec3 along,vec3 up,Paint finish,int qua
  }
  ring(.879f,.924f,.78f,c);cap(1,1);
 }
-inline void highChair(Mesh&m,int i,int quality){
- Bench b(m,xyz(stool(i)),X);
+inline void highChair(Mesh&m,vec2 p,vec2 aim,bool outside){
+ Bench b(m,xyz(p),vec3(-aim.y,0,aim.x));
+ Paint chair=outside?Paint{0xe0d4c3,Velvet}:ebony;
  for(float s:{-1.f,1.f}){
   for(float d:{-1.f,1.f}){
    auto base=b.at(s*.164f,.012f,d*.163f);
@@ -55,14 +56,14 @@ inline void highChair(Mesh&m,int i,int quality){
   m.rod(b.at(s*.144f,.631f,-.131f),b.at(s*.144f,.631f,.131f),.016f,bronze,7);
  }
  b.turn(b.p,Y,6,{{.653f,0,bronze},{.653f,.191f,bronze},{.677f,.247f,gold},
-    {.682f,.248f,ebony},{.769f,.256f,ebony},{.794f,.237f,ebony},{.797f,0,ebony}});
+    {.682f,.248f,chair},{.769f,.256f,chair},{.794f,.237f,chair},{.797f,0,chair}});
  auto shell=[&](int side,float h){
   return b.at(side*(.21f-.069f*h),.695f+.296f*h,.074f+.147f*h);
  };
  for(int side:{-1,1}){
-  m.quad(b.at(0,.691f,.202f),shell(side,0),shell(side,1),b.at(0,1.019f,.253f),ebony);
+  m.quad(b.at(0,.691f,.202f),shell(side,0),shell(side,1),b.at(0,1.019f,.253f),chair);
   m.rod(shell(side,1),b.at(0,1.019f,.253f),.009f,bronze,6);
-  m.rod(shell(side,0),shell(side,1),.012f,ebony,6);
+  m.rod(shell(side,0),shell(side,1),.012f,chair,6);
  }
  shade(m,b.p,X*.726f,Z*.758f);
 }
@@ -108,18 +109,29 @@ inline void lowTable(Mesh&m,const Sofa&s,int i,int order,int quality){
   m.text(q+Y*.009f,out(spine),spine,.02f,"O Z O N E",{0xf6d8ad,LABEL,.37f},.093f);
  }
 }
-inline void lounge(Mesh&m,int quality){
- for(int i=0;i<stools;i++)highChair(m,i,quality);
+inline void lounge(Mesh&m,int quality,bool outside){
+ seats([&](int i,vec2 p,vec2 aim,bool high){
+  if(high&&(i>=firstOutside)==outside)highChair(m,p,aim,outside);
+ });
  int seat=stools,order=0;
  for(auto&s:sofas){
+  if(s.outside!=outside){seat+=s.count;order++;continue;}
   RNG r(92341u+order);
   Bench b(m,xyz(s.p),xyz(s.tangent()));
   float w=s.span();
-  Paint hide(s.outside?0x725556:0x874732,Hide);
+  Paint hide=s.outside?Paint{0xebdac1,Velvet}:Paint{0x874732,Hide};
   b.box(0,.13f,0,w-.223f,.243f,.691f,bronze);
   b.box(0,.241f,0,w-.072f,.199f,.834f,hide);
   b.box(0,.129f,.381f,w-.224f,.021f,.037f,{0xe99453,PLAIN,.987f});
   b.box(0,.489f,-.374f,w-.073f,.706f,.158f,hide);
+  if(s.outside){
+   b.box(0,.482f,-.455f,w-.062f,.701f,.042f,{0x704f3c,Wood});
+   b.box(0,.763f,-.476f,w-.038f,.032f,.028f,gold);
+   for(int j=0;j<20;j++){
+    float x=(j-9.5f)*.131f;
+    b.box(x,.446f,-.482f,.036f,.546f,.018f,{0x9b7459,Wood});
+   }
+  }
   for(int j=0;j<s.count;j++,seat++){
    float x=(j+.5f-.5f*s.count)*.854f;
    cushion(m,b.at(x,.384f,.041f),b.r*.416f,b.n*.389f,Y*.078f,hide,quality);

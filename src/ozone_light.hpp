@@ -1,6 +1,5 @@
 #pragma once
-#include "ozone_plan.hpp"
-#include "render.hpp"
+#include "ozone_batches.hpp"
 
 namespace ozone {
 // The hotel room needs much finer indirect transport than a district.
@@ -93,7 +92,7 @@ struct LoungeLight {
   if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
    throw std::runtime_error("Lounge reflection buffer unavailable");
  }
- void photograph(Renderer&r,const GPU&scene){
+ void photograph(Renderer&r,const Batches&scene){
   int size=r.quality==3?384:r.quality==2?256:144;
   target(size,size);
   glActiveTexture(GL_TEXTURE5);
@@ -106,15 +105,16 @@ struct LoungeLight {
   for(int j=0;j<6;j++){
    attach(GL_TEXTURE_CUBE_MAP_POSITIVE_X+j,room);
    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-   finish.set("vp",perspective(PI*.5f,1.f,.029f,50.f)*lookAt(vec3(0),direction[j],up[j]));
-   scene.draw(inst);
+   auto matrix=perspective(PI*.5f,1.f,.029f,50.f)*lookAt(vec3(0),direction[j],up[j]);
+   finish.set("vp",matrix);
+   scene.draw(Lens(probe,matrix,.5f*size),inst);
   }
   glBindTexture(GL_TEXTURE_CUBE_MAP,room);glGenerateMipmap(GL_TEXTURE_CUBE_MAP);season=r.weather;
  }
  // Reflect about y=0 before applying the view matrix. Furniture and
  // figures move across a polished floor without a second city submission.
- void planar(Renderer&r,const GPU&scene,const GPU&people,vec3 eye,const mat4&vp){
-  float scale=r.quality==3?.672f:r.quality==2?.512f:.331f;
+ void planar(Renderer&r,const Batches&scene,const GPU&people,const Lens&view){
+  float scale=Views::scale(r.quality);
   int width=max(16,int(r.w*scale)),height=max(16,int(r.h*scale));
   glActiveTexture(GL_TEXTURE7);
   if(!floor||w!=width||h!=height){
@@ -126,35 +126,31 @@ struct LoungeLight {
   }
   target(width,height);attach(GL_TEXTURE_2D,floor);
   glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-  finish.set("baking",1);finish.set("eye",vec3(eye.x,-eye.y,eye.z));
-  finish.set("vp",vp*mat4(mat3(X,-Y,Z)));
+  finish.set("baking",1);finish.set("eye",view.eye);finish.set("vp",view.vp);
   glFrontFace(GL_CW);
-  r.triangles+=scene.draw(inst)+people.draw(inst);
-  r.draws+=int(scene.indices>0)+int(scene.cubes>0)+int(people.indices>0)+int(people.cubes>0);
+  scene.draw(view,inst,&r);
+  r.triangles+=people.draw(inst);r.draws+=int(people.indices>0)+int(people.cubes>0);
   glFrontFace(GL_CCW);
   glBindTexture(GL_TEXTURE_2D,floor);glGenerateMipmap(GL_TEXTURE_2D);
  }
- void render(Renderer&r,const GPU&scene,const GPU&people){
-  mat3 basis(east,Y,south);
-  vec3 eye=transpose(basis)*(r.cam.eye-origin);
-  mat4 vp=r.cam.vp*mat4(basis);
+ void render(Renderer&r,const Batches&scene,const GPU&people,const Views&views){
+  auto&view=views.main;
   r.uniforms(finish);finish.set("viewport",vec2(r.w,r.h));
   glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_3D,field);
   glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,r.tex[2]);
   float sky=presets[r.weather].day;
   glClearColor(.088f+.451f*sky,.104f+.541f*sky,.18f+.618f*sky,1);
-  bool seeFloor=eye.z<front+2.34f||dot(r.cam.dir,south)<.48f;
   if(r.quality&&season!=r.weather)photograph(r,scene);
   glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_CUBE_MAP,room?room:blackCube);
-  if(r.quality&&seeFloor)planar(r,scene,people,eye,vp);
+  if(views.floor)planar(r,scene,people,views.reflected);
   glBindFramebuffer(GL_FRAMEBUFFER,r.fbo);glBindRenderbuffer(GL_RENDERBUFFER,0);
   glViewport(0,0,r.w,r.h);
-  finish.set("baking",r.quality?(seeFloor?0:3):2);
-  finish.set("eye",eye);finish.set("vp",vp);
-  r.triangles+=scene.draw(inst)+people.draw(inst);
-  r.draws+=int(scene.indices>0)+int(scene.cubes>0)+int(people.indices>0)+int(people.cubes>0);
-  mat4 frame(basis);frame[3]=vec4(origin,1);
-  if(scene.panes)r.glassQueue.push_back({&scene,frame,true});
+  finish.set("baking",r.quality?(views.floor?0:3):2);
+  finish.set("eye",view.eye);finish.set("vp",view.vp);
+  scene.draw(view,inst,&r);
+  r.triangles+=people.draw(inst);r.draws+=int(people.indices>0)+int(people.cubes>0);
+  mat4 frame(mat3(east,Y,south));frame[3]=vec4(origin,1);
+  scene.glass(r,view,frame);
   if(people.panes)r.glassQueue.push_back({&people,frame,true});
   glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,r.depth);
   glClearColor(.055f,.065f,.08f,1);

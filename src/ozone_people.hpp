@@ -1,5 +1,6 @@
 #pragma once
 #include "ozone_guest.hpp"
+#include "ozone_batches.hpp"
 #include "ozone_bar.hpp"
 #include "citizens.hpp"
 #include "pose_chain.hpp"
@@ -64,9 +65,9 @@ struct Attendant {
   }
  }
 };
-inline void visitors(Mesh&m,const Crowd&crowd,const Guest&order,vec3 eye,float seconds,int quality){
+inline void visitors(Mesh&m,const Crowd&crowd,const Guest&order,const Views&views,float seconds,int quality){
  using namespace design;
- auto lod=[&](vec3 p){return Crowd::level(length(p-eye)*(quality>=2?1.f:quality?1.52f:2.16f));};
+ auto lod=[&](vec3 p){return Crowd::level(length(p-views.main.eye)*(quality>=2?1.f:quality?1.52f:2.16f));};
  for(int i=0;i<3;i++){
   bool dj=i==2,female=i==1;
   float t=!dj&&order.preparing(i)?seconds-order.orderTime:1000.f;
@@ -76,6 +77,7 @@ inline void visitors(Mesh&m,const Crowd&crowd,const Guest&order,vec3 eye,float s
   float phase=seconds+3.19f*i;
   auto axes=mat3(rotate(mat4(1),yaw,Y));
   vec3 p{x,.001f,dj?11.846f:serveZ-.895f};
+  if(!views.visible(p))continue;
   auto&rig=crowd.people[female];
   Attendant task(rig,female,phase,t,smoothstep(.13f,.974f,abs(velocity)),dj);
   rig.draw(m,p,axes,phase*.116f,752+103*i,female,lod(p),Cycle::Idle,0,false,&task.pose,
@@ -104,19 +106,16 @@ inline void visitors(Mesh&m,const Crowd&crowd,const Guest&order,vec3 eye,float s
  }
  if(order.ordered&&seconds-order.orderTime>=Guest::ready)
   tumbler(m,{order.servedX,counter,serveZ},order.drink,quality,true);
- int id=0;
- auto guest=[&](vec2 center,vec2 aim,bool stool){
-  int i=id++;
+ seats([&](int i,vec2 center,vec2 aim,bool stool){
   if(!occupied(i))return;
   bool female=i%2==0;
   // Raise the entire seated figure to the foot ring. Stretching the
   // shin to the hotel floor would put the heels inside the stool.
   vec3 p=xyz(center,stool?.327f:.007f);
+  if(!views.visible(p))return;
   vec3 n=unit(xyz(aim)+out(xyz(aim))*(i%2?.124f:-.073f));
   crowd.people[female].draw(m,p,{out(n),Y,n},seconds*(.18f+.036f*(i%4))+.183f*i,5294u+37*i,
                             female,lod(p),i%4==0?Cycle::Browse:Cycle::Seat);
- };
- for(int i=0;i<stools;i++)guest(stool(i),{0,-1},true);
- for(auto&s:sofas)for(int j=0;j<s.count;j++)guest(s.seat(j),s.facing,false);
+ });
 }
 } // namespace ozone

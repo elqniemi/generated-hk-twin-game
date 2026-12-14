@@ -3,16 +3,21 @@
 #include "ozone_shell.hpp"
 #include "ozone_bar.hpp"
 #include "ozone_seating.hpp"
+#include "ozone_terrace.hpp"
 #include "ozone_light.hpp"
 #include "ozone_people.hpp"
 
 namespace ozone {
-inline Mesh build(int quality){
- Mesh m;
- design::shell(m,quality);
- design::cabinet(m,quality);design::island(m,quality);design::deck(m,quality);
- design::lounge(m,quality);
- return m;
+inline Geometry build(int quality){
+ Geometry scene;
+ auto&g=scene.groups;
+ design::shell(g[Interior],quality);
+ design::cabinet(g[Bar],quality);design::island(g[Bar],quality);
+ design::deck(g[Music],quality);
+ design::lounge(g[Salon],quality,false);design::lounge(g[Patio],quality,true);
+ design::outer(g[Outside]);design::terraceDetails(g[Outside]);
+ for(int i=0;i<terraceSeats/2;i++)design::skyCounter(g[FirstCounter+i],i,quality);
+ scene.collect();return scene;
 }
 inline void lobbyLights(vector<Light>&lights,vec3 eye){
  if(dist(eye,origin)>98.f||eye.y>32.f)return;
@@ -25,9 +30,16 @@ inline void lobbyLights(vector<Light>&lights,vec3 eye){
 struct Venue {
  Guest guest;
  LoungeLight light;
- GPU scene,people,entrance;
+ Batches scene;
+ GPU people,entrance;
  int quality=-1;
  u32 built=0;
+ bool renderEnclosed(Renderer&r,const Crowd&crowd){
+  if(!inside(r.cam.eye)||!Views(r).enclosed())return false;
+  r.streetRain=false;r.covered=true;r.skyPending=false;
+  r.world.set("doorCount",0);r.world.set("numHoles",0);
+  render(r,crowd);return true;
+ }
  void render(Renderer&r,const Crowd&crowd){
   if(!inside(r.cam.eye)){
    if(quality>=0){
@@ -43,10 +55,10 @@ struct Venue {
    auto mesh=build(r.quality);scene.upload(mesh);
    light.init(mesh.lights,r.quality);quality=r.quality;built=seed;
   }
-  Mesh figures;
-  visitors(figures,crowd,guest,xyz(local(r.cam.eye),r.cam.eye.y-level),r.time,r.quality);
+  Mesh figures;Views views(r);
+  visitors(figures,crowd,guest,views,r.time,r.quality);
   people.upload(figures,GL_STREAM_DRAW);
-  light.render(r,scene,people);
+  light.render(r,scene,people,views);
  }
 };
 } // namespace ozone

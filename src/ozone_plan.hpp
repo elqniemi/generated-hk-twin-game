@@ -36,6 +36,12 @@ inline bool inside(vec3 p){
  return abs(v.x)<width+.62f&&v.y>liftZ-.72f&&v.y<rim+.61f&&abs(v.x)+v.y<corner+.72f;
 }
 inline bool terrace(vec3 p){return inside(p)&&local(p).y>front;}
+inline bool sheltered(vec3 p){
+ auto q=local(p);
+ float x=abs(q.x);
+ return q.y<front+1.67f||(q.y<front+2.49f&&abs(x-8.513f)<3.42f)||
+        (q.y<front+2.17f&&x>13.125f);
+}
 
 struct Sofa {
  vec2 p,facing;
@@ -71,7 +77,39 @@ inline float servicePosition(float x){
  return at;
 }
 inline vec2 stool(int i){return {barLeft+.692f+i*.948f,barFront+.558f};}
-inline bool occupied(int i){return i==2||i==7||i==12||i==stools+3||i==stools+17||i==stools+30;}
+// Two illuminated counters along each cut corner. Keep the centre of
+// the south wall open for a low, uninterrupted view of the harbour.
+struct Counter {
+ vec2 p,outward;
+ vec2 tangent()const{return {-outward.y,outward.x};}
+ vec2 seat(int i)const{return p+tangent()*(i?.478f:-.478f)-outward*1.089f;}
+ bool blocks(vec2 v)const{
+  float a=abs(dot(v-p,tangent()));
+  float d=dot(p-v,outward);
+  return (a<1.891f&&d<.689f)||(a<.58f&&d<1.09f);
+ }
+};
+constexpr int terraceSeats=8;
+constexpr int firstOutside=stools+3*int(std::size(sofas));
+inline Counter railCounter(int i){
+ constexpr float k=.7071067812f;
+ float side=i<2?1.f:-1.f;
+ float u=(i%2?10.963f:2.97f)*k;
+ return {{(width-u)*side,corner-width+u},{k*side,k}};
+}
+inline bool occupied(int i){
+ return i==2||i==7||i==12||i==stools+3||i==stools+17||i==stools+30||
+        i==firstOutside+1||i==firstOutside+6;
+}
+template<class Visit>void seats(Visit visit){
+ int index=0;
+ for(int i=0;i<stools;i++)visit(index++,stool(i),vec2(0,-1),true);
+ for(auto&s:sofas)for(int j=0;j<s.count;j++)visit(index++,s.seat(j),s.facing,false);
+ for(int i=0;i<terraceSeats/2;i++){
+  auto bar=railCounter(i);
+  for(int j:{0,1})visit(index++,bar.seat(j),bar.outward,true);
+ }
+}
 
 // Use the upholstered footprints and the same table and column anchors as
 // the renderer. The terrace is a continuation of the lounge floor.
@@ -88,6 +126,11 @@ inline bool clear(vec3 p){
  if(q.x>4.387f&&q.x<7.713f&&q.y<13.229f)return false;
  for(auto v:columns)if(length(q-v)<.948f)return false;
  for(int i=0;i<stools;i++)if(length(q-stool(i))<(occupied(i)?.584f:.493f))return false;
+ if(q.y>=front)for(int i=0;i<terraceSeats/2;i++){
+  auto bar=railCounter(i);
+  if(bar.blocks(q))return false;
+  for(int j:{0,1})if(length(q-bar.seat(j))<(occupied(firstOutside+i*2+j)?.584f:.493f))return false;
+ }
  for(auto&s:sofas){
   vec2 rel=q-s.p;
   if(abs(dot(rel,s.facing))<.493f+shoulder&&abs(dot(rel,s.tangent()))<s.span()*.5f+shoulder)return false;

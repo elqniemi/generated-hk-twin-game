@@ -166,7 +166,7 @@ inline void screen(Mesh&m,vec3 a,vec3 b,float h,bool outside){
  }
  if(outside){
   m.box(base+Y*.147f,r,span,.235f,.164f,{0x312e3d,Basalt});
-  m.box(base+Y*.252f-n*.076f,r,span,.037f,.034f,{0xffd6a1,PLAIN,.974f});
+  m.box(base+Y*.252f+n*.086f,r,span,.037f,.034f,{0xffd6a1,PLAIN,.974f});
   m.rod(a+Y*1.058f,b+Y*1.058f,.029f,steel,10);
  }else m.box(b+Y*(h*.5f),r,.063f,h,.078f,finish);
 }
@@ -200,7 +200,7 @@ inline void shell(Mesh&m,int quality){
  });
  ceiling(m,quality);
  for(auto c:columns)pillar(m,c,quality);
- hall(m);outer(m);
+ hall(m);
  for(int side:{-1,1}){
   float s=float(side);
   float low=side<0?-width:liftX+1.861f,high=side<0?liftX-1.861f:width;
@@ -222,7 +222,7 @@ inline void shell(Mesh&m,int quality){
  for(float x:{0.f,-11.96f,11.96f}){
   m.block({x,3.336f,front-.123f},1.776f,.327f,.067f,black);
   m.text({x,3.348f,front-.168f},-X,Y,.103f,"T E R R A C E",{0xffe6c6,LABEL,.874f},1.48f);
-  m.text({x,3.345f,front+.171f},X,Y,.124f,"O Z O N E   /   1 1 8",{0xffe6c6,LABEL,.823f},1.782f);
+  m.text({x,3.345f,front+.171f},X,Y,.124f,"L O U N G E",{0xffe6c6,LABEL,.823f},1.782f);
   m.block({x,.008f,front},x?2.611f:3.227f,.016f,.221f,bronze);
  }
 }

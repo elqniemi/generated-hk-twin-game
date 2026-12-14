@@ -489,6 +489,7 @@ struct City{
   auto&c=r.cam;
   if(tunnels.drawEnclosed(r))return;
   if(stores.renderEnclosed(r,crowd)){r.mark("shop");return;}
+  if(ozoneBar.renderEnclosed(r,crowd)){r.mark("ozone");return;}
   if(damage.revision)for(auto&[k,t]:tiles)
    if(t->lod==2&&t->posts.sync(damage,quality))r.sunlight.dirty=true;
   debris.clear();
@@ -638,7 +639,7 @@ struct City{
    ozoneBar.render(r,crowd);
    if(ozone::inside(c.eye)){
     r.streetRain=ozone::terrace(c.eye);
-    r.covered=!r.streetRain;
+    r.covered=ozone::sheltered(c.eye);
    }
   }
  }

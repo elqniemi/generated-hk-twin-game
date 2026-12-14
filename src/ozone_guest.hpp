@@ -28,19 +28,17 @@ struct Guest {
  }
  template<class Player>bool choose(const Player&w,vec3&seat,vec3&aim,bool&high)const{
   if(w.flying||w.mode!=-1||w.jump>.005f||w.slide>.01f||!inside(w.p))return false;
-  float best=1.632f;int index=0;
+  float best=1.632f;
   bool found=false;
-  auto visit=[&](vec2 p,vec2 facing,bool raised){
-   if(occupied(index++))return;
+  seats([&](int index,vec2 p,vec2 facing,bool raised){
+   if(occupied(index))return;
    vec2 v=local(w.p)-p;
    if(length(v)>1.415f||(!raised&&dot(v,facing)<-.39f))return;
    auto q=point(p.x,0,p.y);
    float cost=length(v)+.171f*(1.f-dot(forward(w.yaw),unit(horiz(q-w.p))));
    if(cost>=best)return;
    best=cost;found=true;seat=q;aim=axis(facing);high=raised;
-  };
-  for(int i=0;i<stools;i++)visit(stool(i),{0,-1},true);
-  for(auto&s:sofas)for(int j=0;j<s.count;j++)visit(s.seat(j),s.facing,false);
+  });
   return found;
  }
  template<class Player>void rise(Player&w){

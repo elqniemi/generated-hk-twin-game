@@ -5,6 +5,7 @@
 namespace {
 namespace o=ozone;
 void check(bool ok,const string&what){if(!ok)throw std::runtime_error(what);}
+void check(bool ok,const char*what){if(!ok)throw std::runtime_error(what);}
 
 void transfers(Explore&game){
  auto&w=game.player;
@@ -85,7 +86,7 @@ void accessibility(){
  }
  std::cout<<reached<<" / "<<open<<" open samples, "<<locations.size()<<" unoccupied seats\n";
  check(reached==open,"unreachable pocket between tables");
- check(locations.size()==45,"unreachable seat or occupied seat offered");
+ check(locations.size()==51,"unreachable seat or occupied seat offered");
  for(auto q:o::columns)check(!o::clear(o::point(q.x,0,q.y)),"pillar has no collision");
  for(float x:{-15.f,-6.f,6.f,15.f})check(!o::clear(o::point(x,0,o::front)),"walked through windscreen");
  check(!o::clear(o::point(o::barLeft+1.f,0,o::barFront-.19f)),"walked through bar");
@@ -112,6 +113,83 @@ void ordering(){
  w.flying=true;
  check(!g.sit(w)&&g.use(w,84.f).empty(),"flying guest used the bar");
 }
+bool aperture(const o::Lens&lens){
+ // Independent ray samples validate the conservative room predicate
+ // across lens modes. Matrix coordinates in the game are camera-relative.
+ auto inv=inverse(lens.vp);
+ for(int i=-5;i<=5;i++)for(int j=-4;j<=4;j++){
+  vec3 d=vec3(inv*vec4(i*.2f,j*.25f,.75f,1.f));
+  for(float x:{-o::width,o::width}){
+   if(abs(d.x)<1.e-6f)continue;
+   float t=(x-lens.eye.x)/d.x;
+   auto p=lens.eye+t*d;
+   if(t>0&&p.z>=o::back&&p.z<=o::front&&p.y>=0&&p.y<=4.2f)return true;
+  }
+  if(abs(d.z)<1.e-6f)continue;
+  float t=(o::front-lens.eye.z)/d.z;
+  auto p=lens.eye+t*d;
+  if(t>0&&abs(p.x)<o::width&&p.y>=0&&p.y<3.16f)return true;
+ }
+ return false;
+}
+void visibility(Explore&game){
+ auto&r=game.r;
+ r.quality=2;
+ int hidden=0,visible=0;
+ for(int lens=0;lens<cameraMode::Count;lens++){
+  Walker w;
+  w.place(o::point(-1.22f,0,16.79f),yawOf(-o::south));w.pitch=.022f;
+  auto pose=[&](float aspect){
+   w.setCamera(r.cam,1.f,66,lens);r.cam.update(aspect);
+   r.cam.vp[2][0]+=.0012f*cos(w.yaw);
+   r.cam.vp[2][1]+=.0012f*sin(w.yaw);
+   return o::Views(r);
+  };
+  check(pose(1.70f).enclosed(),"visible city behind enclosed bar wall");
+  w.yaw=yawOf(o::south);
+  check(!pose(1.7f).enclosed(),"lost terrace when turning");
+  w.place(o::lookout(),o::viewYaw());
+  auto harbour=pose(1.7f);
+  check(!harbour.enclosed()&&!harbour.visible({0,0,o::barFront}),"submitted a bartender behind the terrace");
+  for(float aspect:{.72f,1.77f,2.38f})for(float pitch:{-.71f,.032f,.671f})for(int i=0;i<60;i++){
+   w.place(i%2?o::point(.28f,0,16.833f):o::point(o::liftX,0,o::back+.57f),i*(2*PI/60));
+   w.pitch=pitch;w.lean=.125f*cos(w.yaw);w.phase=i*.8f;w.v=forward(w.yaw)*1.6f;
+   auto view=pose(aspect);
+   if(view.enclosed()){
+    hidden++;
+    check(!aperture(view.main)&&(!view.floor||!aperture(view.reflected)),"culled the harbour through a window");
+   }else visible++;
+  }
+ }
+ check(visible>900&&hidden>100,"hotel portal predicate never changes");
+ check(!o::sheltered(o::lookout())&&o::sheltered(o::point(8.42f,0,26.414f)),"wrong wind exposure at canopy");
+ std::cout<<hidden<<" enclosed and "<<visible<<" exterior camera poses\n";
+}
+void service(Explore&game){
+ auto&r=game.r;
+ Walker w;
+ w.place(o::point(-1.22f,0,16.79f),yawOf(-o::south));
+ w.setCamera(r.cam,1.f,66,cameraMode::Eyes);r.cam.update(1.77f);
+ o::Views view(r);
+ o::Guest request;
+ request.use(w,10.f);
+ int index=request.servedX>o::middle;
+ check(abs(request.servedX-o::local(w.p).x)<1.f,"too far to collect a drink");
+ check(abs(request.station(index,12.f)-request.servedX)<.01f,"bartender missed delivery");
+ check(abs(request.station(index,16.f)-o::Guest::home(index))<.01f,"bartender did not return");
+ for(float t:{.33f,1.91f,2.747f,3.319f,3.79f,6.11f}){
+  Mesh figures;
+  o::visitors(figures,game.city.crowd,request,view,10.f+t,2);
+  check(!figures.idx.empty()&&figures.v.size()<120000,"unexpected actor budget");
+  for(auto&v:figures.v)check(std::isfinite(len2(v.pos)),"invalid serving pose");
+  if(t>o::Guest::ready){
+   vec3 glass(request.servedX,o::design::counter,o::design::serveZ);
+   check(std::any_of(figures.v.begin(),figures.v.end(),[&](const Vertex&v){
+    return (v.color>>24)==o::design::Crystal&&distance(glass,v.pos)<.089f;
+   }),"ready drink is invisible");
+  }
+ }
+}
 void valid(const Mesh&m){
  for(auto&b:m.boxes){
   check(std::isfinite(len2(b.center))&&abs(dot(cross(b.r,b.u),b.n))>1.e-12f,"degenerate box");
@@ -128,11 +206,15 @@ void geometry(){
  valid(o::design::lobby());
  for(int quality:{0,1,2,3}){
   seed=quality==3?852u:12831u+quality;
-  auto m=o::build(quality);valid(m);
-  size_t triangles=(m.idx.size()+m.transparent.size())/3+m.boxes.size()*12;
+  auto m=o::build(quality);
+  size_t triangles=0,panes=0;
+  for(auto&part:m.groups){
+   valid(part);panes+=part.transparent.size()/3;
+   triangles+=(part.idx.size()+part.transparent.size())/3+part.boxes.size()*12;
+  }
   std::cout<<"Preset "<<quality<<"   "<<triangles<<" faces, "<<m.lights.size()<<" sources\n";
   check(triangles>27000&&triangles<205000,"lounge mesh budget");
-  check(!m.transparent.empty()&&m.lights.size()>92,"lost laminated panes or local light sources");
+  check(panes>60&&m.lights.size()>92,"lost laminated panes or local light sources");
   Irradiance v;o::lightField(v,m.lights,quality);
   check(v.pixels.size()*4<510*1024,"hotel light texture budget");
   auto irradiance=[&](vec3 p){
@@ -146,5 +228,5 @@ void geometry(){
 }
 int main(){
  Explore game;game.init();
- transfers(game);accessibility();ordering();geometry();
+ transfers(game);accessibility();ordering();visibility(game);service(game);geometry();
 }

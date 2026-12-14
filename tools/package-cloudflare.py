@@ -6,6 +6,7 @@ import tempfile
 import zipfile
 
 from web_assets import snapshot
+from walks import render as scene_guide
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'dist' / 'hongkongtwinthegame'
@@ -19,6 +20,7 @@ def launcher(data):
 <meta name="description" content="Walk Hong Kong, ride the MTR, drive across the harbour and explore the city from above.">
 <meta name="robots" content="noindex,nofollow">''',
         'aria-label="Harbour first-person explorer"': 'aria-label="hongkongtwinthegame first-person explorer"',
+        '</header>': ' <a href="Harbour-Walks.html" style="color:var(--amber)">Walks</a></header>',
         '<h1>Harbour</h1>': '<h1>hongkong<span>twin</span>thegame</h1>',
         '</style>': '''h1{font-size:clamp(15px,6.5vw,54px);letter-spacing:-.06em;white-space:nowrap;margin-left:-.04em}
 h1 span{color:var(--amber)}
@@ -57,6 +59,7 @@ def credits():
 def package(build):
     files = {path: item[0] for path, item in snapshot(build, static=True).items()}
     files['index.html'] = launcher(files['index.html'])
+    files['Harbour-Walks.html'] = scene_guide(hosted=True)
     files['_headers'] = (ROOT / 'cloudflare/_headers').read_bytes()
     files['credits.txt'] = credits()
     files['robots.txt'] = b'User-agent: *\nDisallow: /\n'

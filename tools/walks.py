@@ -103,6 +103,12 @@ SCENES = [
     ('led','Streets','Kowloon at night','九龍','Cooler street lights',
      'ground=593.28,-15.98,2.98053,.45058&fov=56&weather=5&walk',
      'Walk under the cooler LED street light. Press V to compare the rain with a clear evening.'),
+    ('lane','Streets','Mong Kok back lane','旺角後巷','Between shop rows',
+     'ground=540.466,18.552,2.788,-.289&weather=5&time=17&fov=62&walk',
+     'Follow the drainage channel past the tiled returns. Watch the light from the street reach into the passage as you go.'),
+    ('uphill','Streets','Lan Kwai Fong','蘭桂坊','From cool light to neon',
+     'ground=-903,4174,-2.08,.04&weather=5&fov=65&walk',
+     'Step onto the right-hand pavement and walk uphill. Look back from the projecting signs toward the cooler light below.'),
     ('shop','Streets','Yiu Fung Store','么鳳士多','Roadside shop',
      'at=-1151.88025,8.36770,3792.65503,-2.40286,.12&weather=5&walk',
      'Go up to the shopfront and step inside. Use L to find more shops or R to return to the pavement.'),
@@ -145,7 +151,7 @@ def capture(binary, selected, missing_only):
             raise RuntimeError(f'No capture for {title}')
 
 
-def render():
+def render(hosted=False):
     def inline(file, mime):
         return f'data:{mime};base64,'+base64.b64encode(file.read_bytes()).decode('ascii')
     cards = []
@@ -154,6 +160,9 @@ def render():
         item['picture'] = inline(GALLERY/(row[0]+'.jpg'),'image/jpeg')
         cards.append(item)
     template = (ROOT/'web/walks.html').read_text(encoding='utf-8')
+    if hosted:
+        template = template.replace(' Keep this guide beside <b>Harbour.html</b> for offline play.', '')
+    template = template.replace('@launcher@','./' if hosted else 'Harbour.html')
     data = json.dumps(cards,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
     return template.replace('@scenes@',data).replace('@icon@',inline(ROOT/'assets/icon.svg','image/svg+xml')).encode()
 

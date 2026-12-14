@@ -4,6 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import tempfile
 import zipfile
+from walks import render as scene_guide
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'dist'/'Harbour-WebGL.zip'
@@ -15,22 +16,31 @@ the compiled game and its whole world. No server, extensions or sign-in are
 needed. The game has been tested in Chromium and Firefox on Linux. Browser
 and graphics drivers on individual Macs and PCs can vary.
 
-Windows starts on Fast. Ultra is the highest preset. If graphics stop,
+Open Harbour-Walks.html for the photographic guide. Keep both HTML files
+in the same folder. Select Film for the playable locations in One Frame
+Ahead. Choose a lens and press Play this scene, then start the game.
+
+Auto selects a preset from the active GPU and targets 30 fps. Use High
+or Ultra for rain on vehicle windows and the most street detail. If graphics stop,
 Harbour retries once with a smaller canvas and adaptive resolution. Click
 the scene to resume mouse control and sound. To start in compatibility
 mode directly, add ?safe=1 after Harbour.html in the address bar. If
 graphics stop again, open Graphics details and choose Copy details.
 
-Select Fast on a slower device. Click Explore Mong Kok or choose a starting
-place. Move with WASD, look with the mouse, sprint with Shift, super sprint
+Select Fast on a slower device. Start in Mong Kok or choose a starting
+place. Move with WASD, look with the mouse, press 1 to switch between
+jogging and walking, sprint with Shift, super sprint
 with Q, jump with Space and slide with C. Press E at buildings and open
 train doors. P opens Places, M the city map, K the rail map, I floor plans
 and L the building finder. Try Central J3 or SYP A2 in the city map. Choose
 Directions or Set waypoint, and J to cancel. Z changes minimap range. O
-changes orientation. Use F for the drone and B for the camcorder. In Esc
-settings use Auto 30 for adaptive resolution or Scale to choose a fixed
-percentage. If the browser
-releases your mouse, click inside the game to capture it again.
+changes orientation. Use F for the drone and B for the tape, body and 35 mm
+cameras. H hides the HUD. As a passenger on a rainy bus or tram, press 2
+to shift focus between street and glass. E opens manual shop doors. Try Y
+then 5 for ferries and L to find Ozone or the Mid-Levels escalators.
+Esc opens settings for walking sway, automatic doors, lenses, escalator
+service and adaptive resolution. If the browser releases your mouse,
+click inside the game to capture it again. See docs/walks.md for routes.
 
 Start with seed 852. Try Macchina in Wan Chai or take the Tsuen Wan Line
 from Mong Kok. Approach the McLaren inside Macchina. E starts driving,
@@ -42,7 +52,7 @@ Special Administrative Region. See docs/sources.md for credits.
 
 def contents():
     html=ROOT/'dist/Harbour.html'
-    sources={html.name:html.read_bytes(), 'PLAY.txt':HELP.encode('utf-8')}
+    sources={html.name:html.read_bytes(), 'Harbour-Walks.html':scene_guide(), 'PLAY.txt':HELP.encode('utf-8')}
     assert b'pack-data' in sources[html.name] and b'pack-wasm' in sources[html.name]
     for pattern in ('docs/*.md','licenses/*.txt','LICENSE*'):
         for p in ROOT.glob(pattern):

@@ -22,6 +22,17 @@ assert.deepEqual(view('at=468.92413,4.16669,420.03110,-.18379,.12'),
 for(const q of ['','ground=1,2,3','ground=0,0,--places,1','at=1,2.4,3,4,','ground=Infinity,1,1,1',
  'ground=0,-28900,0,.7','at=0,0,0,1,91','ground=1,2,0,0&place=cecil','ground=0,0,0,0&find=seven'])
  assert.equal(view(q),null,q)
+const boat=q=>launcher('sailingFromLink',{})(new URLSearchParams(q))
+for(const [id,pier,endpoint] of [['cheung-chau',5,'Cheung Chau'],['peng-chau',6,'Peng Chau'],['star',7,'Tsim Sha Tsui']]){
+ const outbound=boat('surface=ferry-'+id+'-1&surface-time=295&view=2')
+ assert.equal(outbound.title,'Central Pier '+pier+' → '+endpoint)
+ assert.deepEqual(Array.from(outbound.args),['--surface-time','295','--car-view','2'])
+ const back=boat('surface=ferry-'+id+'-2&surface-time=9000&view=--places')
+ assert.equal(back.title,endpoint+' → Central Pier '+pier)
+ assert.equal(back.args.length,0)
+}
+for(const bad of ['ferry-star-3','ferry-unknown-1','--no-hud','ferry-star-2--places'])
+ assert.equal(boat('surface='+bad),null)
 function preset(name,limit=16384,floats=true,touchMode=false,safe=false){
  return launcher('graphicsPreset',{touchMode,safe})(name,limit,floats)
 }

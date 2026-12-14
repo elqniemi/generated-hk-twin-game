@@ -45,6 +45,12 @@ struct OneFrame {
   }else if(shot=="register"||shot=="notice"||shot=="windows"){
    amount=.009f;bias=shot=="notice"?-.025f:.017f;
   }else if(shot=="near"||shot=="wake")amount=.0015f;
+  if(shot=="wake"){
+   // Lose ground on the ferry. Follow the propeller wash down as the
+   // illuminated cabin recedes, leaving the skyline above the transom.
+   cam.eye-=cam.dir*(2.44f*t);
+   cam.dir=unit(cam.dir-Y*.089f*smoothstep(0.f,4.4f,t));
+  }
   float sway=sin(1.957f*t)+.32f*sin(4.6f*t)+.14f*sin(6.7f*t);
   cam.roll+=bias+amount*sway;
   cam.dir=unit(cam.dir+amount*(Y*(.37f*sin(2.07f*t)+.071f*sin(7.7f*t))+

@@ -24,6 +24,39 @@ void geometry(){
   require(boxes>1200&&triangles>1000&&boxes<20000&&triangles<90000,"static geometry budget");
  }
 }
+void garageAccess(){
+ using namespace choi_hung;
+ City city;
+ auto tile=std::make_unique<Tile>();tile->k=key(origin);tile->lod=2;
+ tile->buildings=highways::streetBlocks(tile->k);
+ tile->bridges.ensure(tile->k);
+ city.tiles.emplace(key(origin),std::move(tile));
+ Walker visitor;
+ auto p=city.surfacePoint({4389.86f,0,-1700.2f});
+ require(visitor.insideBuilding(city,p),"street cuts through solid parking bays");
+ require(!visitor.insideBuilding(city,at(p,level)),"roof over visitor");
+ auto edge=city.surfacePoint(point(18.75f,0,29));
+ visitor.place(edge,yawOf(-back));
+ for(int i=0;i<80;i++)visitor.move(city,-back*.096f);
+ float depth=local(visitor.p).y;
+ require(depth>23.85f&&depth<24.27f,"wrong parking wall clearance");
+ Groups groups;
+ parking(groups,2);
+ int lights=0;
+ for(auto&entry:groups.parts){
+  auto&m=entry.second.m;
+  for(auto&v:m.v){
+   auto p=local(v.pos);
+   require(abs(p.x)<42.78f&&abs(p.y)<23.824f&&v.pos.y<level-.217f,"fittings outside garage");
+  }
+  for(auto&l:m.lights){
+   auto p=local(l.p);
+   require(abs(p.x)<34.f&&abs(p.y)<23.f&&l.p.y<level-.34f,"garage lamp escaped");
+   lights++;
+  }
+ }
+ require(lights>3&&lights<26,"parking light budget");
+}
 void movement(){
  using namespace choi_hung;
  City city;
@@ -66,4 +99,4 @@ void animation(){
  require(actors.v.empty()&&actors.boxes.empty(),"courts visible outside district");
 }
 }
-int main(){db.init();geometry();movement();animation();}
+int main(){db.init();geometry();garageAccess();movement();animation();}

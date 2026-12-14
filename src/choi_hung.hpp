@@ -1,5 +1,6 @@
 #pragma once
 #include "choi_hung_plan.hpp"
+#include "choi_hung_parking.hpp"
 namespace choi_hung {
 inline void elevation(Groups&groups,int quality){
  // Twenty storeys. Pairs of recessed kitchens with washing rails alternate
@@ -152,18 +153,7 @@ inline void build(Groups&groups,Key k,int quality){
  slab(-42.77f,42.77f,-20.16f,20.16f);
  slab(-33.22f,39.41f,-23.8f,-20.16f);
  slab(-38.66f,39.41f,20.16f,23.8f);
- for(float s:{-1.f,1.f}){
-  // Parking levels have long ventilation slots between concrete bands.
-  for(float y:{-1.11f,-3.69f}){
-   m.box(point(0,y-1.28f,23.52f*s),right,68.12f,1.26f,.416f,0x8299a2);
-   m.box(point(0,y-1.28f,22.94f*s),right,68.12f,2.68f,.27f,0x242d34);
-   for(int j=-7;j<=7;j++)
-    m.box(point(j*4.74f,y,23.58f*s),right,.45f,2.61f,.41f,0xadbac3);
-   m.box(point(42.32f*s,y-.49f,0),back,40.34f,2.68f,.44f,0x85969a);
-  }
-  m.box(point(0,-5.84f,23.35f*s),right,68.12f,3.8f,.42f,0x758289);
-  m.box(point(s*42.32f,-5.84f,0),back,40.34f,3.8f,.44f,0x758289);
- }
+ parking(groups,quality);
  auto pad=[&](float x,float z,float w,float l,float y,Paint c){
   m.rect(point(x,y,z),right*w,-back*l,c);
  };

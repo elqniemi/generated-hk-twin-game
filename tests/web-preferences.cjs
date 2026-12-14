@@ -40,6 +40,11 @@ for(const id of ['bus-2-2','tram-kt-skw-2','bus-5b-1','gmb-27m-1','lrt-761p-1'])
  assert.deepEqual(Array.from(trip('surface='+id+'&mode=ride&view=3&yaw=--bad&pitch=6&surface-time=9000&surface-stop=-7').args),[])
 }
 for(const bad of ['bus-2-3','tram-unknown-1','--quality','__proto__','constructor'])assert.equal(trip('surface='+bad),null)
+assert.deepEqual(Array.from(trip('surface=bus-2-2&mode=ride&focus=glass').args),['--window-focus','glass'])
+assert.deepEqual(Array.from(trip('surface=bus-2-2&mode=drive&focus=glass').args),[])
+assert.deepEqual(Array.from(trip('surface=bus-2-2&mode=ride&view=2&focus=glass').args),['--car-view','2'])
+assert.deepEqual(Array.from(trip('surface=bus-2-2&mode=ride&focus=pull').args),[])
+assert.deepEqual(Array.from(trip('surface=bus-2-2&mode=ride&focus=--drone').args),[])
 const boat=q=>launcher('sailingFromLink',{})(new URLSearchParams(q))
 for(const [id,pier,endpoint] of [['cheung-chau',5,'Cheung Chau'],['peng-chau',6,'Peng Chau'],['star',7,'Tsim Sha Tsui']]){
  const outbound=boat('surface=ferry-'+id+'-1&surface-time=295&view=2')
@@ -49,6 +54,10 @@ for(const [id,pier,endpoint] of [['cheung-chau',5,'Cheung Chau'],['peng-chau',6,
  assert.equal(back.title,endpoint+' → Central Pier '+pier)
  assert.equal(back.args.length,0)
 }
+assert.deepEqual(Array.from(boat('surface=ferry-star-1&mode=ride&surface-time=235&view=2&yaw=-.864&pitch=-.322').args),
+ ['--surface-time','235','--car-view','2','--yaw','-0.864','--pitch','-0.322'])
+for(const q of ['mode=ride&yaw=8&pitch=2','mode=ride&yaw=NaN&pitch=--places','mode=visit&yaw=-.8&pitch=.1'])
+ assert.deepEqual(Array.from(boat('surface=ferry-star-1&'+q).args),[])
 for(const bad of ['ferry-star-3','ferry-unknown-1','--no-hud','ferry-star-2--places'])
  assert.equal(boat('surface='+bad),null)
 function preset(name,limit=16384,floats=true,touchMode=false,safe=false){

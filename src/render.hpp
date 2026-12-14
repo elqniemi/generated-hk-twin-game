@@ -373,7 +373,9 @@ struct Renderer{
   if(!streetField&&!fast&&presets[weather].day<.6f&&cam.interior<.99f)loadLampField();
   cam.halfViewport=vec2(w,h)*.5f;
   cam.update(float(sw)/sh);cam.focal=.5f*h/tan(radians(cam.fov*.5f));
-  optics.prepare(lens,sw,sh,quality>=2&&optics.cabin.active()&&climate().rain>.03f);
+  bool rainOnGlass=quality>=2&&optics.cabin.active()&&climate().rain>.03f;
+  optics.focus.update(visualTime(),rainOnGlass&&optics.cabin.sweep.z==0);
+  optics.prepare(lens,sw,sh,rainOnGlass);
   temporal.begin(*this);
   flushedTriangles=triangles=draws=0;glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(0,0,w,h);
   glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glDisable(GL_DEPTH_TEST);

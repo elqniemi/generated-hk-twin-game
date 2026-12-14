@@ -209,6 +209,8 @@ function drivingFromLink(query){
   if(mode==='ride'){
    const t=Number(query.get('surface-time'));
    if(!valid&&Number.isFinite(t)&&t>0&&t<=limit)args.push('--surface-time',String(t));
+   const focus=query.get('focus');
+   if(view!=='2'&&focus==='glass')args.push('--window-focus',focus);
    for(const [key,cap] of [['yaw',6.284],['pitch',1.546]]){
     const value=query.get(key),angle=Number(value);
     if(value&&Number.isFinite(angle)&&Math.abs(angle)<=cap)args.push('--'+key,String(angle));
@@ -232,6 +234,12 @@ function sailingFromLink(query){
  const args=[];
  if(Number.isFinite(start)&&start>0&&start<=limit)args.push('--surface-time',String(start));
  if(view==='1'||view==='2')args.push('--car-view',view);
+ if(query.get('mode')==='ride'){
+  for(const [key,cap] of [['yaw',6.284],['pitch',1.546]]){
+   const value=query.get(key),angle=Number(value);
+   if(value&&Number.isFinite(angle)&&Math.abs(angle)<=cap)args.push('--'+key,String(angle));
+  }
+ }
  return {id,title,args};
 }
 // Live previews alone have versioned scripts and a build label. Check the

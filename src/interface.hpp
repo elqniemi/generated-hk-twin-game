@@ -574,7 +574,8 @@ struct Interface:Canvas{
    {"T","Normal speed / 4× speed"},{"C","Front / Side / Chase"},
    {"Mouse","Look around"},{"Y","Transit directions"},{"M / K","City map / Rail network"},
    {"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"N","Toggle sound"},
-   {"H / F3","Hide HUD / Performance"},{"B","Camera mode"}};
+   {"H / F3","Hide HUD / Performance"},{"B","Camera mode"},
+   {"2","Land transit / Rain focus"}};
   int row=0;
   auto&instructions=operatorView?operatorKeys:passenger?passengerKeys:driving?carKeys:keys;
   for(auto&[key,action]:instructions){

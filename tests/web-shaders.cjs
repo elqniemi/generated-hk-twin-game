@@ -133,6 +133,16 @@ async function run(){
     let wetGlass=0
     for(let i=0;i<W;i++)for(let j=0;j<H;j++)wetGlass+=Math.abs(shower(i,j)-dry(i,j))
     if(wetGlass<120)failed.push('Missing rain on transit window '+wetGlass)
+    gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,textures[0])
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.uniform1f(loc('glassFocus'),1)
+    gl.uniform3f(loc('cabin'),1,3,.035)
+    const shifted=centre(image(0,0,0))
+    gl.uniform3f(loc('cabin'),1,3,1)
+    const post=centre(image(0,0,0))
+    if(off-shifted<35||post!==off)failed.push('Incorrect window focus or blurred cabin '+[off,shifted,post])
+    gl.uniform1f(loc('glassFocus'),0)
     gl.uniform3f(loc('cabin'),0,0,0)
     // A close edge lit from behind must not collect light from the
     // adjacent far background just because the camera moved.

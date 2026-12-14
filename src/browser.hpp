@@ -127,6 +127,20 @@ void webFrame(void*p){
     state.conveyor=String($0>>4);
    },service);
   }
+  static int lastFocus=-2;
+  const auto&glass=game.r.optics.focus;
+  int ring=glass.available?int(glass.mode):-1;
+  if(lastFocus!=ring){
+   lastFocus=ring;
+   EM_ASM({
+    document.body.dataset.focus='off street glass'.split(' ')[$0+1];
+    const focus=document.getElementById('padFocus');
+    if(focus){
+     focus.hidden=$0<0;
+     focus.textContent=$0===1?'Focus street':'Focus rain';
+    }
+   },ring);
+  }
   static int opticsState=-1;
   int optics=game.lens+int(game.walking)*4+int(game.r.hdr)*8+game.r.weather*16+int(game.automaticDoors)*128;
   auto&filter=game.r.optics.filters[game.lens];

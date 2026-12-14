@@ -1,5 +1,5 @@
 // Exercise the packaged offline renderer through real WebGL, keyboard and
-// pointer events. Usage: web-realism.cjs FILE OUTPUT [manual|auto|fallback|optics].
+// pointer events. Usage: web-realism.cjs FILE OUTPUT [manual|auto|fallback|optics|glass].
 const {chromium}=require('playwright-core')
 const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
@@ -8,7 +8,7 @@ const assert=require('node:assert/strict')
 const file=resolve(process.argv[2]||'dist/Harbour.html')
 const folder=resolve(process.argv[3]||'shots/realism')
 const mode=process.argv[4]||'manual'
-const manual=mode==='manual',fallback=mode==='fallback',optics=mode==='optics'
+const manual=mode==='manual',fallback=mode==='fallback',optics=mode==='optics',glass=mode==='glass'
 async function test(){
  mkdirSync(folder,{recursive:true})
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,
@@ -27,6 +27,26 @@ async function test(){
   await page.addInitScript(disableFloat=>{
    const p=WebGL2RenderingContext.prototype,ext=p.getExtension,allocate=p.texImage2D
    window.renderTargets=[]
+   const mip=p.generateMipmap,param=p.texParameteri,bind=p.bindTexture,active=p.activeTexture
+   const optics=new WeakSet()
+   let unit=0x84c0, current=null
+   window.focusLayers=0
+   p.activeTexture=function(v){
+    unit=v
+    return active.call(this,v)
+   }
+   p.bindTexture=function(t,tex){
+    if(unit===this.TEXTURE6&&t===this.TEXTURE_2D)current=tex
+    return bind.call(this,t,tex)
+   }
+   p.texParameteri=function(t,k,v){
+    if(unit===this.TEXTURE6&&t===this.TEXTURE_2D&&k===this.TEXTURE_MAX_LEVEL&&v===5&&current)optics.add(current)
+    return param.call(this,t,k,v)
+   }
+   p.generateMipmap=function(...args){
+    if(unit===this.TEXTURE6&&args[0]===this.TEXTURE_2D&&optics.has(current))window.focusLayers++
+    return mip.apply(this,args)
+   }
    p.getExtension=function(name){
     if(disableFloat&&/color_buffer|anisotropic/.test(name))return null
     return ext.apply(this,arguments)
@@ -50,7 +70,7 @@ async function test(){
    }
   }
   const query='?quality=2&scale=0.63&mute'+(manual?'&doors=use':fallback?'&lens=film80':
-   optics?'&place=seven&lens=camcorder':'&place=seven')
+   optics?'&place=seven&lens=camcorder':glass?'&surface=bus-2-2&mode=ride&surface-time=453.5&yaw=-.089&pitch=-.055&fov=47&focus=glass':'&place=seven')
   await page.goto(pathToFileURL(file).href+query,{waitUntil:'domcontentloaded'})
   await wait('state','ready')
   if(manual){
@@ -63,7 +83,22 @@ async function test(){
   await wait('doors',manual?'use':'auto')
   assert.equal(await page.evaluate(()=>renderTargets.some(v=>v[0]===Module.ctx.RGBA16F)),!fallback)
   await snap('arrival')
-  if(optics){
+  if(glass){
+   await wait('service','bus-2-2')
+   await wait('focus','glass')
+   await page.waitForFunction(()=>window.focusLayers>1)
+   console.log('Cabin mip chain generated for near focus')
+   await page.keyboard.press('2');await wait('focus','street')
+   console.log('Manual focus on street')
+   await page.keyboard.press('2');await wait('focus','glass')
+   console.log('Manual focus on glass')
+   await page.keyboard.press('c');await wait('focus','glass')
+   await page.keyboard.press('c');await wait('focus','off')
+   await snap('exterior')
+   await page.keyboard.press('c');await wait('focus','street')
+   await page.keyboard.press('v');await wait('focus','off')
+   await snap('dried')
+  }else if(optics){
    const filter=async(lens,blur,angle)=>{
     await wait('lens',lens);await wait('softness',String(blur));await wait('shutter',String(angle))
    }

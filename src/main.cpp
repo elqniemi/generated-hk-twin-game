@@ -18,6 +18,7 @@ struct Options {
  int samples=0,carView=0;bool temporal=true,driving=false;
  int width=1440,height=900,frames=0,quality=2,weather=5;
  bool slowWalk=false,manualDoors=false,benchmarkWalk=false,choosePlaces=false,chooseDirectory=false,enter=false,atmosphere=false,seated=false,street=false,map=false,menu=false,drone=false,hide=false,stats=false,help=false,mute=false,guide=false;
+ Optics::PaneFocus::Mode windowFocus=Optics::PaneFocus::Street;
  string film,audio;int filmRate=30,filmStride=1;bool trace=false;
  string capture,station,line,platform,branch,layer,place,destination,room,find,exitName;
  int floor=0;bool floorSpecified=false;
@@ -49,6 +50,12 @@ struct Options {
     frames=clamp(stoi(value()),1,18000);benchmarkWalk=opt=="--benchmark-walk";
    }
    else if(opt=="--escalator")escalator=hillside::Timetable::parse(value());
+   else if(opt=="--window-focus"){
+    auto v=value();
+    if(v=="glass")windowFocus=Optics::PaneFocus::Glass;
+    else if(v=="street")windowFocus=Optics::PaneFocus::Street;
+    else throw std::runtime_error("Window focus must be street or glass");
+   }
    else if(opt=="--shutter")shutter=clamp(number(),0.f,360.f);
    else if(opt=="--softness")softness=clamp(stoi(value()),0,100);
    else if(opt=="--quality")quality=clamp(stoi(value()),0,3);
@@ -121,6 +128,7 @@ struct Options {
  bool batch()const{return frames>0||!capture.empty()||!film.empty();}
 };
 const char* usage=R"(Harbour   香港
+  --window-focus MODE  Rainy passenger view, street or glass
   --shutter DEGREES  Override motion blur, 0 (off) to 360
   --softness PERCENT Lens softness when still or moving, 0 (off) to 100
   --directory        Browse buildings, shops and street addresses
@@ -196,6 +204,7 @@ struct Harbour: Explore {
  void start(double loading){
   if(!options.batch())profile.open();
   r.temporal.enabled=options.temporal;
+  r.optics.focus.mode=options.windowFocus;
   escalator.select(options.escalator,false);
   for(auto&filter:r.optics.filters){
    if(options.shutter>=0)filter.degrees=options.shutter;
@@ -767,6 +776,12 @@ struct Harbour: Explore {
   if(code==GLFW_KEY_RIGHT_BRACKET)field(2);
   if(repeat)return;
   if(surfaceActive()){
+   if(code==GLFW_KEY_2&&surfaceRide.active&&!surfaceRide.ship()&&surfaceRide.view!=2){
+    if(r.quality<2)ui.notify("Rain focus   /   Choose High or Ultra");
+    else if(r.climate().rain<.03f)ui.notify("Rain focus   /   Choose rainy weather with V");
+    else ui.notify(r.optics.focus.toggle(r.visualTime())?"Focus   /   Rain on glass":"Focus   /   Street");
+    return;
+   }
    if(code==GLFW_KEY_C){
     if(surfaceDriver.active)surfaceDriver.cycleView();else surfaceRide.cycle(player);
     r.temporal.reset();return;

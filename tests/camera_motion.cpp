@@ -24,6 +24,25 @@ int main(){
   check(!tape.degrees&&!tape.softness&&body.degrees&&body.softness,"filters cannot turn off independently");
   tape.nextAngle();check(tape.degrees>0&&!tape.softness,"motion coupled to lens softness");
  }
+ {
+  Optics::PaneFocus f;
+  f.update(40.f,true);check(f.available&&!f.value,"rain cue began out of focus");
+  for(int tick=0;tick<285;++tick){
+   f.update(40.f+tick/30.f,true);
+   check(f.value==0&&f.mode==Optics::PaneFocus::Street,"rain focus shifted without input");
+  }
+  check(f.toggle(50.f),"failed to select near glass");
+  f.update(50.5f,true);float before=f.value;
+  check(!f.toggle(50.5f),"pressing twice should restore the road");
+  f.update(50.5f,true);check(before>.1f&&f.value==before,"focus jumped at reversal");
+  f.update(51.9f,true);check(!f.value,"delayed return to clear view");
+  f.toggle(52.f);f.update(52.655f,true);
+  check(abs(f.value-.5f)<.001f,"manual glass cue timing");
+  f.update(105.f,true);check(f.value==1,"manual glass focus drifted");
+  f.update(105.f,false);
+  check(!f.available&&!f.value&&f.mode==Optics::PaneFocus::Street,"rain focus leaked into a different camera");
+  f.mode=Optics::PaneFocus::Glass;f.update(57.f,true);check(f.value==1,"direct glass photograph");
+ }
  for(int mode=0;mode<cameraMode::Count;mode++){
   Optics lens;
   lens.weather(mode,40.f,.88f);

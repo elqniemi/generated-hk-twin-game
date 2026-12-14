@@ -44,6 +44,30 @@ struct Optics {
    bounds={w,top,l};
   }
  } cabin;
+ // The focusing ring moves in optical power, independent of the look
+ // controls. Only the passenger can move it manually. The driver
+ // and exterior cameras always retain a sharp view of the road.
+ struct PaneFocus {
+  enum Mode {Street,Glass};
+  Mode mode=Street;
+  float start=-1,from=0,value=0;
+  bool available=false;
+  bool toggle(float now){
+   from=value;start=now;
+   mode=mode==Glass?Street:Glass;
+   return mode==Glass;
+  }
+  void update(float now,bool inside){
+   if(!inside){*this={};return;}
+   available=true;
+   if(start<0||now<start){
+    start=now;from=mode==Glass?1.f:0.f;
+   }
+   float t=now-start;
+   value=mix(from,mode==Glass?1.f:0.f,smoothstep(0.f,1.31f,t));
+  }
+ } focus;
+ bool mipmapped=false;
  // Any change of lens, cut, resize or jump in simulated time starts
  // with a clean exposure. Keep a single transform even on Fast.
  float shutter(int mode,float now,const Camera&c,bool still)const{
@@ -81,11 +105,12 @@ struct Optics {
   }
   if(!target){glGenFramebuffers(1,&target);glGenTextures(1,&image);}
   if(w==width&&h==height)return;
-  previousMode=-1;width=w;height=h;
+  previousMode=-1;width=w;height=h;mipmapped=false;
   glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,image);
   glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,5);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   glBindFramebuffer(GL_FRAMEBUFFER,target);
@@ -97,7 +122,16 @@ struct Optics {
  void finish(Engine&r){
   if(!target)return;
   glBindFramebuffer(GL_FRAMEBUFFER,0);glActiveTexture(GL_TEXTURE6);
-  glBindTexture(GL_TEXTURE_2D,image);lens.use();
+  glBindTexture(GL_TEXTURE_2D,image);
+  // Only a defocused passenger view needs the lower resolutions. Each
+  // aperture sample integrates a patch of street instead of a single pixel.
+  bool blur=focus.value>.004f;
+  if(blur!=mipmapped){
+   mipmapped=blur;
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,blur?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);
+  }
+  if(blur)glGenerateMipmap(GL_TEXTURE_2D);
+  lens.use();lens.set("glassFocus",blur?focus.value:0.f);
   lens.set("lens",r.lens);lens.set("time",r.visualTime());lens.set("day",r.climate().day);
   lens.set("wetLens",wet);
   auto&c=r.cam;

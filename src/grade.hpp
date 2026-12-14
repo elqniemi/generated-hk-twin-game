@@ -51,7 +51,7 @@ struct Ground {
  // the fine surface even after depressing the nearby horizon ring.
  // Reuse every fourth control, preserving the raw survey on disk.
  void fitHorizon(vector<int16_t>&samples)const{
-  auto it=grade.index.lower_bound({recoveryOffset-350,-32768});
+  auto it=grade.lower({recoveryOffset-350,-32768});
   for(;it!=grade.index.end()&&it->first.first<recoveryOffset+350;++it){
    auto tile=it->first;
    auto data=grade.decode(tile);Reader r(data);

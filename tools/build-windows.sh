@@ -67,8 +67,9 @@ echo "Compiling Harbour with $("$cxx" -dumpfullversion)"
         -I"$root/$out/sdl/include/SDL2" -I"$root/$out/sdl/include-config-release/SDL2" \
         -c tools/windows/entry.cpp -o "$root/$out/game.o"
     "$cxx" -std=gnu++17 "${flags[@]}" -Ithird_party -c src/images.cpp -o "$root/$out/images.o"
+    "$cxx" -std=gnu++17 "${flags[@]}" -c src/pack_windows.cpp -o "$root/$out/pack_windows.o"
 )
-"$cxx" "$out/game.o" "$out/images.o" "$out/resources.o" "$out/glew.o" \
+"$cxx" "$out/game.o" "$out/images.o" "$out/pack_windows.o" "$out/resources.o" "$out/glew.o" \
     "$out/glfw/src/libglfw3.a" "$out/sdl/libSDL2.a" \
     -static -mwindows -s -Wl,--no-insert-timestamp,--gc-sections,--stack,16777216 \
     -lopengl32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid \

@@ -12,7 +12,7 @@ inline const Pack& survey(){
 struct Frontage{int entry=-1;u16 shared=0;};
 inline Frontage doorway(const Feature&f){
  Key k=key(f.p.front());
- if(!survey().index.count(k))return {};
+ if(!survey().contains(k))return {};
  static map<Key,unordered_map<u32,Frontage>> doors;
  auto [it,inserted]=doors.try_emplace(k);
  if(inserted)for(auto&item:survey().load(k))

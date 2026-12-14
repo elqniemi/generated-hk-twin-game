@@ -88,20 +88,18 @@ void paths(){
  // Use exactly the same quantised road bed, with only the final trail
  // layer removed. This catches changes to urban streets near a hillside.
  Ground old;old.initGround();
- for(auto it=old.grade.index.begin();it!=old.grade.index.end();){
-  if(abs(it->first.first-Ground::benchOffset)<512)it=old.grade.index.erase(it);
-  else ++it;
- }
+ auto removeLayer=[](Pack&pack,auto excluded){
+  auto&v=pack.index;
+  v.erase(std::remove_if(v.begin(),v.end(),[&](const Pack::Entry&e){return excluded(e.first.first);}),v.end());
+ };
+ removeLayer(old.grade,[](int i){return abs(i-Ground::benchOffset)<512;});
  old.resetFit();
  // The road reference also excludes the corrected rural elevations.
  // A trail correction must leave every actual motor lane untouched.
  Ground roadBase;roadBase.initGround();
- for(auto it=roadBase.grade.index.begin();it!=roadBase.grade.index.end();){
-  int i=it->first.first;
-  if(abs(i-Ground::benchOffset)<512||abs(i-Ground::recoveryOffset)<350)
-   it=roadBase.grade.index.erase(it);
-  else ++it;
- }
+ removeLayer(roadBase.grade,[](int i){
+  return abs(i-Ground::benchOffset)<512||abs(i-Ground::recoveryOffset)<350;
+ });
  roadBase.resetFit();
  auto&land=nature::habitat();
  Sample road,before,after,cecil,elevation,paving;

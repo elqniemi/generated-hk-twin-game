@@ -28,7 +28,7 @@ struct Shingle {
  }
  bool open(vec3 p,float radius)const{
   if(!shore.wet(p)||protectedLanding(p,radius))return false;
-  if(quays::data().index.count(key(p)))return false;
+  if(quays::data().contains(key(p)))return false;
   return scenery::spread(p,.67f,radius,false)>=radius-.01f;
  }
  static float grain(vec3 p,float scale){

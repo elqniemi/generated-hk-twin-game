@@ -189,7 +189,7 @@ struct Geography{
   if(!detail){
    auto [a,b]=v.range(1024,300);open();
    for(int x=a.first;x<=b.first;x++)for(int z=a.second;z<=b.second;z++){
-    if(reference.index.count({x,z}))lines.push_back(&coarse({x,z}));
+    if(reference.contains({x,z}))lines.push_back(&coarse({x,z}));
    }
   }else{
    auto [a,b]=v.range(T,v.mini?54.f:118.f);

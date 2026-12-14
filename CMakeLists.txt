@@ -4,6 +4,9 @@ option(HARBOUR_FILM_MASTER "Long-range native offline film renderer" OFF)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_library(harbour_images STATIC src/images.cpp)
+if(WIN32)
+  target_sources(harbour_images PRIVATE src/pack_windows.cpp)
+endif()
 target_include_directories(harbour_images PRIVATE third_party)
 add_executable(harbour src/main.cpp)
 target_link_libraries(harbour PRIVATE harbour_images)
@@ -28,7 +31,7 @@ if(EMSCRIPTEN)
   target_compile_options(harbour PRIVATE -fexceptions)
   target_link_options(harbour PRIVATE -fexceptions -sUSE_GLFW=3 -sUSE_WEBGL2=1
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1
-    -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -sEXPORTED_RUNTIME_METHODS=callMain,FS
+    -sINITIAL_MEMORY=201326592 -sSTACK_SIZE=8388608 -sEXPORTED_RUNTIME_METHODS=callMain,FS
     -sEXIT_RUNTIME=0 -sENVIRONMENT=web -sMINIFY_HTML=0
     --preload-file "${CMAKE_SOURCE_DIR}/data@data"
     --shell-file "${CMAKE_BINARY_DIR}/shell.html")
@@ -68,6 +71,7 @@ if(NOT EMSCRIPTEN)
       set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     endfunction()
     harbour_test(audit src/audit.cpp)
+    harbour_test(pack tests/pack.cpp)
     harbour_test(clearance tools/road_clearance.cpp)
     harbour_test(roadside tests/roadside.cpp)
     harbour_test(highways tests/highways.cpp)

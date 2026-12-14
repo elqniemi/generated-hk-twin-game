@@ -137,7 +137,7 @@ struct Strip{
 };
 // Cross-tile joins and route guidance also query unstreamed tiles.
 inline const Strip* cached(Key k){
- if(!data().index.count(k))return nullptr;
+ if(!data().contains(k))return nullptr;
  static map<Key,Strip> cache;
  auto it=cache.find(k);
  if(it==cache.end()){

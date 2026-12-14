@@ -60,7 +60,7 @@ void shingle(){
     faces+=part.idx.size()/3;
     for(auto&v:part.v){
      check(shore.wet(v.pos)&&!harbourWater::Shingle::protectedLanding(v.pos,.01f),"rock in dry terrain or landing");
-     check(!quays::data().index.count(key(v.pos))&&v.pos.y<1.25f,"shingle reaches deck height");
+     check(!quays::data().contains(key(v.pos))&&v.pos.y<1.25f,"shingle reaches deck height");
     }
     for(size_t j=2;j<part.idx.size();j+=3){
      auto&a=part.v.at(part.idx[j-2]);auto&b=part.v.at(part.idx[j-1]);auto&c=part.v.at(part.idx[j]);

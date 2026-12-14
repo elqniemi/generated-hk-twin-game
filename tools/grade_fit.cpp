@@ -298,8 +298,10 @@ void save(const string&name){
  // remains untouched and we never depend on an earlier run of the tool.
  sheets.clear();
  auto load=[&]{
-  db.grade.file=data;
-  for(auto&entry:directory)db.grade.index[{entry.x,entry.z}]=entry;
+  db.grade.file.assign(data);
+  db.grade.index.clear();
+  for(auto&entry:directory)db.grade.index.emplace_back(Key{entry.x,entry.z},entry);
+  Pack::order(db.grade.index);
   db.resetFit();
  };
  load();

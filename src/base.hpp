@@ -37,6 +37,7 @@
 #include "stb_image.h"
 #include "stb_image_write.h"
 #include "earcut.hpp"
+#include "pack_file.hpp"
 using namespace glm;
 using std::string;
 using std::vector;
@@ -109,16 +110,48 @@ vec3 corner(Key k){return vec3(k.first*T,0,k.second*T);}
 vec3 center(Key k){return corner(k)+vec3(80,0,80);}
 struct Pack{
  struct Dir{int16_t x,z;u32 pos,sz,raw;};
- map<Key,Dir> index;
- string file;
- void open(string name){
-  file=slurp("data/"+name+".hk");Reader r(file);int n=r.get<int>();
-  while(n--){auto v=r.get<Dir>();index[{v.x,v.z}]=v;}
+ // The survey directory is immutable between loads. Store it in order
+ // so lookups don't have to chase a tree node per tile.
+ using Entry=pair<Key,Dir>;
+ vector<Entry> index;
+ PackFile file;
+ static void order(vector<Entry>&pages){
+  auto before=[](const Entry&a,const Entry&b){return a.first<b.first;};
+  if(!std::is_sorted(pages.begin(),pages.end(),before))
+   std::sort(pages.begin(),pages.end(),before);
+  if(std::adjacent_find(pages.begin(),pages.end(),[](auto&a,auto&b){return a.first==b.first;})!=pages.end())
+   throw std::runtime_error("Duplicate map page");
+ }
+ auto lower(Key k)const{
+  return std::lower_bound(index.begin(),index.end(),k,[](const Entry&v,Key key){return v.first<key;});
+ }
+ bool contains(Key k)const{
+  auto it=lower(k);return it!=index.end()&&it->first==k;
+ }
+ void open(const string&name){
+  static_assert(sizeof(Dir)==16&&sizeof(u32)==4);
+  PackFile next;next.open("data/"+name+".hk");
+  u32 n;std::memcpy(&n,next.read(0,4),4);
+  if(n>(next.size()-4)/sizeof(Dir))throw std::runtime_error("Invalid directory in "+name);
+  size_t bytes=size_t(n)*sizeof(Dir);
+  auto*data=n?next.read(4,bytes):nullptr;
+  vector<Entry> pages;pages.reserve(n);
+  for(size_t i=0;i<n;++i){
+   Dir v;std::memcpy(&v,data+i*sizeof(Dir),sizeof(Dir));
+   if(v.pos<4+bytes||v.pos>next.size()||!v.sz||v.sz>next.size()-v.pos||v.raw>INT_MAX)
+    throw std::runtime_error("Invalid page in "+name);
+   pages.emplace_back(Key{v.x,v.z},v);
+  }
+  order(pages);
+  file=std::move(next);index=std::move(pages);
  }
  string decode(Key k)const{
-  auto it=index.find(k);if(it==index.end())return {};
-  auto d=it->second;string raw(d.raw,0);
-  if(d.pos+d.sz>file.size()||stbi_zlib_decode_buffer(raw.data(),d.raw,file.data()+d.pos,d.sz)!=(int)d.raw)throw std::runtime_error("Bad world chunk");
+  auto it=lower(k);if(it==index.end()||it->first!=k)return {};
+  auto d=it->second;
+  auto*data=file.read(d.pos,d.sz);
+  string raw(d.raw,0);
+  if(stbi_zlib_decode_buffer(raw.data(),int(d.raw),data,int(d.sz))!=int(d.raw))
+   throw std::runtime_error("Bad world chunk");
   return raw;
  }
  vector<Feature> load(Key k)const{

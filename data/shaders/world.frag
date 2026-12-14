@@ -277,6 +277,8 @@ void main(){
    albedo*=mix(vec3(.581,.625,.731),vec3(1.),day);
   }
   rough=.33;
+  if(quality>=2&&dist<92.&&wall>.85)
+   surveyRelief(landmark,surfaces,P,uv,C,photo,dist,n,albedo,rough);
  }else if(M==45){
   if(length(delta.xz)<inner)discard;
   skylineSurface(uv,P,n,v,C,E,albedo,windowsAtNight);

@@ -461,6 +461,15 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  emit=.036;
 }
 
+// Once a cluster spans less than a pixel, its mean energy is stable as
+// the eye moves past a grazing wall or the tower crosses the horizon.
+float clusterLight(vec2 st,vec2 span,vec2 key){
+ vec2 scale=vec2(.132,.34);
+ float weight=1.-smoothstep(.59,1.48,max(span.x*scale.x,span.y*scale.y));
+ if(day>.996||weight<.002)return .5;
+ return mix(.5,noise(st*scale+key),weight);
+}
+
 // Radiance from rooms several hundred metres away. Office suites share a
 // ceiling circuit, flats share a colour temperature. Fade individual bays
 // first, floor bands next and finally the silhouette into a mean luminance.
@@ -491,9 +500,13 @@ vec3 occupiedFloors(vec2 grid,float key,float commercial){
  float lamp=(1.-smoothstep(.026,.08+fw.y,abs(q.y-.724)))*resolution.y;
  float peak=source*(.52+.71*lamp+.12*commercial);
  float dim=.116+.069*structure+.081*commercial;
- float band=mix(.28*smoothstep(.08,.9,storey)+.085,occupied*peak,resolution.x);
- float power=mix(dim*.62,service*band,resolution.y);
- return mix(mix(vec3(1.,.61,.326),vec3(.582,.877,1.),commercial*structure),tint,min(resolution.x,resolution.y))*opening.x*opening.y*power;
+ // A suite remains visible after a single pane disappears. Uniform
+ // floor averages used to turn every tower into a stack of glowing lines.
+ float groupResolution=1.-smoothstep(.33,1.21,span.x/run);
+ float block=clusterLight(grid,span,vec2(key));
+ float band=mix(.026+.233*block,occupied*peak,groupResolution);
+ float power=mix(dim*(.272+.638*block),service*band,resolution.y);
+ return mix(mix(vec3(1.,.61,.326),vec3(.582,.877,1.),commercial*structure),tint,min(groupResolution,resolution.y))*opening.x*opening.y*power;
 }
 
 // The skyline vertex format costs no additional bytes. Flats carry their
@@ -504,8 +517,14 @@ void skylineSurface(vec2 st,vec3 p,vec3 n,vec3 v,vec3 tint,float tag,
  vec2 bytes=floor(tint.xy*255.+.5);
  float variant=hash(bytes+seed);
  bool office=tag>.5;
- float quality=1.-smoothstep(.24,1.12,max(fw.x,fw.y));
+ float clarity=1.-smoothstep(.24,1.12,max(fw.x,fw.y));
  float coarse=1.-smoothstep(1.3,3.8,max(fw.x,fw.y));
+ // Resolve several adjacent panes as a suite before merging a whole
+ // facade. Even a narrow building reads as groups of rooms after the
+ // individual panes are smaller than a pixel.
+ float groupWidth=office?3.:2.;
+ float suites=1.-smoothstep(.31,1.17,max(fw.x/groupWidth,fw.y));
+ float block=clusterLight(st,fw,bytes);
  float night=(1.-day)*(1.-day);
  vec3 r=reflect(-v,n);
  float edge=1.-max(0.,dot(n,v));
@@ -528,9 +547,9 @@ void skylineSurface(vec2 st,vec3 p,vec3 n,vec3 v,vec3 tint,float tag,
   float wall=facadeStrip(st.y+band*.5,1.,band,fw.y);
   float frame=facadeStrip(st.x,1.,.067,fw.x);
   surface=mix(tint*.44+skyLight*.59,tint*.41,max(wall,frame));
-  surface*=1.+quality*(roll-.5)*.28;
-  float occupancy=mix(.123,lit*(.35+.14*roll),quality);
-  light=mix(vec3(.75,.843,.973),lamp,quality)*occupancy*(1.-max(wall,frame))*night;
+  surface*=1.+clarity*(roll-.5)*.28;
+  float occupancy=mix(.019+.194*block,lit*(.34+.16*roll),suites);
+  light=mix(vec3(.75,.843,.973),lamp,clarity)*occupancy*(1.-max(wall,frame))*night;
   towerScreen(st,fw,tint,band,surface,light);
  }else{
   float encoded=floor(st.y/512.);
@@ -547,13 +566,47 @@ void skylineSurface(vec2 st,vec3 p,vec3 n,vec3 v,vec3 tint,float tag,
   float stack=hash(vec2(floor(grid.x),seed+7.13));
   vec3 wall=tint*(.96+coarse*(stack-.5)*.202);
   vec3 glass=tint*.176+skyLight*.39;
-  glass*=1.+quality*(roll-.5)*.331;
+  glass*=1.+clarity*(roll-.5)*.331;
   surface=mix(wall,glass,aperture);
   surface=mix(surface,mix(tint,vec3(.92,.9,.817),.36),max(shaft,apron)*.85);
   surface*=1.-.24*facadeStrip(grid.y-.12,1.,.243,fw.y);
-  float occupancy=mix(.085,lit*(.22+.27*roll),quality);
-  light=mix(vec3(1.,.723,.433),flatLamp(suite,roll),quality)*occupancy*aperture*night;
+  float occupancy=mix(.017+.135*block,lit*(.22+.27*roll),suites);
+  light=mix(vec3(1.,.723,.433),flatLamp(suite,roll),clarity)*occupancy*aperture*night;
  }
  float street=1.-smoothstep(4.,94.+variant*58.,p.y);
  surface*=mix(vec3(.59,.679,.785),vec3(1.),day)*(.948+.099*variant)*(1.-.41*street);
+}
+
+// Magnification of a wall photograph cannot supply new material detail.
+// Preserve the image at its native scale, then restore local contrast and
+// add metric cast-stone grain where the original is neutral and low-contrast.
+void surveyRelief(sampler2D imageMap,sampler2DArray materials,vec3 p,vec2 st,
+                  vec3 tag,vec3 photo,float dist,inout vec3 normal,
+                  inout vec3 albedo,inout float rough){
+ vec2 pixel=fwidth(st)*vec2(textureSize(imageMap,0));
+ float sharp=(1.-smoothstep(.17,1.43,max(pixel.x,pixel.y)))*(1.-smoothstep(43.,92.,dist));
+ vec3 side=normalize(vec3(normal.z,0.,-normal.x));
+ vec2 metric=vec2(dot(p,side),p.y-floor(tag.b*255.+.5)*.5);
+ vec2 dx=dFdx(metric),dy=dFdy(metric);
+ if(sharp<.003)return;
+ vec3 low=textureLod(imageMap,st,1.46).rgb;
+ vec3 high=clamp(photo-low,vec3(-.119),vec3(.119));
+ albedo=max(albedo+.641*sharp*high,vec3(.009));
+ float neutral=1.-smoothstep(.078,.209,max(abs(photo.r-photo.b),abs(photo.g-photo.b)));
+ float stone=neutral*smoothstep(.204,.579,photo.g)*(1.-smoothstep(.058,.116,length(high)));
+ float layer=floor(tag.r*255.+.5);
+ float pitch=2.6+floor(tag.g*255.+.5)*.01;
+ vec2 coord=metric*vec2(.73,.82)+layer*.712;
+ float detail=textureGrad(materials,vec3(coord,12.),dx*.76,dy*.76).g;
+ float mean=textureGrad(materials,vec3(coord,12.),dx*4.8,dy*4.8).g;
+ float grain=clamp(2.42*(detail-mean),-.24,.224);
+ float width=1.27+.54*hash(vec2(layer,347.));
+ vec2 footprint=max(abs(dx)+abs(dy),vec2(.0001));
+ float joint=facadeStrip(metric.x,width,.011,footprint.x);
+ joint=max(joint,facadeStrip(metric.y,pitch*.25,.012,footprint.y));
+ float lip=facadeStrip(metric.y-.012,pitch*.25,.011,footprint.y);
+ float factor=sharp*stone;
+ albedo*=1.+grain*sharp*(.23+.72*stone)+factor*(lip*.21-joint*.39);
+ rough=mix(rough,.694-grain*.3,factor);
+ normal=normalize(normal+factor*(side*grain*.33+vec3(0.,.11*(lip-joint),0.)));
 }

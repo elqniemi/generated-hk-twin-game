@@ -16,6 +16,11 @@ struct FixtureMesh:Specialty {
   room(room),piece(item),lod(level),w(item.w),d(item.d),front(.5f*d),enamel(room.colors.bg),ink(room.colors.ink){}
  vec3 attendant()const{return at(0,.002f,front-.926f);}
  float tillX()const{return -w*.166f;}
+ string total()const{
+  int price=room.tech()?128+int(piece.id%411):room.boutique()?87+int(piece.id%349):
+            room.trade==Beauty?52+int(piece.id%136):9+int(piece.id%29);
+  return "$"+to_string(price)+".00";
+ }
  bool staffed()const{return piece.kind==Fixture::Checkout&&d>=1.215f&&w>=1.24f;}
  void checkout()const{
   // Register, split bagging counter and impulse purchases. The illuminated
@@ -45,7 +50,7 @@ struct FixtureMesh:Specialty {
    box(screen,.971f,keyboard,.242f,.043f,.108f,till);
    if(lod){
     face(screen,1.211f,mid-.077f,.331f,.212f,display);
-    m.text(at(screen,1.269f,mid-.082f),-r,Y,.043f,"TOTAL   $28.00",{0xe4f8d4,LABEL,.711f},.296f);
+    m.text(at(screen,1.269f,mid-.082f),-r,Y,.043f,"TOTAL  "+total(),{0xe4f8d4,LABEL,.711f},.296f);
     for(int k=0;k<3;k++){
      face(screen,1.218f-k*.032f,mid-.082f,.251f-.044f*k,.009f,0x83a8ad);
      for(int j=-4;j<=4;j++)m.rect(at(screen+.024f*j,.996f,keyboard+.031f*(k-1)),

@@ -32,7 +32,7 @@ struct Cashier {
    // Both wrist targets are in the counter frame, shared with the
    // register keyboard, display stand and the item held by the fingers.
    vec3 target=side?vec3(registerX+.034f*cos(2*a),1.103f-.046f*tap,.237f+.009f*look):
-                    vec3(registerX+.36f+.121f*cos(a),1.182f-.063f*scan,.437f+.033f*scan);
+                    vec3(registerX+.36f+.121f*cos(a),1.208f-.063f*scan,.437f+.033f*scan);
    vec3 wrist=arm.solve(pose[j],pose[j+1],shoulder,target,{s*.26f,-.46f,-1});
    vec3 finger=female?vec3(s*.48189f,.96283f,.24214f):vec3(s*.54947f,1.02577f,.29429f);
    auto plane=basis(finger-arm.tip,vec3(-s*.02868f,.0328f,.05989f));
@@ -42,7 +42,7 @@ struct Cashier {
    if(!side)pose[24]=pose[j+2];
    auto curl=mat3(rotate(mat4(1),side?.288f:.891f,X))*hand;
    pose[j+3]=pose[22+side]=place(curl,finger,wrist+hand*(finger-arm.tip));
-   if(!side)item=wrist+vec3(.003f,-.052f,.078f);
+   if(!side)item=wrist+vec3(-.004f,-.078f,.077f);
   }
  }
  void draw(const Crowd&crowd,const FixtureMesh&counter,u32 id,bool female,int lod,float phase)const{
@@ -53,8 +53,21 @@ struct Cashier {
             room.supermarket?room.colors.bg:room.boutique()?0x303139:0x3f5154;
   crowd.people[female].draw(m,base,axes,phase,id,female,lod,Cycle::Idle,0,false,&pose,shirt);
   m.pane(base+Y*.017f,counter.r*.621f,counter.n*.514f,{0x15120e,SHADOW,1});
+  if(lod<2){
+   // Anchor the enamel name plate to the chest, including the slight
+   // turn towards the register. A retail uniform has a clipped badge.
+   mat4x3 chest=axes*pose[2];
+   vec3 q=base+chest*vec4(.078f,female?1.237f:1.319f,female?.178f:.145f,1);
+   mat3 rotation=mat3(chest);
+   vec3 right=unit(rotation*vec3(1,0,female?-.161f:-.041f));
+   vec3 up=unit(rotation*vec3(0,1,female?-.267f:-.166f));
+   vec3 normal=unit(cross(right,up));
+   m.box3(q,right*.087f,up*.036f,normal*.012f,0xf6ebd9);
+   m.rect(q+normal*.007f-up*.009f,right*.087f,up*.008f,room.seven?0xf06722:shirt);
+   m.rect(q+normal*.008f+up*.005f,right*.058f,up*.005f,0x354147);
+  }
   vec3 center=base+axes*item;
-  float w=.087f,h=.108f,d=.054f;
+  float w=.083f,h=.094f,d=.041f;
   bool pack=room.trade==Grocery||room.trade==Pharmacy||room.trade==Beauty;
   if(pack){
    int cell=room.trade==Grocery?22+int(id%11):44+int(id%11);
@@ -63,6 +76,26 @@ struct Cashier {
   }else{
    m.box(center,counter.r,w,h,.008f,0xf5eddb);
    m.rect(center+counter.n*.006f,counter.r*.073f,Y*.021f,0x56352c);
+  }
+  // Pulse the scanner through the packet as it crosses the read line,
+  // then show the result on the customer display and feed the receipt.
+  float x=counter.tillX(),mid=counter.front-.329f;
+  float sweep=1.f-smoothstep(.011f,.082f,abs(item.x-x-.36f));
+  float t=fract(phase);
+  if(pack&&t<.5f&&sweep>.025f)
+   m.rect(center+counter.n*(d*.5f+.005f),counter.r*(w*.976f),Y*.005f,{0xff1a12,PLAIN,1.67f*sweep});
+  if(t>.257f&&t<.849f){
+   counter.face(x,1.213f,mid+.021f,.329f,.205f,{0x143e47,PLAIN,.925f});
+   counter.label(x,1.257f,mid+.024f,.277f,.048f,"TOTAL   HKD",0xa9dacc,.823f);
+   counter.label(x,1.179f,mid+.024f,.257f,.071f,counter.total(),0xfffaeb,1.027f);
+  }
+  float feed=smoothstep(.628f,.751f,t)-smoothstep(.874f,.963f,t);
+  if(feed>.013f){
+   auto top=counter.at(x-.276f,1.156f,mid+.016f);
+   vec3 strip=(Y*.126f+counter.n*.047f)*feed;
+   m.rect(top+strip*.5f,counter.r*.088f,strip,0xf5f2e7);
+   for(float row:{.21f,.31f,.41f,.59f,.71f})
+    m.rect(top+strip*row+counter.n*.002f,counter.r*.062f,Y*.004f,0x796f63);
   }
  }
 };

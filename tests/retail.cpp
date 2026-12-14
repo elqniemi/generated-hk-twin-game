@@ -460,6 +460,32 @@ void checkoutMotion(){
  }
 }
 
+void checkoutDisplay(const Plan&v){
+ auto it=std::find_if(v.furniture.begin(),v.furniture.end(),[](auto&piece){return piece.kind==Fixture::Checkout;});
+ check(it!=v.furniture.end(),"missing checkout");
+ Mesh m;
+ FixtureMesh counter(m,v,*it,2);
+ check(counter.staffed(),"no room behind convenience counter");
+ Crowd crowd;crowd.load();
+ for(bool female:{false,true})for(float t:{0.f,.25f,.54f,.811f}){
+  m.clear();
+  Cashier sale(crowd.people[female],female,t,counter.tillX());
+  sale.draw(crowd,counter,it->id,female,0,t);
+  bool total=false,feed=false,scan=false,pack=false;
+  for(auto&vtx:m.v){
+   check(std::isfinite(vtx.pos.x+vtx.pos.y+vtx.pos.z+vtx.emit),"invalid register pose");
+   total|=vtx.color==Paint(0x143e47).pack();
+   feed|=vtx.color==Paint(0xf5f2e7).pack();
+   scan|=vtx.color==Paint(0xff1a12).pack()&&vtx.emit>1.f;
+   pack|=(vtx.color>>24)==packageMat;
+  }
+  check(pack&&scan==(t==.25f),"scanner did not fire exclusively on the sale stroke");
+  check(total==(t>.5f)&&feed==(t>.8f),"register display out of phase");
+  auto clip=std::find_if(m.boxes.begin(),m.boxes.end(),[](auto&b){return b.color==Paint(0xf6ebd9).pack();});
+  check(clip!=m.boxes.end()&&abs(length(clip->r)-.087f)<.001f,"missing staff name plate");
+ }
+}
+
 void businesses(Explore&game){
  // Actual map names and camera poses. Keep the routes discoverable at
  // normal walking height on the production surfaces, including two tight
@@ -528,6 +554,7 @@ void local(){
   else{
    check(pieces(Fixture::HotDrinks)&&pieces(Fixture::Baskets),"missing convenience store counter");
    pedestriansAtShop(city,v);
+   checkoutDisplay(v);
   }
   auto far=geometry(v,0),mid=geometry(v,1),near=geometry(v,2);
   check(far<mid&&mid<near&&near<90000&&far<16000,"room draw budget");

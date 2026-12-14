@@ -2,6 +2,7 @@
 // operating surfaces, including approaches which were split onto a bridge.
 // No source GIS layers, renderer or window are needed.
 #include "highways.hpp"
+#include "estates_data.hpp"
 #include "surface_transit.hpp"
 #include "road_tunnel_data.hpp"
 #include <cstdio>
@@ -38,6 +39,15 @@ void ties(){
   if(f.p.empty())continue;
   if(f.flags&16)pin(f.p.front());
   if(f.flags&32)pin(f.p.back());
+ }
+ // The yard generator has matched these approaches to specific house
+ // thresholds. A shallow eave on a hillside may have very little spare
+ // headroom. Keep the measured frontage datum on those exact edges.
+ for(auto&[k,_]:estates::survey().index)for(auto&f:db.blocks.load(k)){
+  int match=estates::doorway(f).entry;
+  if(match<0)continue;
+  size_t edge=size_t(match/2);
+  pin((f.p.at(edge)+f.p.at((edge+1)%f.p.size()))*.5f);
  }
  Pack banks;banks.open("quays");
  for(auto&[k,_]:banks.index)for(auto&f:banks.load(k))if(f.k==85)

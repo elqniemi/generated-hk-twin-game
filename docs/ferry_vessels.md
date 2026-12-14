@@ -26,6 +26,14 @@ On the lower gallery, look along the dark wooden slats towards the brass fastene
 
 The [vessel test](../tests/ferry_vessel.cpp) checks the picture support at window seat 89, the 45 mm handrail at the portrait mark, the lamp spacing and the clearances around the gallery posts. The picture's contact plane is 511 mm above the deck at full detail and 481.5 mm on Fast. These measurements also apply to the native film camera.
 
+## The two island cabins
+
+At Pier 5, look down the walnut centre passage of the Cheung Chau boat. Blue outer seats frame wine-coloured inner banks. The ceiling has amber coves, round recessed lights and narrow ventilation grilles. The colour arrangement draws on [am730’s photographs at the 2024 fleet launch](https://www.am730.com.hk/article/432760).
+
+At Pier 6, the Peng Chau boat has navy and turquoise seating, red cloth folded over the end rows, a pale vinyl floor and cool square downlights. The references were [Hong Kong Commercial Daily’s photographs of HKK 1](https://www.hkcd.com.hk/content_app/2024-06/18/content_8643135.html) and its [coverage of the three new boats](https://www.hkcd.com/newsTopic_content.php?id=8624804). The colour blocking, console trim, floor materials and passenger signs interpret those interiors for the shared game layout. Individual ferries on a route can have different fittings.
+
+The [saloon meshes](../src/ferry_catamaran.hpp) use the existing vessel finishes and light positions. Fast shares a grounded support under each bank. At higher settings the backrests have shaped shoulders and contrast bindings, and the seat frames have individual armrests. The boarding mat, sill trim and overhead panels follow the opening for the stairs and the sliding gates. [Cabin tests](../tests/ferry_vessel.cpp) check the 328 seat positions, lighting, gate passes and mesh storage. They also check the Star Ferry’s vertex, index and instance counts at all four levels.
+
 ## Navigation and rendering
 
 The [deck layout](../src/ferry_deck.hpp) provides the seat positions, reserved seats, landing heights, 16 individual steps, rail clearances and gate dimensions to both rendering and collision. The local origin rides at the waterline. Positive Z follows the bow and X follows `out(bow)`. The berth-side doors part as the gangway extends over the fixed landing. The opposite doors remain closed.
@@ -45,6 +53,8 @@ From the project root, replace `build` with the native build directory. The capt
 ```sh
 ctest --test-dir build --output-on-failure -R '^(ferry|ferry_vessel|ferry_piers|mobility|quays)$'
 node tests/web-shaders.cjs
+build/harbour --scene cheung --quality 3 --samples 5 --no-hud --size 1440 810 --capture cheung-cabin.png
+build/harbour --scene peng --quality 3 --samples 5 --no-hud --size 1440 810 --capture peng-cabin.png
 build/harbour --scene star --surface-time 58 --car-view 2 --yaw 2.531 --pitch -.203 --fov 43 --no-hud --quality 3 --size 1280 720 --capture leaving-central.png
 build/harbour --scene star --surface-time 82 --car-view 2 --yaw -.563 --pitch -.329 --fov 43 --no-hud --quality 3 --size 1280 720 --capture star-bow.png
 build/harbour --quality 3 --surface ferry-star-1 --surface-ride --surface-time 115 --car-view 2 --weather 0 --no-hud --capture star.png

@@ -127,6 +127,50 @@ void banks(const Spec&v){
  }
  require(rejected>20&&seen>200,"seat bank test missed a visibility case");
 }
+// Fixed geometry contracts for the two island saloons and the shared
+// Star Ferry. Count source data before the optional GPU index packing.
+void cabinFittings(const Spec&v,const Mesh&m,int lod){
+ using namespace vessel;
+ if(deck::star(v)){
+  struct Counts {size_t verts,opaque,windows,boxes;};
+  constexpr Counts original[]={{180,270,0,26},{1380,1950,0,164},
+                              {6110,10116,264,1142},{75680,139722,672,2397}};
+  const auto&n=original[lod];
+  require(m.v.size()==n.verts&&m.idx.size()==n.opaque&&m.transparent.size()==n.windows&&
+          m.boxes.size()==n.boxes,"island fittings changed the Star Ferry mesh");
+  return;
+ }
+ bool hybrid=v.kind==Vessel::HKKF;
+ if(lod<2){
+  require(triangles(m)==size_t(lod?(hybrid?2242:2194):462),"island detail reached the distant shell");
+  return;
+ }
+ bool fast=lod==2;
+ size_t baseline=fast?(hybrid?117976:118504):(hybrid?1766688:1774168);
+ size_t bytes=m.v.size()*sizeof(Vertex)+m.boxes.size()*sizeof(Instance)+
+              (m.idx.size()+m.transparent.size())*sizeof(u32);
+ require(bytes*100<=baseline*103,"island saloon exceeded its shared mesh allowance");
+ require(triangles(m)*100<=size_t(fast?(hybrid?11602:11654):(hybrid?73896:74062))*103,
+         "island fittings exceeded the triangle allowance");
+ require(m.transparent.size()==size_t(fast?330:822)&&m.lights.size()==30,
+         "changed window, shadow or light count on an island boat");
+ for(auto&light:m.lights){
+  require(abs(abs(light.p.x)-2.33f)<.001f&&abs(light.radius-4.518f)<.001f,
+          "saloon light moved outside its fitting");
+  require(hybrid?light.color.b>light.color.r:light.color.r>light.color.b,
+          "swapped the hybrid downlights and express cove colours");
+ }
+ auto countFinish=[&](Paint p){
+  u32 target=p.pack();
+  auto match=[&](const auto&q){return q.color==target;};
+  return std::count_if(m.v.begin(),m.v.end(),match)+std::count_if(m.boxes.begin(),m.boxes.end(),match);
+ };
+ require((countFinish({IslandSaloon::warmStrip})>0)==!hybrid&&
+         (countFinish({IslandSaloon::squareLens})>0)==hybrid,"wrong cabin lens profile");
+ require(countFinish({IslandSaloon::headCover,upholstery})==(hybrid?(fast?24:480):0),
+         "lost the folded cloth on the end rows or applied it to the express");
+ require(seats(v).size()==328,"cabin detail changed passenger capacity");
+}
 void ship(const Spec&v){
  banks(v);
  size_t previous=0;
@@ -135,6 +179,7 @@ void ship(const Spec&v){
   Mesh m;
   vessel::Cabin(m,v,lod).build();
   validate(m);
+  cabinFittings(v,m,lod);
   size_t count=triangles(m);
   require(count>previous&&count<array<size_t,4>{650,3800,17200,76000}[lod],"vessel LOD triangle budget");
   if(lod>=2){
@@ -146,6 +191,9 @@ void ship(const Spec&v){
  Mesh gate;
  vessel::Cabin(gate,v,2).gateLeaf();validate(gate);
  require(!gate.boxes.empty(),"missing gate leaf");
+ if(!deck::star(v))
+  require(gate.idx.empty()&&gate.transparent.size()==6&&gate.boxes.size()<=10,
+          "gate trim added a render pass or an extra pane");
  std::cout<<"triangles, "<<seats(v).size()<<" seats\n";
 }
 // The exterior is built in the same frame on both ends. Check the

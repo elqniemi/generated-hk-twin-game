@@ -201,6 +201,55 @@ void crossing(City&city){
  require(!w.move(city,dir*5.f+out(dir)*3.95f)&&distance(w.p,node)<.001f,"tunnelled through guard");
 }
 bool clipped(const City&city,vec3 at);
+void subwayEntrances(City&city){
+ for(auto ch:utf8("行人隧道Pedestrian Subway"))require(db.glyphs.count(ch),"Missing public subway lettering");
+ int seen=0;
+ // Both escalators on Nathan Road and another independent pair where
+ // the staircase and escalator have different widths and inclinations.
+ for(auto id:{240018789u,240021665u,240019194u,240019301u}){
+  for(auto&s:walkway::network().strips)if(s.id==id&&(s.flags&16)&&s.flight()){
+   load(city,s.a);
+   int fascia=0;float thickness=0;
+   for(auto&entry:city.tiles)for(auto&item:entry.second->bridges.subways.parts){
+    auto&m=item.second.m;
+    for(auto&b:m.boxes){
+     if(b.color!=walkway::subway::blue.pack()||length(b.r)<1.f||dist(b.center,s.a)>.24f)continue;
+     require(b.center.y-.5f*length(b.u)>s.a.y+2.25f&&length(b.r)<=s.half*2,
+             "Low or overhanging subway fascia");
+     fascia++;
+    }
+    for(auto&v:m.v)if(v.color==walkway::subway::cap.pack()&&dist(v.pos,s.a)<s.half+.11f)
+     thickness=max(thickness,v.pos.y-s.a.y-walkway::subwayRoof);
+   }
+   require(fascia==1&&thickness>.075f,"Missing subway coping or fascia "+to_string(id));
+   for(float offset:{-.28f,0.f,.28f}){
+    auto r=out(s.axis())*offset;
+    clear(city,{s.a+r,s.b+r,.31f,id,s.type,s.flags});
+   }
+   auto pavement=city.surfacePoint(s.a-s.axis()*.72f);
+   Walker w;w.place(pavement,0);
+   advance(city,w,mix(s.a,s.b,.87f),"public subway entrance");
+   require(w.mode==-2,"Subway entrance did not lead underground");
+   advance(city,w,pavement,"public subway exit");
+   require(w.mode==-1&&distance(w.p,pavement)<.025f,"Subway exit missed street");
+   seen++;walks+=2;
+  }
+ }
+ require(seen==4,"Missing paired entrances");
+ // Three public flights here have overlapping nominal widths. Keep all
+ // three sign panels completely inside their share of the frontage.
+ vec3 centre(589.37f,4.f,2656.55f);load(city,centre);
+ vector<pair<float,float>> spans;
+ for(auto&entry:city.tiles)for(auto&item:entry.second->bridges.subways.parts)
+  for(auto&b:item.second.m.boxes){
+   if(b.color!=walkway::subway::blue.pack()||length(b.r)<1.f||dist(b.center,centre)>3.4f)continue;
+   float half=.5f*(abs(b.r.z)+abs(b.n.z));
+   spans.emplace_back(b.center.z-half,b.center.z+half);
+  }
+ std::sort(spans.begin(),spans.end());
+ require(spans.size()==3&&spans[0].second<spans[1].first&&spans[1].second<spans[2].first,
+         "Overlapping subway signs");
+}
 void subways(City&city){
  load(city,{818,4,2660});
  auto&net=walkway::network();
@@ -801,7 +850,7 @@ int main(int argc,char**argv){
   survey(city,argc>=3?argv[2]:nullptr);return 0;
  }
  std::cerr<<std::fixed<<std::setprecision(3);
- crossing(city);subways(city);foldedRoutes(city);lowReturns(city);
+ crossing(city);subwayEntrances(city);subways(city);foldedRoutes(city);lowReturns(city);
  underpasses(city,argc==2&&string(argv[1])=="--all");
  load(city,{-538,11,3876});route(city,250011887);route(city,250012063);
  load(city,{-213,13,4385});route(city,250016821);

@@ -1,5 +1,6 @@
 #pragma once
 #include "walkway.hpp"
+#include "subway_shell.hpp"
 
 namespace walkway {
 constexpr float roof=3.12f;
@@ -130,15 +131,26 @@ inline void edge(Mesh&m,Groups&group,const Strip&s,vec3 a,vec3 b,vec3 outward,
  bool tube=s.tube(),moving=s.escalator()&&s.flight();
  auto axis=unit(horiz(b-a)),mid=(a+b)*.5f;
  if(tube){
+  bool outside=subway::exposed(a,b);
+  if(outside){
+   subway::shell(m,a,b,outward);
+   a-=outward*.052f;b-=outward*.052f;
+  }
   m.quad(a-Y*.16f,b-Y*.16f,b+Y*subwayRoof,a+Y*subwayRoof,{0xb7d0cc,MOSAIC},{0,0},{l*.65f,subwayRoof*.65f});
-  a-=outward*.045f;b-=outward*.045f;
-  m.bar(a+Y*.97f,b+Y*.97f,.071f,.073f,chrome);
+  float inset=outside?.03f:.045f;
+  a-=outward*inset;b-=outward*inset;
+  if(moving&&outside){
+   m.box3((a+b)*.5f+Y*.419f,b-a,Y*1.04f,outward*.047f,chrome);
+   m.box3((a+b)*.5f+Y*.213f,b-a,Y*.302f,outward*.055f,rim);
+   m.bar(a+Y*.971f,b+Y*.971f,.071f,.079f,rubber);
+  }else m.bar(a+Y*.97f,b+Y*.97f,.071f,.073f,chrome);
   m.bar(a+Y*1.93f,b+Y*1.93f,.055f,.19f,0x236881);
   if(l>5.7f&&!s.flight()){
    auto pos=mid-outward*.064f;
    m.image(pos+Y*1.47f,rightOf(-outward)*1.36f,Y*1.68f,POSTER,s.id%9,3,.4f);
   }
-  barriers.push_back({a,b,.055f,subwayRoof,-.15f});
+  auto centre=outward*(outside?.037f:0.f);
+  barriers.push_back({a+centre,b+centre,.055f,subwayRoof,-.15f});
   return;
  }
  float slab=s.thickness();

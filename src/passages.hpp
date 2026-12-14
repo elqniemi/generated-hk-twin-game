@@ -414,6 +414,7 @@ struct Passages{
     });
    }
    if(s.flags&levelCrossing)continue;
+   int walls[2]{};
    for(int e=0;e<2;e++){
     auto n=r*(e?1.f:-1.f),off=n*s.half;
     if(s.flags&openLanding){
@@ -422,6 +423,10 @@ struct Passages{
      continue;
     }
     sides[e].solid([&](float x,float y){
+     if((y-x)*l>.041f){
+      if(x==0)walls[0]|=1<<e;
+      if(y==1)walls[1]|=1<<e;
+     }
      edge(m,g,s,mix(a,b,x)+off,mix(a,b,y)+off,n,barriers);
     });
    }
@@ -429,6 +434,10 @@ struct Passages{
    if(!s.covered())continue;
    float headroom=s.tube()?subwayRoof:roof;
    ceiling.quad(m,a+u,a-u,b-u,b+u,soffit,{.96f,l*.2f},headroom);
+   if(s.tube()&&subway::exposed(a,b)){
+    ceiling.quad(m,a-u,a+u,b+u,b-u,subway::cap,{w*.6f,l*.27f},headroom+subway::thickness);
+    for(int end:{0,1})if(s.flags&(16<<end))subway::entrance(m,deck,end,walls[end],near);
+   }
    if(!s.tube())ceiling.quad(m,a-u,a+u,b+u,b-u,frame,{w*.62f,l*.26f},roof+.118f);
    if(!s.tube())for(int end:{0,1})if(s.flags&(16<<end)){
     auto z=(end?b:a)+Y*roof;

@@ -1,17 +1,19 @@
 """Generate small destination thumbnails from the actual game at seed 852.
 No Web or ImageGen concept art is used for the launcher or gameplay previews.
 """
+import argparse
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 import subprocess as sp
-import sys,os,re
+import os,re
 codes=re.findall(r'\{"([a-z\-]+)","',Path('src/places.hpp').read_text())
-assert len(codes)==16, codes
-program=sys.argv[1] if len(sys.argv)>1 else 'build/harbour'
-def capture(code):
+assert len(codes)==20, codes
+def capture(code,program,reuse):
     path='shots/place-'+code+'.png'
-    args=[program,'--mute','--place',code,'--quality','2','--size','1440','900','--seed','852','--no-hud','--capture',path]
+    if reuse and Path(path).exists():return path
+    quality='3' if code in ('lkf','temple-street','times-square','choi-hung') else '2'
+    args=[program,'--mute','--place',code,'--quality',quality,'--samples','4','--size','1440','900','--seed','852','--no-hud','--capture',path]
     if code=='macchina':args.extend(['--enter','--yaw','-1.482','--pitch','-.259'])
     if not os.environ.get('DISPLAY'):args=['xvfb-run','-a']+args
     result=sp.run(args,capture_output=True,text=True)
@@ -19,12 +21,18 @@ def capture(code):
     result.check_returncode()
     return path
 def make():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('program',nargs='?',default='build/harbour')
+    parser.add_argument('--reuse',action='store_true',help='Keep existing screenshots and capture only missing places.')
+    args=parser.parse_args()
     Path('shots').mkdir(exist_ok=True)
-    atlas=Image.new('RGB',(512*4,264*4))
+    atlas=Image.new('RGB',(480*5,240*4))
     with ThreadPoolExecutor(2) as pool:
-        for i,path in enumerate(pool.map(capture,codes)):
-            im=Image.open(path)
-            pic=im.crop((0,79,1440,821)).convert("RGB")
-            atlas.paste(pic.resize((512,264),Image.Resampling.LANCZOS),(i%4*512,i//4*264))
-    atlas.save('data/places.jpg',quality=89,optimize=True)
+        for i,path in enumerate(pool.map(lambda code:capture(code,args.program,args.reuse),codes)):
+            with Image.open(path) as im:
+                pic=im.crop((0,90,1440,810)).convert("RGB")
+            atlas.paste(pic.resize((480,240),Image.Resampling.LANCZOS),(i%5*480,i//5*240))
+    tmp=Path('data/places.jpg.tmp')
+    atlas.save(tmp,format='JPEG',quality=91,optimize=True)
+    tmp.replace('data/places.jpg')
 if __name__=='__main__':make()

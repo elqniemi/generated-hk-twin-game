@@ -6,7 +6,9 @@
 
 A first-person, seed-driven Hong Kong city and MTR explorer. Walk a street, explore a building floor by floor, ride a train, drive across the harbour or fly over it. The native C++17 client loads compact geographic data offline and builds nearby scenery while you move.
 
-![Sixteen views captured from the game](data/places.jpg)
+![Twenty views captured from the game](data/places.jpg)
+
+Press **P** to visit the four places featured in the [30-second promo](docs/promo.md). Look up at the screens in [Lan Kwai Fong](docs/lkf.md), cross the forecourt at [Times Square](docs/times_square.md), follow the lanterns down [Temple Street](docs/temple_street.md) or head up to the courts at [Choi Hung Estate](docs/choi_hung.md).
 
 ## Start on Linux
 
@@ -68,12 +70,13 @@ The server reads only the compiled browser files at startup. It serves the world
 | Mouse and WASD | Look and walk |
 | Shift, Q | Sprint, super sprint |
 | Space, Ctrl or C | Jump, crouch or slide |
-| E | Enter a building, use a lift, board or leave a stopped train |
+| E | Enter a building, use a lift, board or leave a stopped service |
 | Page Up, Page Down | Change floor in a building |
-| X | Sit or rise in a carriage or at Macchina |
+| X | Change line at a shared stop, sit or rise in a carriage or at Macchina |
 | L | [Find a building](docs/directory.md) by name, address, shop, BuildingID or part number |
 | M or Tab | [Open the city map](docs/atlas.md) to search, preview directions, drop pins or fast travel |
 | K | Open the MTR map and pick a departure platform |
+| Y | [Ride or drive a tram, Light Rail, green minibus or double-decker](docs/surface_transit.md) |
 | I | Inspect the local station or building floor plan and choose a walking guide |
 | Ctrl+Enter or Cmd+Enter | Start waypoint guidance from the city map, or plan a ride from the rail map |
 | Z, O | Change minimap range, switch between heading up and north up |
@@ -81,7 +84,7 @@ The server reads only the compiled browser files at startup. It serves the world
 | U | Call or park the [McLaren](docs/driving.md) after discovering it at Macchina |
 | W/S, A/D, Space, C while driving | Accelerate or brake, steer, handbrake, cycle camera |
 | P | Pick a starting view, including malls, homes, offices and trails |
-| T | Wait for a train, or switch ride speed between normal and 4× |
+| T | Wait for a service, or switch ride speed between normal and 4× |
 | G | Show or hide a route to a departure platform, exit or nearby station |
 | R | Leave a building or return to the nearest station street |
 | F | Launch the drone or return to your original position |
@@ -97,9 +100,13 @@ Open **M** and type **Central**, **中環**, **SYP A1** or **Sai Ying Pun A2**. 
 
 The **K** rail map supports dragging, wheel zoom, search and platform selection. Use Enter for the selected platform and Shift+Enter for the station entrance. Select a destination to see a highlighted route, an estimated time in the simulation and the changes. Ctrl+Enter starts a guided ride. In a station or train it continues from where you are. Elsewhere it starts at the entrance of the nearest station, sometimes on a footbridge or in a terminal passage. Follow the route dots, use T to wait, and press E when the train doors open. The guide names your stop and shows how to change platforms. Press G to restore the path, or J to stop guidance.
 
+Press **Y** and choose **Light Rail → 761P → Visit stop** to start at Yuen Long. **T** waits for the vehicle and **E** boards it. Or pick **Drive**. **W** accelerates, **S** brakes, **E** works the doors when stopped and **U** lets you out. Buses follow the route until you steer with **A/D**. [Transit directions](docs/surface_transit.md) also appear on the city map when a direct ride connects the walks at both ends.
+
 Open **P → Observation Wheel** and press **E** to enter a cabin. Look around as it climbs. **T** switches to 12× speed. **E** advances to the pier and lets you out. In the building finder, **Enter** takes you inside, and **Shift+Enter** goes outside.
 
 At [Macchina](docs/macchina.md), walk in directly from Gloucester Road. Approach the red and white car and press **E** to drive. From **M → Drives**, pick a northbound or southbound route through one of the [three harbour crossings](docs/road_tunnels.md).
+
+On Gloucester Road you can drive over or under the [flyover](docs/streets.md#flyover-joins-and-clearance). A slow bump against a lamp stops the car. A faster hit can [knock it down](docs/driving.md#roadside-impacts), and you can push the fallen lamp again. Damaged street fixtures stay down until the game restarts.
 
 For other buildings, approach the façade. Face it and press E. Exit via the marked door or use R. The yellow L on the floor map indicates a lift.
 
@@ -111,6 +118,8 @@ For other buildings, approach the façade. Face it and press E. Exit via the mar
 ./play --station SYP --exit A2 --guide --quality 3
 ./play --station SYP --exit A1 --guide --quality 3 --auto-scale
 ./play --station CEN --floor-plan
+./play --surface lrt-761p-1 --surface-drive
+./play --surface tram-kt-skw-1 --surface-stop 12 --surface-to 17 --surface-ride
 ./play --station SYP --exit A1 --directions "Central J3" --via-mtr
 ./play --place macchina --enter
 ./play --place macchina --enter --drive-route west-n --weather 2
@@ -152,6 +161,8 @@ The CPU checks exercise station floor support, routes, trains, bogie and couplin
 The world uses 1:1 horizontal scale. A measured footprint can contain a procedurally furnished building. The database contains 280,434 building parts.
 
 The pack covers 98 rapid-transit stations on ten MTR lines, with 26 directional service patterns. Rail paths follow OpenStreetMap relations, matched to station geometry and platform observations. Interstation elevation, rolling stock, service frequency and travel times are simulations. The game does not model live departures, provide journey advice, or operate every light-rail or bus service.
+
+The [surface transit feed](docs/surface_transit.md) adds 44 directions with 1,056 stop calls. Island trams, New Territories Light Rail and selected bus routes run on a simulated offline timetable.
 
 The game combines OpenStreetMap with 652 matched Lands Department venues. The indoor pack has 23,146 mapped room outlines on 5,465 building-part floors. Surveyed floor shapes and mapped shop observations take precedence where available. Entry points, shop allocation, unknown heights, interiors, furniture, pedestrian movement and traffic can be approximate. Entering buildings and switching their floors loads a local plan. Not every mapped part has an accessible approach. Photographic materials, real landmarks and procedural details coexist with simplified distant buildings. The model is for exploration and should not be used for navigation.
 

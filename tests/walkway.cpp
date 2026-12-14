@@ -9,7 +9,7 @@ int samples=0,probes=0,walks=0,treads=0,ends=0;
 std::unique_ptr<Tile> detailTile(Key k){
  auto t=std::make_unique<Tile>();t->lod=2;t->k=k;
  t->roads=db.streets.load(k);
- t->buildings=db.blocks.load(k);
+ t->buildings=highways::streetBlocks(k);
  t->buildings.erase(std::remove_if(t->buildings.begin(),t->buildings.end(),natureOpenBay),t->buildings.end());
  t->survey.load(k);t->survey.discardVectors();
  t->bridges.compose(k);
@@ -57,6 +57,7 @@ const Feature& feature(City&city,u32 id){
 }
 void route(City&city,u32 id,bool street=true){
  auto&f=feature(city,id);auto path=f.p;
+ if(!underground(f))for(auto&p:path)walkway::railAccess(p);
  if(street?(f.flags&32)!=0:path.back().y<path.front().y)std::reverse(path.begin(),path.end());
  int mode=underground(f)?-2:-3;
  auto&net=walkway::network();
@@ -88,6 +89,10 @@ void route(City&city,u32 id,bool street=true){
 void foldedRoutes(City&city){
  load(city,{-20195,5,-7785});route(city,180002252);
  load(city,{-19552,5,-7641});route(city,180026811);route(city,180014179);
+ route(city,180014555); // Stacked stair returns beside On Ting Light Rail.
+ // Both directions of the Causeway Bay stair beside the eastbound
+ // tram remain walkable after the track-facing edge is inset.
+ load(city,{2256,4.52f,4365});route(city,280009119);
  load(city,{-16191,5,-16129});route(city,190009843);
  load(city,{-6103,7,-4491});route(city,120010827);
  load(city,{-752,5,-127});route(city,240003240);
@@ -496,7 +501,7 @@ void survey(City&city,const char*file){
    tiles.emplace(cell,std::move(tile));
   }
  };
- int count=0,tubes=0,fromToe=0,forward=0,back=0,street=0,full=0;
+ int count=0,tubes=0,fromToe=0,forward=0,back=0,street=0,full=0,refitted=0,replayed=0;
  for(auto&entry:db.structures.index)for(auto&f:db.structures.load(entry.first)){
   if(!(f.flags&48)||(f.sub!=8&&f.sub!=11&&f.sub!=12&&f.sub!=13)||f.p.size()<2)continue;
   auto&path=f.p;float run=0;bool steep=false;
@@ -539,18 +544,46 @@ void survey(City&city,const char*file){
   }
   if(file)out<<f.id<<'\t'<<int(f.sub)<<'\t'<<f.flags<<'\t'<<(inside?"toe":"street")
    <<'\t'<<(issue?issue:"ok")<<'\t'<<(reverse?reverse:"ok")<<'\t'<<w.p.x<<'\t'<<w.p.y<<'\t'<<w.p.z<<'\t'<<w.mode<<'\n';
+  // Keep the original survey result above. Where the source elevation
+  // no longer matches a raised crossing, also walk its built centreline.
+  if(issue&&!underground(f)&&(string(issue)=="grade"||string(issue)=="landing")){
+   auto fitted=path;auto&net=walkway::network();
+   for(auto&p:fitted){
+    walkway::railAccess(p);
+    float best=.04f;
+    for(auto j:net.near(key(p)))if(net.strips[j].id==f.id){
+     auto&s=net.strips[j];
+     for(auto q:{s.a,s.b})if(float d=dist(q,p);d<best){best=d;p.y=q.y;}
+    }
+   }
+   int originalSamples=samples;replayed++;
+   prepare(fitted.front());
+   auto p=city.surfacePoint(fitted.front()),axis=unit(horiz(fitted[1]-p));
+   auto origin=city.surfacePoint(p-axis*.91f);
+   bool atFoot=w.insideBuilding(city,origin);
+   if(atFoot)origin=p;
+   w.place(origin,yawOf(axis));
+   bool ok=true;
+   for(auto q:fitted)if(towards(q)){ok=false;break;}
+   if(w.mode!=-3||abs(w.p.y-fitted.back().y)>.72f)ok=false;
+   for(size_t j=fitted.size()-1;ok&&j>0;j--)if(towards(fitted[j-1]))ok=false;
+   if(ok&&!atFoot&&(towards(origin)||w.mode!=-1))ok=false;
+   if(ok&&abs(w.p.y-origin.y)<=.48f)refitted++;
+   samples=originalSamples;
+  }
  }
  if(file){out.flush();require(out.good(),"incomplete survey report");}
  require(count>0&&samples>0,"empty walkway survey");
  std::cout<<count<<" surveyed flights and ramps, "<<tubes<<" subway approaches, "<<samples<<" moves\n"
           <<forward<<" reached the far landing, "<<back<<" returned to their starting level\n"
           <<count-fromToe<<" pavement starts, "<<street<<" reached the landing, "<<full<<" complete pavement round trips\n"
-          <<fromToe<<" stair-foot starts, "<<forward-street<<" reached the landing, "<<back-full<<" returned to the foot\n";
+          <<fromToe<<" stair-foot starts, "<<forward-street<<" reached the landing, "<<back-full<<" returned to the foot\n"
+          <<refitted<<" of "<<replayed<<" grade or landing mismatches completed a separate round trip on the fitted path\n";
 }
 
 }
 int main(int argc,char**argv){
- db.init();City city;
+ db.init();surface::load();City city;
  if(argc>=2&&string(argv[1])=="--survey"){
   survey(city,argc>=3?argv[2]:nullptr);return 0;
  }

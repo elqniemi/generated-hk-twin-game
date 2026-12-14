@@ -660,7 +660,8 @@ struct CityMap{
    c.rect(left-3,211+top*b/results.size(),2,b*visible/results.size(),0x608896,.9f);
   }
   c.rect(x,h-128,a,1,0x2e414e);
-  if(button(x,h-116,a,35,query.empty()?"Find a building or shop":"Search buildings for “"+query+"”"))act=MAPFIND;
+  if(button(x,h-116,a-105,35,query.empty()?"Buildings & shops":"Search “"+query+"”"))act=MAPFIND;
+  if(button(x+a-99,h-116,99,35,"Transit"))act=OPENSURFACE;
   if(unlocked&&button(x+a-109,h-74,109,43,"Drives",filter==Drives)){
    query.clear();filter=Drives;editing=false;search(dir,false);pick(0);frameRoute(w,h);
   }

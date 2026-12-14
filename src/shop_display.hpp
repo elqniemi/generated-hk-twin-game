@@ -1,6 +1,7 @@
 #pragma once
 #include "shop_stock.hpp"
 #include "facade_cloth.hpp"
+#include "facade_districts.hpp"
 
 namespace retail {
 // The source's broad restaurant categories cover everything from noodle
@@ -24,6 +25,7 @@ struct Shopfront {
  Paint trim,frame;
  bool aged=false,restricted=false,entrance=false,observed=false,laundry=false;
  Dining meal=Dining::Local;
+ townscape::Street street=townscape::Local;
  int variant;
  float mountX=0,above=8.f,setback=.78f;
  Shopfront(Mesh& mesh,vec3 base,vec3 axis,float width,float height,int kind,
@@ -43,12 +45,31 @@ struct Shopfront {
   frame=Paint(type==Jewellery||type==Bakery||type==Cafe?0x4e3124:type==Fashion||type==Lobby?0x242528:0x454947,METAL);
   identify(false);
  }
- void identify(bool known){
+ void identify(bool known,townscape::Street district=townscape::Local){
   observed=known;
+  street=district;
   meal=diningStyle(type,name,known);
   laundry=known&&type==General&&(name.find("洗衣")!=string::npos||name.find("洗熨")!=string::npos||
           upperAscii(name).find("LAUNDR")!=string::npos);
   if(meal==Dining::Tables)frame=Paint(variant==1?0x4e3124:0x302c2a,METAL);
+  // Keep the signwriting of observed shops and chain liveries. Only vary
+  // the imagined tenants between them, independent of the layout stream.
+  if(known||street==townscape::Local||type==Lobby||type==Bank)return;
+  RNG paint(id^0xad1d274u);
+  if(!paint.yes(.62f))return;
+  constexpr SignColors neon[]={{0x98122f,0xffe6a4},{0x0d5258,0xffde95},{0x2a2340,0xff987a},{0x194087,0xfff2d4},{0xf0af32,0x781628}};
+  constexpr SignColors market[]={{0x98702d,0xfff6dc},{0xa63724,0xffdec1},{0x1e6958,0xffebc8},{0xf2d597,0x7d231c}};
+  constexpr SignColors boutique[]={{0x223337,0xf5ddb7},{0x531d32,0xf9e6d9},{0x1c2a44,0xfff4dd},{0xe8ddd0,0x302621}};
+  constexpr SignColors coastal[]={{0x19547d,0xffecd4},{0x1a686d,0xffefbf},{0xc15035,0xfff0d7},{0xe3e6dc,0x235579}};
+  constexpr SignColors works[]={{0xf2d277,0x222c39},{0xe2e1cd,0x852d18},{0x144f57,0xffe6ad},{0x1d4372,0xf3efe7}};
+  switch(street){
+   case townscape::Neon:color=paint.pick(neon);break;
+   case townscape::Market:color=paint.pick(market);break;
+   case townscape::Boutique:color=paint.pick(boutique);trim={0xb69768,METAL};break;
+   case townscape::Dockside:color=paint.pick(coastal);break;
+   case townscape::Workshop:color=paint.pick(works);trim={0x889b9b,METAL};break;
+   case townscape::Local:break;
+  }
  }
  vec3 pos(float x,float y,float z)const{return p+r*x+Y*y+n*z;}
  void keepInside(bool portal){
@@ -167,18 +188,31 @@ struct Shopfront {
   }
   if(!project&&!closed&&w>3.43f&&id%5==1&&!plain)roundel();
   if(project&&w>2.7f&&!name.empty()){
-   float rise=rng.range(.38f,1.17f);
-   mountedBlade(m,pos(mountX,h+rise,0),r,name,color,id+8321,above-rise,setback,aged,near,closed);
+   // Long brackets may reach past the kerb. Leave room for double-deckers
+   // and trams on a climbing road. Low roofs get short pavement signs.
+   constexpr float pavement=2.42f;
+   float height=min(above,townscape::signZone(street));
+   float need=0;
+   for(float depth:{pavement,(pavement+bladeReach)*.5f,bladeReach})for(float dx:{-.195f,.195f})
+    need=max(need,db.ground(pos(mountX+dx,0,depth))+4.96f-(p.y+h));
+   bool compact=need>min(2.52f,height-1.17f);
+   bool large=!compact&&street==townscape::Neon&&above>4.7f;
+   float rise=large?rng.range(.57f,min(above*.28f,2.52f)):rng.range(.38f,1.17f);
+   if(!compact)rise=max(rise,need);
+   mountedBlade(m,pos(mountX,h+rise,0),r,name,color,id+8321,height-rise,setback,aged,near,closed,
+                large,compact?pavement:bladeReach);
   }
  }
  void canopy(){
   RNG rng(id+4427);
   bool food=type==Diner||type==Fruit||type==Roast||type==Bakery;
-  if(gallery||restricted||closed||opening<2.53f||!rng.yes(meal==Dining::Tables?.19f:food?.762f:type==Grocery?.47f:aged?.28f:.16f))return;
+  bool market=street==townscape::Market||street==townscape::Dockside;
+  float odds=meal==Dining::Tables?.19f:food?.762f:type==Grocery?.47f:aged?.28f:.16f;
+  if(gallery||restricted||closed||opening<2.53f||!rng.yes(odds+(market?.19f:0.f)))return;
   float reach=rng.range(.93f,1.62f);
   float fall=type==Diner||type==Roast?.36f:.478f;
   vec3 o=pos(0,opening+.067f,.08f),d=n*reach-Y*min(fall,opening-2.374f);
-  bool stripe=food&&meal!=Dining::Tables&&rng.yes(.64f);
+  bool stripe=(food||market)&&meal!=Dining::Tables&&rng.yes(market?.83f:.64f);
   int count=int(w/rng.range(.216f,.321f))|1;
   u32 tint=rng.yes(.59f)&&!pale(color.bg)?color.bg:rng.pick(std::array<u32,5>{0x28514a,0x96402d,0x35485c,0x705942,0x842d2f});
   bool scallop=near&&food&&aged;

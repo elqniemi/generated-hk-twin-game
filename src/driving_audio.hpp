@@ -8,7 +8,7 @@
 // Only targets cross from the simulation thread. Oscillator phases, filters
 // and noise all belong to the audio callback, including on single-thread WebGL.
 class DriveAudio {
- std::atomic<float> level{0},revs{0},power{0},road{0},slide{0},collision{0},cut{0};
+ std::atomic<float> level{0},revs{0},power{0},road{0},slide{0},collision{0},metal{0},cut{0};
  // The callback owns two short, damped reflections. Non-commensurate
  // delays keep passing harmonics distinct at constant engine speed.
  std::atomic<float> cover{0};
@@ -17,6 +17,7 @@ class DriveAudio {
  template<class Car>static auto roof(const Car&s,int)->decltype(s.tunnelCover){return s.tunnelCover;}
  template<class Car>static float roof(const Car&,long){return 0;}
  float gain=0,rpm=1650,load=0,speed=0,slip=0,hit=0,shift=0;
+ float ring=0,steel=0;
  float crank=0,gear=0,tyre=0,sub=0,low=0,mid=0,wind=0,flutter=0,air=0;
  std::uint32_t pattern=0x94bbd731u;
  static float follow(float&v,float target,float amount){return v+=(target-v)*amount;}
@@ -41,6 +42,7 @@ public:
   road.store(std::abs(s.speed),std::memory_order_relaxed);
   slide.store(s.slip,std::memory_order_relaxed);
   collision.store(s.impact,std::memory_order_relaxed);
+  metal.store(s.clatter,std::memory_order_relaxed);
   cut.store(s.shift>.03f?1.f:0.f,std::memory_order_relaxed);
   cover.store(s.active?roof(s,0):0.f,std::memory_order_relaxed);
   level.store(s.active?(s.view==1?1.f:.82f):0.f,std::memory_order_release);
@@ -51,6 +53,7 @@ public:
   float enclosed=cover.load(std::memory_order_relaxed);
   float r=revs.load(std::memory_order_relaxed),p=power.load(std::memory_order_relaxed);
   float v=road.load(std::memory_order_relaxed),skid=slide.load(std::memory_order_relaxed);
+  float debris=metal.load(std::memory_order_relaxed);
   float bump=collision.load(std::memory_order_relaxed),change=cut.load(std::memory_order_relaxed);
   for(int j=0;j<count;j++){
    follow(gain,target,.0016f);follow(rpm,std::max(1550.f,r),.0019f);
@@ -76,6 +79,13 @@ public:
    float transmission=(.012f*wave(gear)+.005f*wave(2*gear))*std::min(speed*.1f,1.f);
    float rubber=slip*(.047f*wave(tyre)+.028f*wave(2*tyre)+.135f*(mid-low));
    float impact=hit*hit*(2.5f*sub+.79f*low+.13f*mid);
+   // The sheared fitting and the second strike against pavement have
+   // a short, inharmonic ring over the low chassis thump.
+   follow(ring,debris,debris>ring?.015f:.00045f);
+   steel+=1.f/48000.f;
+   if(steel>=1.f)steel-=1.f;
+   if(ring>.0001f)impact+=ring*(.094f*wave(683*steel)+.051f*wave(1151*steel)
+                              +.032f*wave(1867*steel)+.16f*ring*(n-mid));
    float rush=std::min(1.f,speed/54.f);
    float mono=exhaust+transmission+rubber+impact+.16f*rush*low;
    float stereo=(wind*.17f+air*.041f)*rush+.008f*fuel*wave(7*crank);

@@ -1,6 +1,7 @@
 #pragma once
 #include "facade.hpp"
 #include "pavement.hpp"
+#include "highways.hpp"
 #include "quays.hpp"
 struct Surface{
  // Clip each road polygon to the DTM's two triangles per 5 m cell. A constant
@@ -85,25 +86,40 @@ struct Surface{
   if(f.flags&64)return;
   int lanes=f.flags&15,cls=f.sub;
   bool bridge=f.flags&32,profile=f.flags&2048;
-  bool drive=cls<=6,quiet=f.flags&256;
+  bool drive=cls<=6;
   float width=f.a,phase=f.b;
   if(lod==0&&!bridge&&cls>=6)return;
+  auto plan=highways::plan(f);
+  if(bridge)highways::supports(f,[&](vec3 pt,vec3 z,vec3 r,float h,float cw){
+   m.box(pt+Y*(.5f*h),r,cw,h,drive?1.57f:.92f,{0x91948e,CONCRETE});
+   m.box(z-Y*((drive?.71f:.31f)+.24f),r,width*.83f,.51f,drive?2.16f:1.04f,{0x9ea19b,CONCRETE});
+  });
   float lift=drive?(cls==6?.053f:.064f):.031f;
   for(int i=1;i<int(f.p.size());i++){
    auto a=f.p[i-1],b=f.p[i];float l=dist(a,b);if(l<.05f)continue;
    if(bridge&&!profile){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
    float startPhase=phase;phase+=l;
+   bool quiet=f.flags&256;
    if(survey&&!bridge){
-    // Use real ground patches in preference to estimated width. Keep the
-    // OSM surfaces at any uncovered part of a way and on raised decks.
-    bool covered=survey->atPoint(mix(a,b,.12f))&&survey->atPoint(mix(a,b,.50f))&&
-                 survey->atPoint(mix(a,b,.88f));
-    if(covered)continue;
+    // A road fragment is owned by its first vertex, not every survey
+    // polygon it crosses. Keep base asphalt through gaps, but do not
+    // superimpose estimated paint or kerbs on the measured carriageway.
+    int n=max(3,int(ceil(l/3.f))),covered=0;
+    for(int j=0;j<n;j++)covered+=survey->atWorld(mix(a,b,(j+.5f)/n))!=0;
+    if(covered==n)continue;
+    if(covered)quiet=true;
    }
    vec3 d=unit(horiz(b-a)),r=out(d),gradient=(b-a)/l;
    auto normal=[&](vec3 v){auto t=unit(r+out(unit(horiz(v))),r);return t/max(.67f,dot(t,r));};
    auto left=i<2?r:normal(a-f.p[i-2]);
    auto right=i+1==int(f.p.size())?r:normal(f.p[i+1]-b);
+   auto section=[&](vec3 axis){return dot(axis,r)<0?-axis:axis;};
+   if(plan&&i==1&&len2(plan->first)>0)left=section(plan->first);
+   if(plan&&i+1==int(f.p.size())&&len2(plan->last)>0)right=section(plan->last);
+   float startGain=plan?plan->gain(i-1):0,endGain=plan?plan->gain(i):0;
+   auto startAxis=left,endAxis=right;
+   if(startGain)left*=1+abs(startGain)/width;
+   if(endGain)right*=1+abs(endGain)/width;
    float w=width*.5f;
    // At-grade road arms may butt against another arm at an acute angle.
    // Extend the asphalt at an open junction. Paint uses unextended points.
@@ -130,16 +146,6 @@ struct Surface{
      }
     }
     m.quad(p-left*w-Y*slab,p+left*w-Y*slab,q+right*w-Y*slab,q-right*w-Y*slab,{0x626963,CONCRETE},{0,0},{width*.26f,l*.26f});
-    // Spacing follows the original road distance, across every tile cut.
-    float spacing=drive?27.f:18.f;
-    for(float t=spacing-fmod(startPhase,spacing);t<=l;t+=spacing){
-     auto z=a+gradient*t;vec3 pt=db.floorPoint(z);
-     float h=z.y-pt.y-slab;
-     if(h<1.6f)continue;
-     float cw=drive?min(3.12f,width*.38f):.84f;
-     m.box(pt+Y*(.5f*h),r,cw,h,drive?1.57f:.92f,{0x91948e,CONCRETE});
-     m.box(z-Y*(slab+.24f),r,width*.83f,.51f,drive?2.16f:1.04f,{0x9ea19b,CONCRETE});
-    }
    }
    if(drive&&!bridge&&cls<=5)band(-w-1.42f,w+1.42f,.024f,{0xb7b2aa,PAVING});
    band(-w,w,lift,drive?Paint(0x949cab,cls==6?WORN:ASPHALT):Paint(cls==9?0x723a38:0xbab5b0,PAVING));
@@ -165,14 +171,20 @@ struct Surface{
     }
    }
    if(l<.2f)continue;
-   for(int j=1;j<lanes;j++){
+   // A slip lane takes shape against one edge. Keep existing lane widths
+   // fixed and let the new dash line emerge from the shoulder.
+   int first=startGain<0||endGain<0?0:1;
+   int last=startGain>0||endGain>0?lanes:lanes-1;
+   for(int j=first;j<=last;j++){
     float x=width*(float(j)/lanes-.5f);
     if(!(f.flags&16)&&lanes%2==0&&j==lanes/2&&cls<=3){
      band(x-.11f,x-.013f,lift+.018f,0xe5e3d2,true);band(x+.013f,x+.11f,lift+.018f,0xe5e3d2,true);continue;
     }
+    auto from=a+startAxis*(x-.5f*startGain),to=b+endAxis*(x-.5f*endGain);
     for(float t=-fmod(startPhase,5.8f);t<l;t+=5.8f){
      float t0=max(0.f,t),t1=min(t+2.32f,l);if(t1-t0<.03f)continue;
-     auto u=mix(a+left*x,b+right*x,t0/l),v=mix(a+left*x,b+right*x,t1/l);
+     if((j==0||j==lanes)&&abs(mix(startGain,endGain,(t0+t1)*.5f/l))<.8f)continue;
+     auto u=mix(from,to,t0/l),v=mix(from,to,t1/l);
      if(bridge)m.polygon({u-r*.064f,u+r*.064f,v+r*.064f,v-r*.064f},{},0xdfded1,lift+.014f);
      else strip(m,u,v,r,.128f,lift+.014f,0xdfded1);
     }
@@ -214,20 +226,6 @@ void crossing(Mesh&m,vec3 p,vec3 d,float width,int type){
  }
  for(float side:{-1.f,1.f}){
   vec3 q=db.floorPoint(p+r*(width*.5f+.45f)*side+d*side*1.93f);
-  m.tube(q,q+Y*3.36f,.063f,.059f,0x444a4a,8);
-  m.tube(q+Y*.05f,q+Y*.52f,.116f,.116f,0x57595a);
-  if(signals){
-   auto n=d*side;
-   auto c=q+Y*2.85f+n*.154f;
-   m.box(c,r,.39f,1.14f,.28f,rubber);
-   for(int i=0;i<3;i++){
-    auto l=c+n*.15f+Y*(.345f-i*.345f);
-    m.circle(l,r*.137f,Y*.137f,i==0?Paint(0xff2917,PLAIN,1.6f):Paint(i==1?0x4c3522:0x124539));
-    m.box(l+Y*.159f+n*.058f,r,.32f,.026f,.21f,rubber);
-   }
-   m.box(q+Y*1.13f,r,.22f,.33f,.2f,0xf5c62a);
-   m.light(c+n*.2f,vec3(.55,.025,.02),4.f);
-  }
   if(paint){
    Surface::strip(m,q-d*side*1.87f-d*1.5f,q-d*side*1.87f+d*1.5f,r,.5f,.069f,{0xe7be38,TACTILE});
    if(signals){
@@ -238,18 +236,16 @@ void crossing(Mesh&m,vec3 p,vec3 d,float width,int type){
      auto peg=p+r*t+d*(side*1.73f);
      Surface::strip(m,peg-d*.057f,peg+d*.057f,r,.112f,.09f,0xb7bbb4);
     }
-   }else{
-    m.tube(q+Y*2.8f,q+Y*3.1f,.165f,.165f,{0xf6c84a,PLAIN,.82f},9);
    }
   }
  }
 }
-void streetlight(Mesh&m,vec3 p,vec3 n,bool on){
+void streetlight(Mesh&m,vec3 p,vec3 n,bool on,float height=6.3f){
  vec3 r=rightOf(n);
- m.tube(p,p+Y*6.3f,.093f,.043f,chrome,7);
+ m.tube(p,p+Y*height,.093f,.043f,chrome,7);
  m.tube(p,p+Y*.67f,.14f,.133f,dark,7);
- auto a=p+Y*6.26f+n*1.64f;
- m.bar(p+Y*5.82f,a,.065f,.069f,chrome);
+ auto a=p+Y*(height-.04f)+n*1.64f;
+ m.bar(p+Y*(height-.48f),a,.065f,.069f,chrome);
  m.box(a,r,.34f,.16f,.92f,chrome);
  m.box(a-Y*.098f,r,.266f,.052f,.79f,on?Paint(0xffe6ad,PLAIN,1.55f):chrome);
  if(on)m.light(a-Y*.28f,vec3(2.1,1.55,.93),12);

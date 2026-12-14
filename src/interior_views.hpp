@@ -1,4 +1,5 @@
 #pragma once
+#include "highways.hpp"
 #include "interior_plan.hpp"
 
 namespace indoor {
@@ -110,7 +111,7 @@ struct Outlook {
     float h=hi-lo;if(h<.024f)return;
     vec2 grid(max(1.f,round(w/type.bayWidth)),max(1.f,round(h/(type.curtain?3.77f:3.13f))));
     bool tower=type.curtain||type.arcade;
-    vec2 start=tower?vec2(0):vec2(64,0);
+    vec2 start=tower?vec2(0):frontage::flatOrigin(type);
     Paint mat=tower?Paint(type.paint,TOWER):frontage::shellWindows(type);
     m.rect(at(center,(lo+hi)*.5f),r*w,Y*h,mat,start,start+grid*(tower?1.f:.25f));
    };
@@ -149,12 +150,14 @@ struct Outlook {
     nature::Tree t(streetPoint(f.p),f.id,clamp(f.type*.25f,1.72f,28.f));
     t.width=clamp(f.spread*1.05f,.97f,t.h*1.47f);t.crown(m,2);
    }else if(f.layer==streets::Lamp){
-    vec3 a=streetPoint(f.p),b=a+Y*6.341f;
+    float mast=highways::lampHeight(f.p);
+    if(!mast)continue;
+    vec3 a=streetPoint(f.p),b=a+Y*(mast+.041f);
     m.bar(a,b,.137f,.137f,chrome);
     m.box(b,X,.684f,.198f,.315f,dark);
    }
   }
-  for(const auto&f:db.streets.load(k)){
+  for(const auto&f:highways::load(k)){
    if(f.p.empty()||distanceToSite(f.p[0])>169.f)continue;
    auto mid=horiz((f.p[0]+f.p.back())*.5f);
    if(f.k==4&&f.sub==10&&!insidePoly(site.p,mid)){
@@ -203,7 +206,7 @@ struct Outlook {
    Key k{tile.first+i,tile.second+j};
    if(distanceToSite(center(k))>detail+51.f)continue;
    if(distanceToSite(center(k))<(lite?181.f:243.f))streets(cells,k);
-   for(const auto&f:db.blocks.load(k)){
+   for(const auto&f:highways::streetBlocks(k)){
     if(f.id==site.id||f.p.size()<3||intersects(f))continue;
     float d=distanceToSite(f.p[0]);
     if(d>detail||(d>(lite?89.f:191.f)&&f.b-f.a<11.f))continue;

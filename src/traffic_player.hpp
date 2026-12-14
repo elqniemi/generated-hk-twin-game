@@ -4,7 +4,11 @@
 // for the same circuit at arbitrary times without advancing anyone else.
 namespace roadflow {
 namespace response {
-struct Pose{vec3 p,d;};
+struct Pose{
+ vec3 p,d;
+ float halfLength=2.46f,halfWidth=1.1f;
+ float reach()const{return halfLength+7.04f;}
+};
 struct Stop{float entry,span;int kind;};
 
 inline int sizeClass(const Car&c){return max(1,c.type);}
@@ -33,8 +37,8 @@ struct Track{
   vec3 v=horiz(a.p-b.p);
   float ca=abs(dot(a.d,b.d)),sa=abs(dot(out(a.d),b.d));
   float x=c.length*.5f+.09f,z=c.width*.5f+.09f;
-  return abs(dot(v,a.d))<=2.46f+x*ca+z*sa&&abs(dot(v,out(a.d)))<=1.1f+x*sa+z*ca&&
-         abs(dot(v,b.d))<=x+2.46f*ca+1.1f*sa&&abs(dot(v,out(b.d)))<=z+2.46f*sa+1.1f*ca;
+  return abs(dot(v,a.d))<=a.halfLength+x*ca+z*sa&&abs(dot(v,out(a.d)))<=a.halfWidth+x*sa+z*ca&&
+         abs(dot(v,b.d))<=x+a.halfLength*ca+a.halfWidth*sa&&abs(dot(v,out(b.d)))<=z+a.halfLength*sa+a.halfWidth*ca;
  }
  void cuts(Pose car,vector<Stop>&stops)const{
   stops.clear();
@@ -47,7 +51,7 @@ struct Track{
    if(l<.001f)continue;
    vec3 d=(b-a)/l;
    float t=dot(car.p-a,d);
-   float rr=sq(9.5f)-len2(horiz(car.p-a)-t*d);
+   float rr=sq(car.reach())-len2(horiz(car.p-a)-t*d);
    if(rr<=0)continue;
    float r=sqrt(rr),lo=arc[i-1]+max(0.f,t-r),hi=arc[i-1]+min(l,t+r);
    if(hi<=lo)continue;
@@ -269,17 +273,19 @@ inline bool sample(u32 id,float clock,Visit&visit){
 } // namespace response
 
 inline void clearPlayer(){response::world={};}
-inline void player(float clock,vec3 p,vec3 facing,const vector<const Feature*>&loops){
+inline void player(float clock,vec3 p,vec3 facing,const vector<const Feature*>&loops,
+                   float halfLength=2.46f,float halfWidth=1.1f,bool placing=false){
  using namespace response;
  bool reset=world.edition!=seed||clock<world.clock;
- bool parked=reset&&world.car.p==p;
+ bool parked=placing||(reset&&world.car.p==p);
  if(reset)clearPlayer();
  advance(world.lanes,world.clock,clock);
  world.clock=clock;
  u32 vicinity=0;
  for(auto*f:loops)vicinity+=hash32(f->id);
- bool changed=world.car.p!=p||world.car.d!=facing||world.vicinity!=vicinity;
- world.car={p,facing};world.vicinity=vicinity;
+ bool changed=world.car.p!=p||world.car.d!=facing||world.vicinity!=vicinity||
+              world.car.halfLength!=halfLength||world.car.halfWidth!=halfWidth;
+ world.car={p,facing,halfLength,halfWidth};world.vicinity=vicinity;
  auto&lanes=world.lanes;
  if(changed)for(auto&lane:lanes)lane.track->cuts(world.car,lane.stops);
  // A released circuit can settle while the McLaren stays parked nearby.
@@ -292,20 +298,20 @@ inline void player(float clock,vec3 p,vec3 facing,const vector<const Feature*>&l
   for(size_t i=1;i<v.size();i++)if(dist(p,foot(p,v[i-1],v[i]))<160.f)return false;
   return true;
  }),lanes.end());
- if(!changed)return;
+ if(!changed&&!placing)return;
  for(auto*f:loops){
   if(route(*f).cars.empty())continue;
   if(std::any_of(lanes.begin(),lanes.end(),[&](auto&l){return l.track->id==f->id;}))continue;
-  for(size_t j=1;j<f->p.size();j++)if(dist(p,foot(p,f->p[j-1],f->p[j]))<9.5f){
+  for(size_t j=1;j<f->p.size();j++)if(dist(p,foot(p,f->p[j-1],f->p[j]))<world.car.reach()){
    auto&lane=lanes.emplace_back(*f,clock);
    lane.track->cuts(world.car,lane.stops);
    if(lane.stops.empty())lanes.pop_back();
    break;
   }
  }
- // A destination can rewind the clock while retaining the parked car.
- // If a fresh timetable would put a bus through it, find a clear recent
- // start and replay that short approach on the new clock.
+ // A destination can rewind the clock with a parked car or place a
+ // player bus directly at a stop. If that puts traffic inside it, find
+ // a clear recent start and replay the approach on the new clock.
  if(parked){
   float start=clock;
   for(int j=1;j<=108&&std::any_of(lanes.begin(),lanes.end(),[](auto&l){return l.occupied();});j++){

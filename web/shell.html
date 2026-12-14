@@ -64,7 +64,7 @@ a:hover{text-decoration:underline}
  <header><img src="icon.svg" alt="">Hong Kong<span lang="zh-Hant">香港</span></header>
  <section>
   <h1>Harbour</h1>
-  <p>Explore Hong Kong on foot, by rail, by car or from above.</p>
+  <p>Explore Hong Kong on foot, on rails, by bus, by car or from above.</p>
   <form id="launch">
    <div class="row">
     <label id="from">Start at<select id="station" disabled><option value="">Mong Kok · 旺角</option></select></label>
@@ -109,7 +109,7 @@ if(resume){
  try{history.replaceState(null,'',url)}catch(_){}
 }
 var activePlace=query.get('place')||'mong-kok';
-var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui'};
+var places={'mong-kok':'Mong Kok',braemar:'Braemar Hill',lugard:'Lugard Road',harbour:'Victoria Harbour',mikiki:'Mikiki',dragon:'Dragon Centre',office:'Central Government Offices',home:'Sincere House',peak:'Victoria Peak',cecil:"Sir Cecil’s Ride",summit:'Red Incense Burner Summit',train:'Tsuen Wan Line',macchina:'Macchina',court:'Victoria Park',wheel:'Observation Wheel',clock:'Tsim Sha Tsui',lkf:'Lan Kwai Fong','times-square':'Times Square','temple-street':'Temple Street','choi-hung':'Choi Hung Estate'};
 if(!Object.hasOwn(places,activePlace))activePlace='mong-kok';
 const requestedDrive=activePlace==='macchina'&&query.has('enter')&&/^(cross|east|west)-[ns]$/.test(query.get('drive'))?query.get('drive'):'';
 const driveNames={cross:'Cross-Harbour Tunnel',east:'Eastern Harbour Crossing',west:'Western Harbour Crossing'};
@@ -118,11 +118,23 @@ if(query.has('seed')&&/^\d{1,10}$/.test(query.get('seed')))$('seed').value=query
 if(safe)$('quality').value='0';
 else if(/^[0123]$/.test(query.get('quality')))$('quality').value=query.get('quality');
 else if(windows||touchMode)$('quality').value='0';
+// Four launch points. Each opens the full feed with both directions and
+// every stop available through the in-game transit planner.
+const surfaceStarts=new Map([
+ ['tram-kt-skw-1','Island tram · Kennedy Town'],
+ ['lrt-761p-1','Light Rail 761P · Yuen Long'],
+ ['gmb-27m-1','Green minibus 27M · Mong Kok'],
+ ['bus-2-1','Double-decker 2 · Star Ferry']
+]);
 var stations=new Map(),initialSearch=query.has('directory')||!!query.get('find');
 function stationChoices(){
  const read=name=>Module.FS.readFile('data/'+name+'.txt',{encoding:'utf8'}).trim().split(/\r?\n/);
  const select=$('station');
  select.options[0].text=initialSearch?'Building directory':firstPlace+' · '+(requestedDrive?'McLaren':activePlace==='mong-kok'?'旺角':'On location');
+ const services=document.createElement('optgroup');
+ services.label='Trams and buses';
+ for(const [id,title] of surfaceStarts)services.appendChild(new Option(title,id));
+ select.appendChild(services);
  const group=document.createElement('optgroup');
  group.label='MTR · All 98 stations';
  for(const line of read('stations')){
@@ -138,8 +150,20 @@ function stationChoices(){
  const requested=(query.get('station')||'').trim().toUpperCase();
  const entry=Array.from(stations.values()).find(s=>[s.code,s.en.toUpperCase(),s.zh].includes(requested));
  if(entry)select.value=entry.code;
+ else if(surfaceStarts.has(query.get('surface')))select.value=query.get('surface');
  function update(){
   const station=stations.get(select.value);
+  const service=surfaceStarts.get(select.value);
+  if(service){
+   $('where').hidden=false;
+   $('arrival').replaceChildren(new Option('Transit planner','planner'),new Option('Visit stop','visit'),
+    new Option('Ride now','ride'),new Option('Drive','drive'));
+   if(query.get('surface')===select.value&&['ride','drive','visit'].includes(query.get('mode')))
+    $('arrival').value=query.get('mode');
+   $('label').textContent='Start transit';
+   document.querySelector('footer div:last-child').textContent=service;
+   return;
+  }
   $('where').hidden=!station;
   $('arrival').replaceChildren(new Option('Platform','platform'),new Option('Street','street'));
   if(station){
@@ -151,7 +175,7 @@ function stationChoices(){
  update();
  const door=(query.get('exit')||'').toUpperCase();
  if(entry?.exits.has(door))$('arrival').value=door;
- else if(query.has('street'))$('arrival').value='street';
+ else if(entry&&query.has('street'))$('arrival').value='street';
  select.onchange=update;
  select.disabled=false;
 }
@@ -167,12 +191,14 @@ function retryURL(automatic){
  const url=new URL(location.href),p=url.searchParams;
  p.set('safe','1');p.set('quality','0');p.delete('scale');
  p.set('seed',$('seed').value);
- for(const name of ['station','exit','street','resume'])p.delete(name);
+ for(const name of ['station','exit','street','resume','surface','mode'])p.delete(name);
  if(stations.has($('station').value)){
   p.set('station',$('station').value);
   const arrival=$('arrival').value;
   if(arrival==='street')p.set('street','1');
   else if(arrival!=='platform')p.set('exit',arrival);
+ }else if(surfaceStarts.has($('station').value)){
+  p.set('surface',$('station').value);p.set('mode',$('arrival').value);
  }
  if(automatic)p.set('resume',locations?'places':'play');
  return url.href;
@@ -278,7 +304,7 @@ var Module={
  },
  setPanel:function(id){
   Module.panel=id;Module.lockReleased=0;
-  document.body.dataset.panel=['play','rail','menu','places','finder','map','floor'][id]||String(id);
+  document.body.dataset.panel=['play','rail','menu','places','finder','map','floor','transit'][id]||String(id);
   if(touchMode)Module.touchPanel(id);
   syncCapture(playing);
  },
@@ -313,8 +339,12 @@ function start(choose){
  }else openAudio();
  const seed=String(Math.min(4294967295,Number($('seed').value)||0));
  let args=['--size',String(Module.width),String(Module.height),'--quality',$('quality').value,'--seed',seed];
+ const surfaceStart=!choose&&surfaceStarts.has($('station').value);
  if(choose)args.push('--places');
- else if(stations.has($('station').value)){
+ else if(surfaceStart){
+  args.push('--surface',$('station').value);
+  if($('arrival').value!=='planner')args.push('--surface-'+$('arrival').value);
+ }else if(stations.has($('station').value)){
   args.push('--station',$('station').value);
   const arrival=$('arrival').value;
   if(arrival==='street')args.push('--street');
@@ -334,14 +364,15 @@ function start(choose){
  else if(touchMode&&!scale&&$('quality').value==='0')args.push('--auto-scale');
  else if(scale==='auto')args.push('--auto-scale');
  else if(scale&&Number(scale)>=.25&&Number(scale)<=1)args.push('--scale',String(Number(scale)));
- if(!choose && (query.has('map')||query.get('locate')||query.get('directions'))){
+ if(!choose&&!surfaceStart&&(query.has('map')||query.get('locate')||query.get('directions'))){
   if(query.get('directions'))args.push('--directions',query.get('directions').slice(0,96));
   else if(query.get('locate'))args.push('--locate',query.get('locate').slice(0,96));
   else args.push('--city-map');
  }
- if(!choose&&query.has('plan')&&(stations.has($('station').value)||['mikiki','home','office','dragon'].includes(activePlace)))args.push('--floor-plan');
- if(!choose&&query.get('waypoint'))args.push('--waypoint',query.get('waypoint').slice(0,96));
- if(!choose&&query.get('via')==='mtr')args.push('--via-mtr');
+ if(!choose&&!surfaceStart&&query.has('plan')&&(stations.has($('station').value)||['mikiki','home','office','dragon'].includes(activePlace)))args.push('--floor-plan');
+ if(!choose&&!surfaceStart&&query.get('waypoint'))args.push('--waypoint',query.get('waypoint').slice(0,96));
+ if(!choose&&!surfaceStart&&query.get('via')==='mtr')args.push('--via-mtr');
+ if(!choose&&!surfaceStart&&query.get('directions')&&query.get('via')==='surface')args.push('--via-surface');
  if(query.has('mute'))args.push('--mute');
  requestAnimationFrame(function(){
   setTimeout(function(){try{Module.callMain(args)}catch(e){if(e!=='unwind')failure(e.message||e)}},35);
@@ -412,7 +443,7 @@ canvas.addEventListener('wheel',e=>{
  if(delta)dispatchPointer(3,e,Math.max(-4,Math.min(4,delta)));
 },{passive:false});
 $('canvas').addEventListener('contextmenu',function(e){e.preventDefault()});
-function searching(){return playing&&[1,4,5].includes(Module.panel)}
+function searching(){return playing&&[1,4,5,7].includes(Module.panel)}
 function inputText(s){
  if(!searching()||!s||!Module._harbourText)return;
  for(const ch of s.slice(0,192))Module._harbourText(ch.codePointAt(0));

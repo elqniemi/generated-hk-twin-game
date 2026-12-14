@@ -73,13 +73,15 @@ struct Canvas{
  }
 };
 #include "directory_map.hpp"
-enum Panel{PLAY,MAP,MENU,PLACES,FINDER,ATLAS,FLOORPLAN};
-enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE};
+enum Panel{PLAY,MAP,MENU,PLACES,FINDER,ATLAS,FLOORPLAN,SURFACE};
+enum Action{NONE,RESUME,TRAVEL,STREET,APPLY,WEATHER,QUALITY,RESET,EXIT,OPENMAP,CHANGESEED,GUIDE,SKIP,BOARD,LIFT,LENS,FIELD,BOB,DRONE,OPENPLACES,VISIT,PLANTRIP,OPENFINDER,FINDSTREET,FINDENTRY,OPENATLAS,MAPENTRY,MAPWARP,SETNAV,SETTRANSIT,CLEARNAV,MAPFIND,CALLCAR,DIRPIN,OPENPLAN,CLOSEPLAN,JUMPPLAN,GUIDEPLAN,AUTOSCALE,CYCLESCALE,OPENSURFACE,WALKSURFACE,VISITSURFACE,RIDESURFACE,DRIVESURFACE,ROUTESURFACE};
 #include "compass.hpp"
 #include "floor_map.hpp"
 #include "walking_hud.hpp"
+#include "surface_planner.hpp"
 struct Interface:Canvas{
  CityMap atlas;
+ surface::Planner services;
  FloorMap indoorMap;
  Journey journey;
  bool frameRoute=false;
@@ -271,7 +273,7 @@ struct Interface:Canvas{
   }
   if(hoverId>=0&&click&&mouse.x>side&&mouse.y<lower-1)choose(hoverId,true);
   hoverStation=hoverId;
-  vector<vec4> labels={{side,0,side+255,61},{w-70,12,w,proposed.active()?243.f:202.f}};
+  vector<vec4> labels={{side,0,side+406,61},{w-70,12,w,proposed.active()?243.f:202.f}};
   // Reserve the station symbols first, then fit each label on a free side.
   // The selected station and the one under the pointer take priority.
   vector<vec2> reserved;
@@ -327,6 +329,7 @@ struct Interface:Canvas{
   for(int pass=0;pass<2;pass++)for(int j:choices)if(j!=selected&&j!=hoverId&&!std::any_of(proposed.legs.begin(),proposed.legs.end(),[&](const Journey::Leg&leg){return leg.start(rail).station==j;})&&((db.stations[j].lines.size()>3)==(pass==0)))name(j,false);
   auto me=mapAt(player.p);dot(me,9,ink);mark(me,7,mint,player.yaw);
   round(side+18,18,231,38,7,ink,.96f);text(side+32,37,15,"HONG KONG   /   港鐵網絡",paper,209);
+  if(button(side+260,18,140,38,"Trams & buses"))action=OPENSURFACE;
   if(button(w-64,18,45,38,"×"))action=RESUME;
   if(button(w-64,69,45,38,"+"))zoom=min(.63f,zoom*1.38f);
   if(button(w-64,112,45,38,"−"))zoom=max(.011f,zoom/1.38f);
@@ -495,40 +498,56 @@ struct Interface:Canvas{
   if(button(x+usable-368,y,149,42,"Buildings   L"))action=OPENFINDER;
   if(button(x+usable-209,y,152,42,"Rail network"))action=OPENMAP;
   if(button(x+usable-46,y,46,42,"×"))action=RESUME;
-  float cell=(usable-42.f)/4.f;
+  float cell=(usable-56.f)/5.f;
   float height=(usable/1.59f-39.f)/4.f;
   for(int j=0;j<int(places.size());j++){
    auto&p=places[j];
-   float left=x+(j%4)*(cell+14),top=y+62+(j/4)*(height+13);
+   float left=x+(j%5)*(cell+14),top=y+62+(j/5)*(height+13);
    bool over=hover(left,top,cell,height);
    if(over&&click){spot=j;action=VISIT;}
    u32 tint=over?0x34505e:j==spot?0x2a4354:0x172b3a;
    if(j==spot||over)round(left-2,top-2,cell+4,height+4,6,over?paper:amber);
    round(left,top,cell,height,5,tint);
-   vec2 uv=vec2(j%4,j/4)/vec2(4,4);
-   float picture=height-50;
-   m.rect({left+cell*.5f,top+picture*.5f,0},X*cell,-Y*picture,{0xffffff,68,1},uv+.0012f,uv+vec2(.25f,.25f)-.0012f);
+   // Centre-crop each 2:1 picture to the visible card at any UI scale.
+   float picture=height-50,aspect=cell/picture;
+   vec2 uv=(vec2(j%5,j/5)+.5f)/vec2(5,4);
+   vec2 half=vec2(.1f*min(1.f,aspect*.5f),.125f*min(1.f,2.f/aspect))-.0012f;
+   m.rect({left+cell*.5f,top+picture*.5f,0},X*cell,-Y*picture,{0xffffff,68,1},uv-half,uv+half);
    float tag=width(p.kind)*13+20;
    round(left+9,top+9,tag,22,4,ink,.88f);center(left+9+tag*.5f,top+20,13,p.kind,paper);
    text(left+11,top+height-32,18,p.name,paper,cell-22);
-   text(left+11,top+height-14,13,p.zh,muted,cell-112);
+   text(left+11,top+height-14,13,p.zh,muted,cell-92);
    text(left+cell-10,top+height-14,13,skies[p.weather],j==spot?amber:muted,87,1);
   }
   text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
   text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
- void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale){
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool operatorView=false,bool passenger=false){
   rect(0,0,w,h,0x06121c,.76f);
   float x=w*.5f-391,y=h*.5f-294;
   round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
   icon(x+51,y+45,23);text(x+91,y+35,30,"Harbour   香港");text(x+92,y+64,14,"HONG KONG    /    WORLD SETTINGS",muted);
+  if(button(x+356,y+25,106,40,"Transit   Y"))action=OPENSURFACE;
   if(button(x+474,y+25,141,40,driving?"Park the car":"City map"))action=driving?CALLCAR:OPENATLAS;
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
-  text(x+28,y+119,16,driving?"McLAREN":"EXPLORATION",amber);
-  static vector<pair<string,string>> keys={{"W A S D / Mouse","Walk / Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for train / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
+  text(x+28,y+119,16,operatorView?"DRIVING A SERVICE":passenger?"ON BOARD":driving?"McLAREN":"EXPLORATION",amber);
+  static vector<pair<string,string>> keys={{"W A S D / Mouse","Walk / Look"},{"Shift / Q","Sprint / Super sprint"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Enter, board or use lift"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for service / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
   static vector<pair<string,string>> carKeys={{"W / S","Throttle / Brake or reverse"},{"A / D","Steer left / right"},{"Space","Handbrake"},{"C","Chase / Cockpit / Nose"},{"Mouse","Look around"},{"E / U","Park and exit"},{"R","Recover on a clear lane"},{"M / K","City map / Rail network"},{"J","End route"},{"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone (park first) / Camcorder"},{"[   ]   or wheel","Adjust FOV"},{"N","Toggle sound"}};
+  static const vector<pair<string,string>> operatorKeys={
+   {"W / S","Throttle / Brake"},{"Space","Handbrake"},{"A / D","Steer a bus manually"},
+   {"E","Open or close doors at stop"},{"U","Exit when stationary"},{"R","Recover / Return service"},
+   {"C","Chase / Cab / Nose"},{"Mouse","Look around"},{"Y","Transit directions"},
+   {"M / K","City map / Rail network"},{"Z / O","Minimap zoom / Orientation"},
+   {"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"B","Camcorder"},{"N","Toggle sound"}};
+  static const vector<pair<string,string>> passengerKeys={
+   {"E","Request next stop / Cancel"},{"E at a stop","Leave the vehicle"},
+   {"T","Normal speed / 4× speed"},{"C","Front / Side / Chase"},
+   {"Mouse","Look around"},{"Y","Transit directions"},{"M / K","City map / Rail network"},
+   {"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"N","Toggle sound"},
+   {"H / F3","Hide HUD / Performance"},{"B","Camcorder"}};
   int row=0;
-  for(auto&[key,action]:driving?carKeys:keys){
+  auto&instructions=operatorView?operatorKeys:passenger?passengerKeys:driving?carKeys:keys;
+  for(auto&[key,action]:instructions){
    float v=y+149+row++*25;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
   }
   float a=x+419;rect(x+393,y+112,1,403,0x364853);
@@ -619,6 +638,10 @@ struct Interface:Canvas{
    center(w*.5f,h-82,14,lineNames.at(svc.line)+"   /   "+svc.terminal(),paper);
   }else{
    if(rooms.active()){name=rooms.title();sub=rooms.subtitle();}
+   else if(!driving&&!player.flying&&station<0&&player.mode==-3&&choi_hung::onDeck(player.p)){
+    // The roof and the two footbridges share a walking layer.
+    name="Choi Hung Estate   彩虹邨";sub=skies[r.weather]+"   /   Rooftop courts";
+   }
    else if(!driving&&player.mode==-1&&!player.flying&&macchina::forecourt(player.p)){
     name="Macchina    中怡大廈";sub="Shop 4    /    Centre Point    ·    Wan Chai";
    }
@@ -639,16 +662,16 @@ struct Interface:Canvas{
   bool showPlan=player.mode>=0||rooms.active()||approachStation>=0;
   if(!touch&&rail.riding<0&&!driving){
    if(showPlan){
-    round(w-449,h-58,135,34,6,ink,.82f);badge(w-438,h-41,"I");text(w-409,h-41,15,"Floor plan",paper,85);
+    round(w-542,h-58,135,34,6,ink,.82f);badge(w-531,h-41,"I");text(w-502,h-41,15,"Floor plan",paper,85);
    }
-   round(w-306,h-58,281,34,6,ink,.82f);badge(w-296,h-41,"M");text(w-267,h-41,15,"Map");
-   badge(w-220,h-41,"K");text(w-191,h-41,15,"MTR");badge(w-139,h-41,"Esc");text(w-92,h-41,15,"Controls",paper,62);
+   round(w-399,h-58,374,34,6,ink,.82f);badge(w-389,h-41,"M");text(w-360,h-41,15,"Map");
+   badge(w-315,h-41,"K");text(w-286,h-41,15,"MTR");badge(w-239,h-41,"Y");text(w-210,h-41,15,"Transit");badge(w-139,h-41,"Esc");text(w-92,h-41,15,"Controls",paper,62);
   }
   if(!touch&&!prompt.empty()){
    float widthPx=min(w-535.f,width(prompt)*17.f+38);
    // Keep the centred prompt clear of the right-hand key hints on
    // narrow canvases. Use the actual text width, including local names.
-   bool crowded=(w-widthPx)*.5f<(showPlan?449.f:306.f)+8.f;
+   bool crowded=(w-widthPx)*.5f<(showPlan?542.f:399.f)+8.f;
    float y=rail.riding>=0?h-124:driving?h-37:crowded?h-85:h-62;
    round((w-widthPx)*.5f,y-19,widthPx,38,7,ink,.95f);
    center(w*.5f,y,17,prompt,amber,widthPx-16);

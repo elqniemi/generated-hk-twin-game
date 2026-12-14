@@ -48,6 +48,7 @@ struct Reservations {
    // Use the same threshold measurement as Metro::load without fitting
    // every station's platform screens when the first shop streams in.
    auto plan=db.metro.load({i,0});
+   if(db.stations.at(i).code=="SYP")Metro::bonhamStair(plan);
    vector<const Feature*> entries,floors,ramps,links;
    for(const auto& f:plan){
     if(f.k==7&&!f.sub)floors.push_back(&f);

@@ -4,6 +4,8 @@ A driver approaching the McLaren brakes, follows at low speed and waits when it 
 
 Drivers wait in their surveyed lane. They do not attempt overtaking manoeuvres. A player reversing into a queue or cutting across a bonnet at close range can still make contact. Driving resolves those impacts.
 
+The [surface transit driver](surface_transit.md#driving) publishes the dimensions of the selected bus, tram or Light Rail vehicle. When you start a bus shift or take over steering, an ambient car can already be waiting in the same space. The game replays its approach from a recent clear time so it can stop behind the bus.
+
 ## Game integration
 
 Include `traffic.hpp`. After a successful call, recovery or park, and after each driving tick, publish the pose with the same absolute time used to draw the street. Continue publishing while parked, including after a jump in the city clock. Clear the response when the car leaves the world.

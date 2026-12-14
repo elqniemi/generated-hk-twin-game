@@ -1,4 +1,5 @@
 #pragma once
+#include "highways.hpp"
 #include "guidance.hpp"
 
 // One projection for the map, rotating minimap and cursor. Coordinates in
@@ -81,15 +82,21 @@ struct Tile{
  void fill(Key key,bool detail){
   if(!loaded){
    loaded=true;
-   roads=db.streets.load(key);
+   roads=highways::load(key);
    for(auto&f:roads){
     if(f.k==5&&f.p.size()>=3)parks.emplace_back(f,-1,max(u8(1),f.sub));
     if(f.k!=2||f.sub>9||(f.flags&64))continue;
     int type=f.sub|(f.flags&32?32:0)|(f.flags&16?16:0);
-    for(size_t j=1;j<f.p.size();j++)routes.push_back({flat(f.p[j-1]),flat(f.p[j]),f.a,type});
+    auto plan=highways::plan(f);
+    for(size_t j=1;j<f.p.size();j++){
+     float width=f.a;
+     if(plan)width+=.5f*(abs(plan->gain(j-1))+abs(plan->gain(j)));
+     routes.push_back({flat(f.p[j-1]),flat(f.p[j]),width,type});
+    }
    }
    auto source=db.blocks.load(key);
-   for(int i=0;i<int(source.size());i++)if(source[i].p.size()>2)blocks.emplace_back(source[i],i);
+   for(int i=0;i<int(source.size());i++)if(source[i].p.size()>2&&source[i].id!=highways::princeEdward)
+    blocks.emplace_back(source[i],i);
   }
   if(detail&&!footpaths){
    footpaths=true;

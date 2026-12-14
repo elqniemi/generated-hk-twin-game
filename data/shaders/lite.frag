@@ -39,6 +39,7 @@ void main(){
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
  }
+ if(M==39){frag=vec4(ledDisplay(uv,C,E,dist),0.);return;}
  if(M==59){
   vec2 q=abs(fract(uv+.5)-.5);
   vec2 pixel=max(fwidth(uv),vec2(.0001));

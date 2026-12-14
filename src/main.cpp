@@ -5,8 +5,10 @@
 #include <optional>
 
 struct Options {
- bool cityMap=false,viaMTR=false,floorPlan=false,itinerary=false,autoScale=false;
- string locate,waypoint,driveRoute,driveLead;
+ bool cityMap=false,viaMTR=false,viaSurface=false,floorPlan=false,itinerary=false,autoScale=false;
+ string locate,waypoint,driveRoute,driveLead,surfaceId;
+ int surfaceStop=1,surfaceTo=0;float surfaceTime=0;
+ Action surfaceAction=OPENSURFACE;
  std::optional<vec2> pin;
  float mapZoom=0;
  int samples=0,carView=0;bool temporal=true,driving=false;
@@ -53,6 +55,13 @@ struct Options {
    else if(opt=="--room")room=upper(value());
    else if(opt=="--find")find=value();
    else if(opt=="--directory")chooseDirectory=true;
+   else if(opt=="--surface")surfaceId=value();
+   else if(opt=="--surface-stop")surfaceStop=stoi(value());
+   else if(opt=="--surface-to")surfaceTo=stoi(value());
+   else if(opt=="--surface-ride")surfaceAction=RIDESURFACE;
+   else if(opt=="--surface-drive")surfaceAction=DRIVESURFACE;
+   else if(opt=="--surface-visit")surfaceAction=VISITSURFACE;
+   else if(opt=="--surface-time")surfaceTime=number();
    else if(opt=="--drive")driving=true;
    else if(opt=="--car-view")carView=clamp(stoi(value()),0,2);
    else if(opt=="--wheel")wheelTime=number();
@@ -88,6 +97,7 @@ struct Options {
    else if(opt=="--pin")pin=vec2{number(),number()};
    else if(opt=="--waypoint")waypoint=value();
    else if(opt=="--via-mtr")viaMTR=true;
+   else if(opt=="--via-surface")viaSurface=true;
    else if(opt=="--menu")menu=true;
    else if(opt=="--drone")drone=true;
    else if(opt=="--camcorder")lens=1;
@@ -105,16 +115,21 @@ const char* usage=R"(Harbour   香港
   --directory        Browse buildings, shops and street addresses
   --find NAME        Go to a matching interior, or use --street for outside
   --floor-plan    Inspect the current building or selected station
+  --surface ID        Tram / Light Rail / bus planner, e.g. lrt-761p-1
+  --surface-stop N [--surface-to N]   Select stops, numbered from 1
+  --surface-visit | --surface-ride | --surface-drive    Begin at this stop
+  --surface-time S    Advance a passenger ride by S seconds
   --drive-route ID    After discovery use cross-n, west-n, east-n, or -s
   --drive-lead KEYS   100 ms WASD samples before a driving capture
   --city-map [--locate NAME] [--map-zoom N]   Open the interactive city map
   --waypoint NAME [--via-mtr]    Follow a place, station, exit or street
-  --directions NAME [--via-mtr]  Preview the itinerary on the map
+  --directions NAME [--via-mtr | --via-surface]  Preview the itinerary on the map
   --pin X Z          Place a waypoint on the HK1980 game grid
   --drive [--car-view 0..2]    Start driving from --place macchina --enter
   --places           Open the illustrated destination browser
   --place CODE       macchina, mong-kok, braemar, lugard, harbour, mikiki, dragon,
-                     office, home, peak, cecil, summit, train, court, wheel, clock
+                     office, home, peak, cecil, summit, train, court, wheel, clock,
+                     lkf, times-square, temple-street, choi-hung
   --enter [--floor N]   Enter the building in front of the current position
   --room TYPE        Start inside a room on this floor, e.g. bedroom, kitchen
   --station MOK [--line TWL --platform 2 --branch TWL] [--street]
@@ -242,6 +257,29 @@ struct Harbour: Explore {
    player.place(pick->local(0,.43f),options.yaw.value_or(yawOf(-pick->n)));
    player.pitch=options.pitch.value_or(-.11f);
   }
+  if(!options.surfaceId.empty()){
+   int id=surface::index(options.surfaceId);
+   if(id<0)throw std::runtime_error("Unknown surface service "+options.surfaceId);
+   int n=int(surface::routes[id].stops.size());
+   int end=options.surfaceTo?options.surfaceTo:n;
+   if(options.surfaceStop<1||options.surfaceStop>=end||end>n)throw std::runtime_error("Invalid surface stop pair");
+   ui.services.select(id,options.surfaceStop-1,end-1);
+   if(options.surfaceAction==OPENSURFACE)ui.panel=SURFACE;
+   else if(!takeSurface(options.surfaceAction))throw std::runtime_error("Cannot visit selected stop");
+   if(surfaceDriver.active)surfaceDriver.view=options.carView;
+   if(surfaceRide.active){
+    float advance=options.surfaceTime;
+    auto&ride=surfaceRide;
+    if(advance<0||r.time+advance-ride.start>ride.line().stops[end-1].arrival+.75f)
+     throw std::runtime_error("Requested time is outside this ride");
+    r.time+=advance;rail.tick(advance);ride.follow(player,r.time);
+    for(int i=0;i<options.carView;i++)ride.cycle(player);
+    if(options.yaw)player.yaw=ride.heading+*options.yaw;
+    if(options.pitch)player.pitch=clamp(*options.pitch,-1.546f,1.546f);
+   }
+   ui.until=0;
+  }else if(options.surfaceAction!=OPENSURFACE||options.surfaceTime)
+   throw std::runtime_error("Surface service options require --surface ID");
   discover();
   if(options.driving||!options.driveRoute.empty()){
    bool started=false;
@@ -255,7 +293,7 @@ struct Harbour: Explore {
   if(!options.driveLead.empty()){
    // A roll-in uses the same 120 Hz physics and keyboard combinations as
    // the recorded portion, without spending render time on discarded frames.
-   if(!options.batch()||!drive.active||options.driveLead.size()>600||
+   if(!options.batch()||(!drive.active&&!surfaceDriver.active)||options.driveLead.size()>600||
       options.driveLead.find_first_not_of("123456789")!=string::npos)
     throw std::runtime_error("--drive-lead needs a capture and up to 600 driving key states");
    for(char key:options.driveLead){
@@ -296,6 +334,13 @@ struct Harbour: Explore {
     if(map.nav.active())map.frameRoute(ui.w,ui.h);
     if(options.mapZoom>0)map.zoom=options.mapZoom;
    }
+  }
+  if(options.viaSurface){
+   if(!options.itinerary||options.viaMTR)throw std::runtime_error("--via-surface requires --directions without --via-mtr");
+   if(ui.atlas.itinerary.connection){
+    ui.services.propose(ui.atlas.itinerary.connection);ui.panel=SURFACE;
+   }else if(options.batch())throw std::runtime_error("No direct tram, Light Rail or bus service near both ends of this trip");
+   else ui.notify("No direct tram, Light Rail or bus service for this trip");
   }
   if(options.menu)ui.panel=MENU;
   if(options.choosePlaces)ui.panel=PLACES;
@@ -339,7 +384,15 @@ struct Harbour: Explore {
  void panel(Panel p){
   if(ui.panel==ATLAS&&p!=ATLAS)r.releaseAtlasLayer();
   if(ui.panel==FLOORPLAN&&p!=FLOORPLAN)ui.indoorMap={};
-  if(p==ATLAS){
+  if(p==SURFACE){
+   ui.services.endSearch();ui.services.connection={};
+   if(surfaceDriver.active)ui.services.select(surfaceDriver.route,surfaceDriver.next);
+   else if(surfaceRide.active)ui.services.select(surfaceRide.route,surfaceRide.state.next,surfaceRide.destination);
+   else if(auto call=surfaceStop();call.valid()){
+    bool preferred=call.route==waitingFor.route&&call.stop==waitingFor.stop;
+    ui.services.select(call.route,call.stop,preferred?waitingTo:-1);
+   }
+  }else if(p==ATLAS){
    openAtlas();if(ui.panel==MAP){
     auto&map=ui.atlas;
     auto*exit=entrances.byName(ui.selected,ui.exitChoice);
@@ -363,9 +416,20 @@ struct Harbour: Explore {
  void act(Action a){
   switch(a){
    case NONE:break;
-   case RESUME:panel(PLAY);break;
+   case RESUME:
+    if(ui.panel==SURFACE&&ui.services.connection){
+     ui.services.connection={};ui.panel=ATLAS;pointerMode();acc=0;
+    }else panel(PLAY);
+    break;
    case OPENMAP:panel(MAP);break;
    case OPENATLAS:panel(ATLAS);break;
+   case OPENSURFACE:panel(SURFACE);break;
+   case ROUTESURFACE:
+    if(ui.atlas.itinerary.connection){panel(SURFACE);ui.services.propose(ui.atlas.itinerary.connection);}
+    break;
+   case WALKSURFACE:case VISITSURFACE:case RIDESURFACE:case DRIVESURFACE:
+    if(takeSurface(a))panel(PLAY);
+    break;
    case OPENPLAN:if(openFloorPlan())panel(FLOORPLAN);break;
    case CLOSEPLAN:{
     auto previous=ui.indoorMap.previous;
@@ -394,7 +458,7 @@ struct Harbour: Explore {
     }break;
    case SETNAV:case SETTRANSIT:
     if(ui.atlas.selected){setWaypoint(ui.atlas.selected,a==SETTRANSIT);panel(PLAY);}break;
-   case CLEARNAV:ui.atlas.nav.clear();guide={};endJourney(false);ui.notify("Waypoint removed");break;
+   case CLEARNAV:expectSurface();ui.atlas.nav.clear();guide={};endJourney(false);ui.notify("Waypoint removed");break;
    case CALLCAR:
     if(drive.active)park();else takeCar();
     panel(PLAY);break;
@@ -444,20 +508,23 @@ struct Harbour: Explore {
   for(auto j:v)if(db.stations[j].code==upper(ui.query)||upper(db.stations[j].en)==upper(ui.query)||db.stations[j].zh==ui.query)id=j;
   ui.choose(id,true);
  }
- bool searching()const{return ui.panel==ATLAS||ui.panel==MAP||ui.panel==FINDER;}
+ bool searching()const{
+  return ui.panel==ATLAS||ui.panel==MAP||ui.panel==FINDER||(ui.panel==SURFACE&&ui.services.finding);
+ }
  void searchChanged(){
   if(ui.panel==ATLAS){ui.atlas.editing=true;ui.atlas.search(ui.directory);}
   else if(ui.panel==FINDER)ui.directory.search();
+  else if(ui.panel==SURFACE)ui.services.search();
   else if(ui.panel==MAP)search();
  }
  void type(u32 c,bool refresh=true){
-  if((ui.panel==ATLAS||ui.panel==MAP||ui.panel==FINDER)&&c>=32&&c<0x110000){
+  if(searching()&&c>=32&&c<0x110000){
    if(suppressText&&int(c>='a'&&c<='z'?c-32:c)==suppressText){suppressText=0;return;}
    suppressText=0;
    if(ignoreL&&(c=='L'||c=='l')){ignoreL=false;return;}
    ignoreL=false;
    if(ignoreM&&(c=='M'||c=='m')){ignoreM=false;return;}
-   auto&dest=ui.panel==ATLAS?ui.atlas.query:ui.panel==FINDER?ui.directory.query:ui.query;
+   auto&dest=ui.panel==ATLAS?ui.atlas.query:ui.panel==FINDER?ui.directory.query:ui.panel==SURFACE?ui.services.query:ui.query;
    if(dest.size()>=96||c==127||(c>=0xd800&&c<=0xdfff))return;
    if(c<128)dest+=char(c);
    else if(c<2048){dest+=char(192|(c>>6));dest+=char(128|(c&63));}
@@ -486,6 +553,7 @@ struct Harbour: Explore {
     if(ui.panel==ATLAS){ui.atlas.query.clear();ui.atlas.selected={};ui.atlas.filter=CityMap::Discover;}
     if(ui.panel==MAP){ui.query.clear();ui.filter.clear();}
     if(ui.panel==FINDER)ui.directory.query.clear();
+    if(ui.panel==SURFACE)ui.services.query.clear();
     searchChanged();return;
    }
 #ifndef __EMSCRIPTEN__
@@ -502,6 +570,36 @@ struct Harbour: Explore {
   if(code==GLFW_KEY_F12&&!repeat){record.shooting=true;return;}
 #endif
   if(code==GLFW_KEY_F11&&!repeat){fullscreen();return;}
+  if(ui.panel==SURFACE){
+   auto&plan=ui.services;
+   if(plan.finding){
+    if(code==GLFW_KEY_ESCAPE)plan.endSearch();
+    else if(code==GLFW_KEY_ENTER&&!repeat){
+     if(plan.query.empty())plan.endSearch();else plan.chooseHit(plan.cursor);
+    }else if(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN)plan.moveHit(code==GLFW_KEY_UP?-1:1);
+    else if(code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)plan.moveHit(code==GLFW_KEY_PAGE_UP?-plan.serviceRows:plan.serviceRows);
+    else if(code==GLFW_KEY_TAB&&!repeat)plan.toggleEnd(!plan.choosingTo);
+    else if((code==GLFW_KEY_BACKSPACE||code==GLFW_KEY_DELETE)&&!plan.query.empty()){
+     auto&text=plan.query;
+     size_t i=text.size()-1;while(i>0&&(text[i]&192)==128)--i;
+     text.erase(code==GLFW_KEY_DELETE?0:i);plan.search();
+    }
+    return;
+   }
+   if(code==GLFW_KEY_F&&!repeat){plan.finding=true;suppressText=code;return;}
+   if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_Y)act(RESUME);
+   else if(code==GLFW_KEY_UP||code==GLFW_KEY_DOWN)plan.move(code==GLFW_KEY_UP?-1:1);
+   else if(code==GLFW_KEY_LEFT||code==GLFW_KEY_RIGHT)plan.change(code==GLFW_KEY_LEFT?-1:1);
+   else if(code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)plan.move(code==GLFW_KEY_PAGE_UP?-plan.visible:plan.visible);
+   else if(code>=GLFW_KEY_1&&code<=GLFW_KEY_4)plan.switchMode(code-GLFW_KEY_1);
+   else if(code==GLFW_KEY_TAB&&!repeat)plan.toggleEnd(!plan.choosingTo);
+   else if(code==GLFW_KEY_R&&!repeat)plan.reverse();
+   else if(code==GLFW_KEY_HOME)plan.nearMe(player.p,r.time);
+   else if(code==GLFW_KEY_ENTER&&!repeat)act(mods&GLFW_MOD_SHIFT?DRIVESURFACE:RIDESURFACE);
+   else if(code==GLFW_KEY_E&&!repeat)act(VISITSURFACE);
+   else if(code==GLFW_KEY_G&&!repeat)act(WALKSURFACE);
+   return;
+  }
   if(ui.panel==FLOORPLAN){
    auto&map=ui.indoorMap;
    if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_I)act(CLOSEPLAN);
@@ -517,6 +615,7 @@ struct Harbour: Explore {
    auto&map=ui.atlas;
    if(map.itinerary.open()){
     auto&plan=map.itinerary;
+    if(code==GLFW_KEY_Y&&!repeat){suppressText=code;act(plan.connection?ROUTESURFACE:OPENSURFACE);return;}
     if(code==GLFW_KEY_ESCAPE){plan.clear();return;}
     if(code==GLFW_KEY_ENTER&&!repeat){act(plan.train?SETTRANSIT:SETNAV);return;}
     if(code==GLFW_KEY_HOME){plan.selected=-1;map.frameRoute(ui.w,ui.h);return;}
@@ -571,7 +670,7 @@ struct Harbour: Explore {
    if(code==GLFW_KEY_ESCAPE||code==GLFW_KEY_P){panel(PLAY);return;}
    if(code==GLFW_KEY_M){ignoreM=true;panel(MAP);return;}
    if(code==GLFW_KEY_ENTER&&!repeat){act(VISIT);return;}
-   int delta=code==GLFW_KEY_LEFT?-1:code==GLFW_KEY_RIGHT?1:code==GLFW_KEY_DOWN?4:code==GLFW_KEY_UP?-4:0;
+   int delta=code==GLFW_KEY_LEFT?-1:code==GLFW_KEY_RIGHT?1:code==GLFW_KEY_DOWN?5:code==GLFW_KEY_UP?-5:0;
    ui.spot=(ui.spot+int(places.size())+delta)%int(places.size());return;
   }
   if(ui.panel==MAP){
@@ -601,6 +700,7 @@ struct Harbour: Explore {
    return;
   }
   if(ui.panel==MENU){
+   if(code==GLFW_KEY_Y&&!ui.editSeed){panel(SURFACE);return;}
    if(code==GLFW_KEY_ESCAPE)panel(PLAY);
    if(code==GLFW_KEY_ENTER&&!repeat)act(ui.editSeed?APPLY:RESUME);
    if(code==GLFW_KEY_BACKSPACE&&ui.editSeed&&!ui.seedInput.empty())ui.seedInput.pop_back();
@@ -609,6 +709,19 @@ struct Harbour: Explore {
   if(code==GLFW_KEY_LEFT_BRACKET)field(-2);
   if(code==GLFW_KEY_RIGHT_BRACKET)field(2);
   if(repeat)return;
+  if(surfaceActive()){
+   if(code==GLFW_KEY_C){
+    if(surfaceDriver.active)surfaceDriver.cycleView();else surfaceRide.cycle(player);
+    r.temporal.reset();return;
+   }
+   if(code==GLFW_KEY_U){leaveSurface();return;}
+   if(code==GLFW_KEY_R){
+    if(surfaceDriver.active){surfaceDriver.recover(player);r.temporal.reset();reload=true;}
+    else panel(SURFACE);
+    return;
+   }
+   if(code==GLFW_KEY_X||code==GLFW_KEY_I||code==GLFW_KEY_PAGE_UP||code==GLFW_KEY_PAGE_DOWN)return;
+  }
   if(drive.active){
    if(code==GLFW_KEY_C){drive.cycleView();r.temporal.reset();return;}
    if(code==GLFW_KEY_R){takeCar(true);return;}
@@ -622,6 +735,7 @@ struct Harbour: Explore {
    case GLFW_KEY_M:suppressText=code;panel(ATLAS);break;
    case GLFW_KEY_TAB:panel(ATLAS);break;
    case GLFW_KEY_K:suppressText=code;panel(MAP);break;
+   case GLFW_KEY_Y:panel(SURFACE);break;
    case GLFW_KEY_O:ui.atlas.northUp=!ui.atlas.northUp;ui.notify(ui.atlas.northUp?"Minimap   /   North up":"Minimap   /   Heading up");break;
    case GLFW_KEY_Z:ui.compass.range=(ui.compass.range+1)%3;ui.notify(ui.compass.range==1?"Minimap   /   Street":ui.compass.range?"Minimap   /   Close":"Minimap   /   District");break;
    case GLFW_KEY_P:panel(PLACES);break;
@@ -649,6 +763,7 @@ struct Harbour: Explore {
  }
  void look(vec2 delta){
   float gain=.00225f*view/66.f;
+  if(surfaceDriver.active){surfaceDriver.look(delta.x*gain,-delta.y*gain);return;}
   if(drive.active){drive.look(delta.x*gain,-delta.y*gain);return;}
   player.yaw+=delta.x*gain;player.pitch=clamp(player.pitch-delta.y*gain,-1.546f,1.546f);
  }
@@ -688,6 +803,7 @@ struct Harbour: Explore {
  void wheel(float amount){
   if(ui.panel==PLAY)field(-amount*2);
   if(ui.panel==MAP)ui.wheel(amount);
+  if(ui.panel==SURFACE&&amount)ui.services.scroll(amount,ui.mouse.x<surface::Planner::left);
   if(ui.panel==FLOORPLAN&&amount){
    int w,h;glfwGetWindowSize(win,&w,&h);
    ui.indoorMap.wheel(amount,pointer*vec2(ui.w/max(1,w),ui.h/max(1,h)),ui.w,ui.h);
@@ -734,6 +850,10 @@ struct Harbour: Explore {
    if(!options.batch()&&ui.panel==PLAY&&scaling.update(delta,r.ratio,r.quality))r.temporal.reset();
    r.resize(w,h);
   }else{r.sw=w;r.sh=h;}
+  if(ui.panel==SURFACE&&!options.batch()&&!surfaceActive()&&!drive.active&&!riding()&&!gondola.aboard()){
+   // The departure board advances with the same clock as street pickups.
+   r.time+=delta;rail.tick(delta);
+  }
   if(ui.panel==PLAY){
    auto in=input();
 #ifndef __EMSCRIPTEN__
@@ -757,6 +877,7 @@ struct Harbour: Explore {
 #endif
    trim();updateWaypoint(options.batch()?1.f/options.filmRate:delta);
    sound.motor.update(drive);
+   sound.transit.update(surfaceDriver,surfaceRide);
   }
 #ifndef __EMSCRIPTEN__
   // Sparse proof streams still run every physics step. The game loop owns
@@ -771,10 +892,10 @@ struct Harbour: Explore {
    int samples=still&&r.temporal.enabled&&r.quality>0&&r.lens==0?
      (options.samples?options.samples:r.quality==3?8:r.quality==2?4:2):1;
    r.temporal.total=samples;
-   r.temporal.shutter=riding()||gondola.aboard()?0.f:options.shutter;
+   r.temporal.shutter=riding()||surfaceActive()||gondola.aboard()?0.f:options.shutter;
    for(int pass=0;pass<samples;pass++){
     r.temporal.still=still?pass+1:0;
-    r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);}r.finish();
+    r.begin();if(rooms.active())rooms.draw(r);else{city.draw(r);drive.draw(r,city);surfaceDriver.draw(r,city);}r.finish();
    }
    pausedScene=r.temporal.active?r.temporal.colour[0]:r.scene;
   }else{

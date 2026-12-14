@@ -117,7 +117,7 @@ inline void ultraStreet(Mesh& m,const Feature& f,int i,const Edge& e,const Archi
   const auto& zones=frontage::transit();
   if(zones.hit(p,e.r,slot.w,0,1.78f,h)||zones.hit(p,e.r,slot.w,-1.73f,.23f,h,true))continue;
   retail::Shopfront bay(m,p,e.r,slot.w,h,slot.kind,slot.name,slot.id,2);
-  bay.identify(observed.count(slot.name)>0);
+  bay.identify(observed.count(slot.name)>0,t.street);
   ultra_street::dress(bay);
  }
 }

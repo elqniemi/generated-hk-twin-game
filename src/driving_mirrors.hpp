@@ -80,8 +80,9 @@ struct Mirrors {
   if(tunnel.depth()<12.f)for(auto&[key,tile]:city.tiles)if(dist(center(key),c.eye)<227.f){
    groups(tile->shells,high?109.f:76.f);groups(tile->roadsGeo,high?45.f:34.f);
    groups(tile->ground,high?78.f:58.f);groups(tile->bridges.elevated,53.f);
-   if(r.quality>1)groups(tile->fixtures,18.f);
+   if(r.quality>1){groups(tile->fixtures,18.f);groups(tile->posts.groups,18.f);}
   }
+  if(!city.debris.idx.empty()||!city.debris.boxes.empty())submit(city.debrisGPU);
   if(r.quality>1&&tunnel.depth()<12.f)for(auto&item:city.faces){
    auto&front=item.second.geo;
    if(front.visible(c,16.f))submit(front.gpu);
@@ -93,7 +94,13 @@ struct Mirrors {
   for(auto&car:nearby){
    vec3 p=.5f*(car.a+car.b);
    if(dot(p-c.eye,c.dir)<-1.f)continue;
-   mobility::roadAtTravel(moving,p,unit(car.b-car.a),car.type,car.id,max(21.f,dist(c.eye,p)),car.travel,0);
+   auto d=unit(car.b-car.a);
+   float range=max(21.f,dist(c.eye,p));
+   if(car.service>=0){
+    auto&line=surface::routes[car.service];
+    float steer=surface::isBus(line.kind)?dot(out(d),line.dir(car.travel+4.4f))*.71f:0;
+    surface::vehicle(moving,line,p,d,car.travel,range,0,car.doors,car.braking,false,steer);
+   }else mobility::roadAtTravel(moving,p,d,car.type,car.id,range,car.travel,0);
   }
   if(!moving.v.empty()||!moving.boxes.empty()){vehicles.upload(moving,GL_STREAM_DRAW);submit(vehicles);}
   glDepthMask(GL_FALSE);r.uniforms(r.sky);r.sky.set("invVP",c.inv);r.sky.set("eye",c.eye);

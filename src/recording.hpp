@@ -24,7 +24,8 @@ struct Recording {
  vec2 atlasFocus{};float atlasZoom=0;
  bool logging=false;
  vector<Input> track;
- std::ofstream pcm;
+ std::ofstream pcm,depth;
+ vector<float> z;
  vector<u8> pixels;
  bool shooting=false;
  bool active()const{return !track.empty();}
@@ -67,6 +68,10 @@ struct Recording {
    track.push_back(f);
   }
   if(track.empty())throw std::runtime_error("Empty control track");
+  if(const char*path=std::getenv("HARBOUR_FILM_DEPTH");path&&*path){
+   depth.open(path,std::ios::binary);
+   if(!depth)throw std::runtime_error("Could not write film depth");
+  }
   pcm.open(audio,std::ios::binary);
   if(!pcm)throw std::runtime_error("Could not write film audio");
   sound.enabled=!mute;sound.legacySeed=seed;sound.speech.load("data/sound.hk",db.stations);
@@ -139,6 +144,18 @@ struct Recording {
   pixels.resize(size_t(r.sw)*r.sh*4);
   glReadPixels(0,0,r.sw,r.sh,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
   std::cout.write(reinterpret_cast<const char*>(pixels.data()),pixels.size());
+  // Optional native-resolution Z pass for focus pulls and title holdouts.
+  // The lens near plane varies with flight altitude. Store it per frame
+  // with the bottom-up GL depth, so the compositor can reconstruct metres.
+  if(depth.is_open()){
+   z.resize(size_t(r.w)*r.h);
+   glBindFramebuffer(GL_READ_FRAMEBUFFER,r.fbo);
+   glReadPixels(0,0,r.w,r.h,GL_DEPTH_COMPONENT,GL_FLOAT,z.data());
+   glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+   depth.write(reinterpret_cast<const char*>(&r.cam.nearPlane),sizeof(float));
+   depth.write(reinterpret_cast<const char*>(z.data()),z.size()*sizeof(float));
+   if(!depth)throw std::runtime_error("Film depth stream closed");
+  }
   array<float,2*hk_sound::hz/24> block{};
   int count=hk_sound::hz/rate;
   sound.generate(block.data(),count);

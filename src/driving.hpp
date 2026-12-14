@@ -27,6 +27,10 @@ struct Driving : driving_detail::CarState {
  void walk(City&city,Walker&w,Controls in,float dt)const{
   vec3 before=w.p;int layer=w.mode;
   w.tick(city,in,dt);
+  if(!city.damage.moving.empty()||!city.damage.chips.empty()){
+   int count=max(1,int(ceil(dt*120.f)));
+   for(int i=0;i<count;i++)objects(city,dt/count);
+  }
   if(!parked||w.flying||w.p.y>p.y+1.06f||w.p.y<p.y-1.55f||dist(w.p,p)>2.85f)return;
   for(int i=0;i<3;i++){
    auto hit=driving_detail::footprint(p,forward(yaw),w.p,w.p,.23f);
@@ -38,6 +42,7 @@ struct Driving : driving_detail::CarState {
   w.p=before;w.mode=layer;
  }
  bool start(City&city,Walker&w,float time=0){
+  streets.damage=&city.damage;
   if(active)return true;
   if(near(w.p)){
    streets.collect(p);streets.traffic(p,time);
@@ -55,6 +60,7 @@ struct Driving : driving_detail::CarState {
   activate(w,q,yawOf(b.direction(at)),true,time);
  }
  bool reset(City&city,Walker&w,float time=0){
+  streets.damage=&city.damage;
   if(!active)return false;
   auto t=road_tunnels::locate(p);
   if(deck&&t.level(p)){
@@ -98,7 +104,7 @@ struct Driving : driving_detail::CarState {
     q.y=height;
     bool blocked=false;
     for(auto*a:streets.walls)
-     if(a->low<q.y+1.65f&&a->high>q.y+.25f&&dist(q,foot(q,a->a,a->b))<a->radius+.26f)blocked=true;
+     if(!streets.removed(*a)&&a->low<q.y+1.65f&&a->high>q.y+.25f&&dist(q,foot(q,a->a,a->b))<a->radius+.26f)blocked=true;
     for(auto&c:streets.cars)
      if(abs(c.a.y-q.y)<1.76f&&dist(q,foot(q,c.a,c.b))<c.radius+.48f)blocked=true;
     if(blocked||atEntrance(city,q))break;
@@ -116,6 +122,7 @@ struct Driving : driving_detail::CarState {
  }
  void tick(City&city,Walker&w,Controls in,float dt,float time=-1,float rain=0){
   if(!active||!(dt>0))return;
+  streets.damage=&city.damage;
   dt=min(dt,.25f);
   clock=time<0?clock+dt:time;
   int steps=max(1,int(ceil(dt*120.f-.00001f)));
@@ -132,6 +139,7 @@ struct Driving : driving_detail::CarState {
    tunnelCover=deck&&tube.level(p)?smoothstep(-2.f,18.f,tube.depth()):0.f;
    dynamics(in,h,clamp(rain,0.f,1.f)*(1.f-tunnelCover));
    advance(city,prior,h);
+   clatter=max(clatter*exp(-h*8.f),objects(city,h));
    suspensionAt(streets,h);chase(h);
    auto dir=forward(yaw);
    skids.tick(p-dir*rear,dir,h,deck||rough>.5f?0.f:slip*(1.f-.78f*clamp(rain,0.f,1.f)));
@@ -244,7 +252,10 @@ private:
   if(active){streets.collect(p);streets.traffic(p,time);}
   return false;
  }
- void advance(const City&city,float prior,float dt){
+ float objects(City&city,float dt)const{
+  return streets.objects(city.damage,dt,p,forward(yaw),velocity());
+ }
+ void advance(City&city,float prior,float dt){
   vec3 v=velocity(),dir=forward(yaw);
   // Preserve displacement below one float ULP at the edge of the city.
   vec3 delta=v*dt+residual,q=p+delta;
@@ -281,19 +292,33 @@ private:
    if(!valid(q,floor)){speed=lateral=yawRate=0;yaw=prior;return;}
   }
   q.y=floor.height;
-  for(int i=0;i<3;i++){
+  for(int i=0,broken=0;i<3;){
    auto hit=streets.contact(q,dir,0,true,floor.deck);
    if(hit.depth<=0)break;
    vec3 n=hit.normal;
    float strike=min(0.f,dot(v-hit.velocity,n));
    impact=max(impact,min(1.f,-strike/13.f));
+   if(hit.post&&-strike>=hit.post->threshold()&&broken<6){
+    auto&item=*hit.post;
+    driving_detail::breakPost(city.damage,item,q,v,n,-strike);
+    clatter=max(clatter,min(1.f,.26f-strike*.05f));
+    // A breakaway mounting absorbs only part of the closing impulse.
+    // The remaining speed carries the car through the cleared footprint.
+    float loss=item.kind==streets::Bin?.045f:item.kind==streets::Fence?.127f:item.kind==streets::NamePlate?.093f:.19f;
+    vec3 impulse=n*(-strike*loss);
+    v+=impulse;
+    yawRate+=clamp(dot(out(horiz(item.p-q)),impulse)*.075f,-.35f,.35f);
+    impact=max(impact,min(1.f,.23f-strike*.055f));
+    ++broken;
+    continue;
+   }
    float bounce=strike<-3.f?.11f:0.f;
    v-=n*strike*(1.f+bounce);
    v*=max(.72f,1.f+.014f*strike);
    q+=n*(min(hit.depth,.53f)+.003f);
    residual={};
    floor=streets.support(q,dir,deck);
-   if(!valid(q,floor)||i==2){
+   if(!valid(q,floor)||++i==3){
     speed=lateral=yawRate=0;yaw=prior;return;
    }
    q.y=floor.height;

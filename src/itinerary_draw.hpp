@@ -42,7 +42,7 @@ inline Action CityMap::directionsPanel(Canvas&c,const Railway&rail,bool driving,
  }
  c.text(x+1,151,15.5f,sheet.summary,paper,area);
  c.rect(x,172,area,1,0x305064);
- sheet.visible=max(1,int((h-270)/54));sheet.scroll(0);
+ sheet.visible=max(1,int((h-(sheet.connection?337:270))/54));sheet.scroll(0);
  int n=int(sheet.steps.size());
  float y=183;
  for(int j=sheet.first;j<n&&j<sheet.first+sheet.visible;++j,y+=54){
@@ -67,6 +67,19 @@ inline Action CityMap::directionsPanel(Canvas&c,const Railway&rail,bool driving,
  if(n>sheet.visible){
   float bar=sheet.visible*54.f;
   c.rect(left-3,183+sheet.first*bar/n,2,bar*sheet.visible/n,0x608896,.92f);
+ }
+ if(sheet.connection){
+  auto&offer=sheet.connection;
+  auto&line=surface::routes[offer.route];
+  float y=h-142;
+  bool hot=c.hover(x-5,y,area+10,56);
+  c.round(x-5,y,area+10,56,7,hot?0x285161:0x1e3949);
+  c.text(x+7,y+17,15.5f,string(surface::mode(line.kind))+"   "+line.code,mint,area-91);
+  c.text(x+area-6,y+17,14,c.touch?"View  →":"View   Y",amber,72,1);
+  c.text(x+7,y+39,13.4f,wayfinding::distanceText(offer.approach.metres+offer.onward.metres)+
+   " walk    ·    "+to_string(offer.to-offer.from)+(offer.to-offer.from==1?" stop":" stops")+
+   "    ·    "+wayfinding::timeText(line.stops[offer.to].arrival-line.stops[offer.from].departure)+" ride",silver,area-14);
+  if(hot&&c.click)return ROUTESURFACE;
  }
  c.rect(x,h-77,area,1,0x2e414e);
  c.text(x,h-48,13.2f,"Select a step to locate it",silver,area-75);

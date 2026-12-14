@@ -116,6 +116,7 @@ void main(){
    if(abs(dot(l,r))<t.x&&abs(dot(l,vec2(-r.y,r.x)))<t.y&&P.y>t.z&&P.y<t.w)discard;
   }
  }
+ if(M==39){frag=vec4(ledDisplay(uv,C,E,dist),0.);return;}
  if(M==61){
   float t=clamp(uv.y,0.,1.);
   float a=abs(uv.x)/(.38+.62*t);
@@ -267,7 +268,7 @@ void main(){
   float variant=hash(floor(C.xy*255.)+seed);
   vec2 pane=uv+vec2(floor(C.r*175.),floor(C.b*245.));
   float k=hash(floor(pane)+seed);
-  float isGlass=step(C.r,C.b);
+  float isGlass=abs(E)>.5?step(0.,E):step(C.r,C.b);
   float slice=hash(vec2(floor(pane.x*.5),variant));
   windowsAtNight=occupiedFloors(pane,variant*545.,isGlass)*(.46+.35*variant)*(1.-day)*(1.-day);
   float stripes=seam(vec2(pane.x*.3333,pane.y),.042);

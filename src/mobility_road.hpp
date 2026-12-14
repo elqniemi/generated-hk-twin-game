@@ -1,6 +1,14 @@
 #pragma once
 namespace mobility {
 namespace detail {
+// A scheduled service overrides the generic traffic livery and blind.
+struct BusService {
+ const string&code;
+ const string&destination;
+ const string&zh;
+ float doors;
+ bool cab;
+};
 struct Vehicle:Frame {
  u32 id;
  int lod;
@@ -201,7 +209,7 @@ struct Vehicle:Frame {
  // Lower side panels between the two end caps. Upper edge is continuous
  // across the wheel openings, including on the three-axle double decker.
  void arches(float s,float w,float half,float top,float bottom,Paint body,
-             float radius,float depth,std::initializer_list<float> axles){
+             float radius,float depth,std::initializer_list<float> axles,bool entrances=false){
   float left=-half;
   vec3 n=r*s;
   auto panel=[&](float a,float b){
@@ -215,7 +223,10 @@ struct Vehicle:Frame {
    if(z>0&&abs(steer)>.01f)
     start.rotate(m,pt(s*(w-depth*.53f),radius,z),mat3(rotate(mat4(1),-steer,Y)));
    if(!lod)continue;
-   panel(left,z-radiusWell);
+   if(entrances&&z>0){
+    float stop=w<1.1f?1.041f:.75f,span=w<1.1f?.467f:.643f;
+    panel(left,stop-span);panel(stop+span,z-radiusWell);
+   }else panel(left,z-radiusWell);
    left=z+radiusWell;
    int cuts=lod==3?12:lod==2?8:6;
    vec3 path[15];
@@ -239,11 +250,14 @@ struct Vehicle:Frame {
     strip(a+n*.012f,a+v*.028f+n*.002f,n,n,body,i==0);
    }
   }
-  if(lod)panel(left,half);
+  if(lod){
+   if(entrances&&w>1.1f){panel(left,half-1.339f);panel(half-.053f,half);}
+   else panel(left,half);
+  }
   else side(s,w-depth*.2f,(top+bottom)*.5f,0,2*half,top-bottom,body);
  }
  void sedan(bool taxi);
- void bus(bool mini);
+ void bus(bool mini,const BusService*service=nullptr);
 };
 
 inline void Vehicle::sedan(bool taxi){
@@ -510,13 +524,14 @@ inline void Vehicle::sedan(bool taxi){
  }
 }
 
-inline void Vehicle::bus(bool mini){
+inline void Vehicle::bus(bool mini,const BusService*service){
  RNG rng(id);
  float w=mini?1.012f:1.235f,l=mini?3.47f:5.56f,h=mini?2.64f:4.334f;
  float k=mini?.214f:.262f,face=w-k,half=l-k;
  float rad=mini?.36f:.489f,bottom=mini?.253f:.22f,low=mini?1.124f:1.116f;
  float header=mini?2.043f:2.156f,ceiling=mini?2.45f:4.145f;
  int scheme=rng.i(4);
+ if(service)scheme=mini?1:0;
  Paint body(mini?0xffedc6:scheme==0?0xd31e28:scheme==1?0xf9cb41:scheme==2?0xd6b77c:0xedebe1,METAL);
  Paint stripe(mini?(scheme==0?0xc62122:0x16864e):scheme==0?0x321f33:scheme==1?0x175eae:0x87232e,METAL);
  Paint roof=mini?stripe:Paint(0xe4e4dc,METAL);
@@ -527,9 +542,13 @@ inline void Vehicle::bus(bool mini){
   {"1A","尖沙咀","TSIM SHA TSUI"},{"6","九龍城","KOWLOON CITY"},{"104","中環","CENTRAL"},
   {"2","旺角","MONG KOK"},{"112","銅鑼灣","CAUSEWAY BAY"},{"15","中環碼頭","CENTRAL PIERS"}};
  auto sign=rng.pick(routes);
+ if(service)sign={service->code.c_str(),service->zh.c_str(),service->destination.c_str()};
  auto destination=[&](vec3 at,vec3 axis,float span,float height,bool english){
   Paint led(0xffa937,LABEL,1.19f);
   m.text(at-axis*(span*.34f),axis,Y,height*.86f,sign.number,led,span*.264f);
+  if(!*sign.place){
+   m.text(at+axis*(span*.139f),axis,Y,height*.65f,sign.en,led,span*.61f);return;
+  }
   m.text(at+axis*(span*.139f)+Y*(english?.133f*height:0),axis,Y,height*(english?.585f:.779f),sign.place,led,span*.61f);
   if(english)m.text(at+axis*(span*.139f)-Y*(height*.281f),axis,Y,height*.28f,sign.en,led,span*.601f);
  };
@@ -540,7 +559,11 @@ inline void Vehicle::bus(bool mini){
    vec3 dy=Y*(b-a);
    float z=l-inset,x=w-inset;
    if(sideWalls){
-    if(transparent&&clear)m.pane(pt(s*x,(a+b)*.5f,0),f*(2*s*half),dy,pane);
+    if(transparent&&clear&&service&&s<0&&a==low){
+     auto bay=[&](float start,float end){m.pane(pt(-x,(a+b)*.5f,(start+end)*.5f),-f*(end-start),dy,pane);};
+     if(mini){bay(-half,.574f);bay(1.508f,half);}
+     else{bay(-half,.107f);bay(1.393f,half-1.339f);bay(half-.053f,half);}
+    }else if(transparent&&clear)m.pane(pt(s*x,(a+b)*.5f,0),f*(2*s*half),dy,pane);
     else side(s,x,(a+b)*.5f,0,2*half,b-a,paint);
    }
    if(transparent&&s>0&&lod){
@@ -581,8 +604,9 @@ inline void Vehicle::bus(bool mini){
  };
  box(0,.438f,0,w*2-.68f,.39f,half*2,trim);
  for(float s:sides){
-  if(mini)arches(s,w,half,low,bottom,body,rad,.243f,{-1.817f,2.025f});
-  else arches(s,w,half,low,bottom,body,rad,.295f,{-3.739f,-2.36f,3.073f});
+  bool entrances=service&&s<0&&clear;
+  if(mini)arches(s,w,half,low,bottom,body,rad,.243f,{-1.817f,2.025f},entrances);
+  else arches(s,w,half,low,bottom,body,rad,.295f,{-3.739f,-2.36f,3.073f},entrances);
  }
  band(bottom,low,body,false,false);
  band(low,header,glass,true);
@@ -671,8 +695,13 @@ inline void Vehicle::bus(bool mini){
    if(lod)side(s,x+.004f,mini?.472f:.489f,(a+b)*.5f,b-a,.017f,steel);
   };
   float gap=1.12f*rad;
-  if(mini){skirt(-half,-1.817f-gap);skirt(-1.817f+gap,2.025f-gap);skirt(2.025f+gap,half);}
-  else{skirt(-half,-3.739f-gap);skirt(-2.36f+gap,3.073f-gap);skirt(3.073f+gap,half);}
+  bool entrances=service&&s<0&&clear;
+  if(mini){skirt(-half,-1.817f-gap);skirt(-1.817f+gap,entrances?.574f:2.025f-gap);skirt(2.025f+gap,half);}
+  else{
+   skirt(-half,-3.739f-gap);
+   if(entrances){skirt(-2.36f+gap,.107f);skirt(1.393f,3.073f-gap);skirt(3.073f+gap,half-1.339f);}
+   else{skirt(-2.36f+gap,3.073f-gap);skirt(3.073f+gap,half);}
+  }
   if(!mini)side(s,x,2.32f,0,2*half,.09f,stripe);
   for(int deck=0;deck<(mini?1:2);deck++){
    float floor=deck?2.359f:mini?.555f:.395f;
@@ -681,6 +710,7 @@ inline void Vehicle::bus(bool mini){
     int bays=mini?5:8;
     for(int i=0;i<=bays;i++){
      float z=mix(-half,half,float(i)/bays);
+     if(entrances&&!deck&&(abs(z-(mini?1.041f:.75f))<(mini?.47f:.65f)||(!mini&&z>half-1.34f&&i!=bays)))continue;
      if(clear)box(s*(w-.016f),(lo+hi)*.5f,z,.068f,hi-lo,.077f,trim);
      else side(s,w+.012f,(lo+hi)*.5f,z,.091f,hi-lo,trim);
     }
@@ -695,7 +725,7 @@ inline void Vehicle::bus(bool mini){
     box(0,hi+.038f,0,2*w-.11f,.076f,2*half,0xc7c8bb);
    }
    box(s*.577f,hi-.035f,0,.08f,.041f,half*1.91f,warm);
-   box(s*(w-.091f),lo-.082f,0,.094f,.164f,2*half,0x36393e);
+   if(!entrances||deck)box(s*(w-.091f),lo-.082f,0,.094f,.164f,2*half,0x36393e);
    // Upper deck rows have a central aisle. Leave the left door wells,
    // driver, and the forward stairwell unoccupied on the lower deck.
    int rows=mini?6:12;
@@ -762,6 +792,21 @@ inline void Vehicle::bus(bool mini){
  for(int i=0;i<(mini?1:2);i++){
   float z=mini?1.041f:i?.75f:half-.696f;
   float span=mini?.934f:1.286f,x=w+.036f;
+  if(service&&clear){
+   float floor=mini?.555f:.395f,open=service->doors;
+   box(-w+.064f,floor-.053f,z,.234f,.106f,span,0xfabe22);
+   for(float j:sides){
+    box(-w,1.2f,z+j*span*.5f,.069f,header-.176f,.056f,trim);
+    box(-w+.116f,1.3f,z+j*span*.49f,.043f,1.3f,.043f,0xffb323);
+    // Two folding leaves retract against each jamb.
+    float width=span*(.5f-.429f*open),at=z+j*(span-width)*.5f;
+    box(-x,.64f,at,.042f,.77f,width,trim);
+    m.pane(pt(-x,(1+header)*.5f,at),-f*width,Y*(header-1),pane);
+    for(float a:sides)box(-x,1.536f,at+a*(width-.032f)*.5f,.055f,header-1,.035f,trim);
+    if(open<.4f)side(-1,x+.025f,.714f,at,width*.76f,.517f,glass);
+   }
+   continue;
+  }
   side(-1,x,.709f,z,span,low-.206f,trim);
   for(float s:sides){
    box(-x,1.2f,z+s*span*.485f,.07f,header-.176f,.063f,trim);
@@ -778,11 +823,12 @@ inline void Vehicle::bus(bool mini){
  }
  if(clear){
   float y=mini?1.633f:1.592f;
-  box(.484f,y-.427f,l-.368f,.812f,.243f,.601f,0x333333);
+  if(service&&service->cab)box(.484f,y-.515f,l-.231f,.824f,.327f,.427f,0x333333);
+  else box(.484f,y-.427f,l-.368f,.812f,.243f,.601f,0x333333);
   box(.484f,y-.211f,l-1.21f,.536f,.746f,.138f,chair);
-  occupant(.484f,y,l-.982f,id,true);
+  if(!service||!service->cab)occupant(.484f,y,l-.982f,id,true);
   box(.014f,y-.364f,l-1.059f,.041f,1.802f,.041f,0xefaf14);
-  m.tube(pt(.484f,y-.297f,l-.481f),pt(.484f,y-.278f,l-.445f),.183f,.183f,trim,10,false);
+  if(!service||!service->cab)m.tube(pt(.484f,y-.297f,l-.481f),pt(.484f,y-.278f,l-.445f),.183f,.183f,trim,10,false);
   if(!mini)m.bar(pt(-face,2.91f,l-.124f),pt(face,2.91f,l-.124f),.044f,.054f,steel);
  }
 }

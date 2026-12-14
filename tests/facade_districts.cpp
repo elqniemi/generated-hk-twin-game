@@ -1,0 +1,306 @@
+#include "facade.hpp"
+#include "skyline.hpp"
+
+namespace {
+void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+
+Feature building(vec2 centre){
+ static const Feature sample=db.blocks.load({3,-1}).at(0);
+ auto f=sample;
+ f.id=0x65bf00a2u;f.k=1;f.sub=0;f.a=6;f.b=45;f.flags=12;
+ f.name.clear();f.shops.clear();f.p.clear();
+ for(auto d:{vec2(12,9),vec2(-12,9),vec2(-12,-9),vec2(12,-9)})
+  f.p.push_back(xyz(centre+d,4));
+ return f;
+}
+
+void geography(){
+ using namespace townscape;
+ require(&paletteAt({550,-104})==&mongKok && &paletteAt({383,-665})==&mongKok,"Mong Kok trading streets");
+ require(&paletteAt({-209,-1235})==&shamShuiPo && &paletteAt({558,980})==&yauMaTei,"old Kowloon");
+ require(&paletteAt({-2317,3640})==&western && &paletteAt({891,4531})==&wanChai,"Island colours");
+ require(&paletteAt({-679,4028})==&central && &paletteAt({2080,4327})==&causeway,"business centres");
+ require(&paletteAt({6293,682})==&kwunTong && &paletteAt({-13285,-14115})==&yuenLong,"east Kowloon and Yuen Long");
+ require(&paletteAt({2395,-7069})==&shaTin && &paletteAt({-19750,-8354})==&tuenMun,"rail towns");
+ require(&paletteAt({-26524,8389})==&islands && &paletteAt({10917,-16938})==&village,"outlying communities");
+ std::set<int> skins,screens;
+ std::set<u32> colours;
+ auto f=building({550,-104});
+ for(int j=0;j<320;j++){
+  f.id=hash32(8743u+j);
+  Architecture a(f);
+  require(a.street==Neon,"building jitter lost district core");
+  auto shifted=f;
+  std::rotate(shifted.p.begin(),shifted.p.begin()+1,shifted.p.end());
+  shifted.p.front().y=1;
+  Finish same(shifted);
+  require(a.paint==same.paint&&a.accent==same.accent&&a.skin==same.skin&&a.screen==same.screen,
+          "changing street class or first edge moved district");
+  skins.insert(a.skin);screens.insert(a.screen);colours.insert(Paint(a.paint).pack());
+ }
+ require(skins.size()==Piers+1&&screens.size()==Lantern+1&&colours.size()>180,"repetitive infill");
+ auto baseline=Finish(f);
+ u32 old=seed;seed=2591;
+ auto other=Finish(f);
+ seed=old;
+ require(baseline.paint!=other.paint&&baseline.street==other.street&&baseline.paint==Finish(f).paint,
+         "seed restoration or district drift");
+ f.name="School";Architecture school(f);
+ require(school.publicUse&&school.balcony==0&&school.street==Local,"domestic fittings in school");
+ f.sub=2;f.name="海港城";Architecture mall(f);
+ require(mall.gallery&&mall.screen==Grid&&mall.street==Boutique,"mall gained market fittings");
+}
+
+void cladding(){
+ using namespace townscape;
+ auto f=building({-2317,3640});
+ Architecture t(f);
+ Edge e(f,0,t);
+ for(int j=Plain;j<=Piers;j++){
+  t.skin=Skin(j);
+  Mesh close,distant,upper;
+  frontage::flats(close,e,t,e.podium,false);
+  frontage::flats(distant,e,t,e.podium,true);
+  require(distant.v.size()==4&&distant.boxes.empty(),"distant apartment wall subdivided");
+  for(int i=0;i<4;i++){
+   auto uv=distant.v[i].uv;
+   require(uv==close.v[i].uv&&int(floor((uv.x-64.f)/128.f))==j,"unstable skin number");
+  }
+  frontage::upperBay(upper,e,t,at(e.center,e.podium),e.w/frontage::modules(e,t),(e.top-e.podium)/e.levels,
+                     2,3,.375f,false);
+  require(upper.v.at(3).uv==close.v.at(3).uv+vec2(.5f,0),"upper bay uses different skin");
+ }
+ f.sub=1;t=Architecture(f);e=Edge(f,0,t);
+ std::set<size_t> variants;
+ for(int j=Grid;j<=Lantern;j++){
+  t.screen=Screen(j);
+  Mesh far,near;
+  frontage::tower(near,e,t,e.podium,false);frontage::tower(far,e,t,e.podium,true);
+  require(far.v.size()<=near.v.size()&&far.boxes.empty(),"distant curtain wall grew heavy trim");
+  variants.insert(near.v.size());
+  for(auto& v:near.v)require(v.pos.y>=e.podium-.001f&&v.pos.y<=e.top+.001f,"fin crosses roof or lintel");
+ }
+ require(variants.size()>=4,"window profiles lack structural variation");
+ for(int style:{0,1}){
+  f.sub=style;t=Architecture(f);Mesh far;
+  Skyline::block(far,f,2);
+  bool found=false;
+  for(const auto& v:far.v)if(v.emit!=0){
+   require(v.color==Paint(t.paint,45).pack()&&v.emit==(style?1.f:-1.f),"distant tint or glazing type");
+   found=true;
+  }
+  require(found,"skyline walls missing");
+ }
+}
+
+void wings(){
+ auto f=building({550,-104});Architecture t(f);Edge e(f,0,t);
+ e.shop=true;
+ float floor=(e.top-e.podium)/e.levels;
+ int singles=0,pairs=0;
+ for(int j=0;j<90;j++){
+  e.id=hash32(j);
+  t.skin=townscape::Skin((j%5)+1);
+  int count=frontage::modules(e,t);
+  frontage::Wings wings(e,t,count);
+  require(!frontage::Wings(e,t,count,true).span,"extra projections on low quality");
+  if(!wings.span)continue;
+  require(floor*wings.first>=10.399f,"projection intersects a sign");
+  bool paired=wings.start[1]>=0;
+  if(paired)pairs++;else singles++;
+  int occupied=0;
+  for(int i=0;i<count;i++)occupied+=wings.contains(i);
+  require(occupied==wings.span*(paired?2:1),"overlapping or clipped projections");
+  Mesh shell;
+  vec2 origin=frontage::phase(e.id)+frontage::flatOrigin(t);
+  wings.build(shell,e,t,count,origin);
+  for(const auto& v:shell.v){
+   auto p=v.pos-e.center;
+   require(p.y>=e.podium-0.002f+floor*wings.first&&p.y<=e.top+.002f,"projection vertical extent");
+   require(abs(dot(p,e.r))<=e.w*.5f+.002f&&dot(p,e.n)<=1.31f,"projection horizontal extent");
+   if((v.color>>24)==WINDOWS){
+    float x=dot(p,e.r)/e.w+.5f,y=(e.top-p.y)/floor;
+    require(length(v.uv-origin-vec2(x*count,y)*.25f)<.001f,"projecting room phase misaligned");
+   }
+  }
+ }
+ require(singles>5&&pairs>5,"missing single or paired projections");
+}
+
+void fittings(){
+ Mesh glass,hood,coarse;
+ frontage::BayFinish finish{0,false,false,false,townscape::Loggia,rgb(0x337760)};
+ frontage::balcony(glass,{},X,3.2f,vec3(.8f),false,11,finish);
+ require(std::any_of(glass.v.begin(),glass.v.end(),[](auto&v){return (v.color>>24)==RAILGLASS;}),
+         "loggia lost glass guard");
+ frontage::windowHood(hood,Y*2.35f,X,2.52f,finish.accent,true,71);
+ frontage::windowHood(coarse,Y*2.35f,X,2.52f,finish.accent,false,71);
+ require(!hood.boxes.empty()&&coarse.boxes.empty()&&hood.v.size()==coarse.v.size(),"awning detail level");
+ for(size_t i=0;i<hood.v.size();i++){
+  auto p=hood.v[i].pos;
+  require(p==coarse.v[i].pos&&p.z>=-.001f&&p.z<.7f&&p.y>1.8f&&abs(p.x)<=1.261f,"awning bounds or drift");
+ }
+}
+
+void workplaces(){
+ using frontage::Workplace;
+ auto f=building({6293,682});
+ f.sub=3;
+ auto use=[&](){
+  Architecture t(f);
+  return frontage::workplace(f,t.publicUse,t.street);
+ };
+ f.name="工業大廈|Industrial Building";
+ require(use()==Workplace::Factory,"factory classified as blank wall");
+ Architecture t(f);Edge e(f,0,t);
+ e.g=e.base;
+ Mesh near,far;
+ frontage::workElevation(near,f,e,t,use(),false,true);
+ frontage::workElevation(far,f,e,t,use(),true,true);
+ require(far.v.size()==8&&far.boxes.empty(),"costly distant factory");
+ require(std::any_of(near.v.begin(),near.v.end(),[](auto&v){return (v.color>>24)==LABEL;}),"factory name missing");
+ for(const auto& v:near.v)require(v.pos.y<=e.top+.001f&&v.pos.y>=e.g-.001f,"factory crossed survey height");
+ f.name="學校|School";
+ require(use()==Workplace::School,"missing school gallery");
+ Mesh school;frontage::workElevation(school,f,e,t,use(),false,true);
+ require(school.boxes.empty(),"loading bay appeared on school");
+ f.name="Church";
+ require(use()==Workplace::Plain,"church became factory");
+ f.name.clear();f.b=f.a+4;
+ require(use()==Workplace::Plain,"small shed gained upper storeys");
+}
+
+void roofPads(){
+ auto f=building({550,-104});
+ roofs::Plant plant(f);
+ require(!plant.pads.empty(),"test roof has no clearance");
+ for(float radius:{3.14f,4.2f,7.7f})for(bool close:{true,false}){
+  auto pad=plant.pads.front();pad.space=radius;
+  Mesh m;
+  plant.collector(m,pad,close);
+  plant.terrace(m,pad,vec3(.6f),close);
+  plant.roofScreen(m,pad,vec3(.5f),close);
+  auto inside=[&](vec3 p){
+   require(dist(p,pad.p)<radius&&p.y>=pad.p.y-.001f&&p.y<=pad.p.y+3.1f,"roof detail left its pad");
+  };
+  for(auto&v:m.v)inside(v.pos);
+  for(auto&box:m.boxes)for(float x:{-.5f,.5f})for(float y:{-.5f,.5f})for(float z:{-.5f,.5f})
+   inside(box.center+box.r*x+box.u*y+box.n*z);
+ }
+}
+
+void signs(){
+ using namespace retail;
+ for(int j=0;j<96;j++){
+  Mesh complete,coarse;
+  float height=3.38f+(j%17)*.41f;
+  auto blade=[&](Mesh& m,bool near){
+   mountedBlade(m,{},X,j%2?"大藥房":"Restaurant",{0x192258,0xffdca2},hash32(j),height,1.174f,true,near,false,true);
+  };
+  blade(complete,true);blade(coarse,false);
+  auto bounds=[&](vec3 p,vec3 half){
+   require(abs(p.x)+half.x<=.1951f&&p.z+half.z<=4.281f,"projecting sign left clearance box");
+   require(p.y-half.y>=-.001f&&p.y+half.y<=height+.001f,"sign left storey");
+  };
+  for(auto& v:complete.v)bounds(v.pos,vec3(0));
+  for(auto& box:complete.boxes)bounds(box.center,(abs(box.r)+abs(box.u)+abs(box.n))*.5f);
+  require(!complete.lights.empty()&&complete.lights[0].p==coarse.lights.at(0).p,"light moved across LOD");
+  require(coarse.boxes.size()<complete.boxes.size(),"missing truss detail level");
+ }
+ auto f=building({550,-104});Architecture t(f);Edge e(f,0,t);
+ int neon=0,local=0;
+ for(int j=0;j<64;j++){
+  e.id=hash32(j);
+  t.street=townscape::Neon;auto a=layout(f,0,e,t);
+  t.street=townscape::Local;auto b=layout(f,0,e,t);
+  require(a.size()==b.size(),"sign style changed tenant count");
+  for(size_t k=0;k<a.size();k++){
+   require(a[k].x==b[k].x&&a[k].w==b[k].w&&a[k].kind==b[k].kind&&a[k].name==b[k].name,"sign displaced shop");
+   neon+=a[k].project;local+=b[k].project;
+  }
+ }
+ require(neon>local*1.5f,"Mong Kok lost sign density");
+ Mesh roadside;
+ auto p=db.floorPoint({550,0,-104});
+ Shopfront shortBay(roadside,p,X,4.f,3.01f,Grocery,"大藥房",11,2);
+ shortBay.identify(true,townscape::Neon);shortBay.fascia(true);
+ int overhang=0;
+ for(const auto& v:roadside.v)if(v.pos.z>p.z+2.42f){
+  require(v.pos.y>=db.ground(v.pos)+4.8f,"projecting tray too low for a double-decker");
+  ++overhang;
+ }
+ require(overhang>0,"tall blade missing over short shop");
+ for(auto district:{townscape::Neon,townscape::Market,townscape::Workshop}){
+  Mesh low;
+  Shopfront shallow(low,p,X,4.f,2.9f,Grocery,"Restaurant",11,2);
+  shallow.above=2.4f;shallow.setback=1.174f;
+  shallow.identify(true,district);shallow.fascia(true);
+  bool tray=false;
+  for(auto& box:low.boxes){
+   auto half=(abs(box.r)+abs(box.u)+abs(box.n))*.5f;
+   require(box.center.z+half.z<p.z+2.42f,"low roof projects over traffic");
+   require(box.center.y+half.y<=p.y+5.301f,"pavement sign cuts roof");
+   tray|=box.center.z>p.z+1.4f;
+  }
+  require(tray,"low roof lost short pavement sign");
+ }
+ Mesh m;
+ Shopfront observed(m,{},X,4.f,3.8f,Grocery,"7-Eleven",21,2);
+ auto chain=observed.color;
+ observed.identify(true,townscape::Neon);observed.keepInside(true);observed.build(true);
+ require(observed.color.bg==chain.bg&&observed.color.ink==chain.ink,"observed colours changed");
+ for(const auto& v:m.v)require(v.pos.z<.001f&&v.pos.y<=3.801f,"station frontage projects");
+ Metro station;station.load(db.ids.at("SYP"),false);
+ int exits=0;
+ for(const auto& door:station.doorways)if(door.label=="C"){
+  require(frontage::transit().hit(door.outer(),door.r,.2f,-.1f,.1f,1.f,true),"unprotected Bonham Road landing");
+  ++exits;
+ }
+ require(exits>0,"missing exit C");
+}
+
+// Compare the actual simplified distant rings with their full street surveys.
+// The ring's first point, centroid and number of vertices can all change.
+void scan(){
+ Pack sky;sky.open("skyline");
+ unordered_map<u32,vec3> colour;
+ for(const auto& [key,entry]:sky.index)for(const auto& f:sky.load(key))
+  colour[f.id]=townscape::Finish(f).paint;
+ size_t count=0,rows=0,longSigns=0;
+ float lowest=100;
+ for(const auto& [key,entry]:db.blocks.index)for(const auto& f:db.blocks.load(key))if(f.k==1){
+  auto it=colour.find(f.id);
+  if(it!=colour.end()){
+   require(it->second==townscape::Finish(f).paint,"simplified footprint changed district");
+   count++;
+  }
+  if(f.sub>=10)continue;
+  Architecture t(f);
+  for(int i=0;i<int(f.p.size());i++){
+   Edge e(f,i,t);if(!e.shop)continue;
+   Mesh m;shopRow(m,f,i,e,t,0);rows++;
+   bool longSign=false;
+   auto check=[&](vec3 p){
+    if(dot(p-e.center,e.n)<=2.42f)return;
+    lowest=min(lowest,p.y-db.ground(p));
+    longSign=true;
+   };
+   for(auto& v:m.v)check(v.pos);
+   for(auto& box:m.boxes)for(float x:{-.5f,.5f})for(float y:{-.5f,.5f})for(float z:{-.5f,.5f})
+    check(box.center+box.r*x+box.u*y+box.n*z);
+   longSigns+=longSign;
+  }
+ }
+ require(count>20000,"empty skyline sample");
+ require(longSigns>10000&&lowest>4.7f,"missing or low signs over traffic");
+ std::cout<<count<<" matching skyline and street finishes, "<<rows<<" shop rows, "
+          <<longSigns<<" with projecting signs, minimum clearance "<<lowest<<" m\n";
+}
+}
+int main(int argc,char** argv){
+ try{
+  db.init();geography();cladding();wings();fittings();workplaces();roofPads();signs();
+  if(argc>1&&string(argv[1])=="--scan")scan();
+  std::cout<<"District facade checks passed\n";
+ }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

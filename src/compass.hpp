@@ -1,11 +1,12 @@
 #pragma once
 #include "floor_drawing.hpp"
+#include "surface_transit.hpp"
 
 // Clip the local geometry on the GPU, including the ends of wide roads
 // and building tops. The player ring and cardinal marks stay razor sharp.
 struct Compass{
  FloorDrawing floors;
- int range=1;
+ int range=1,service=-1;float travelled=0;
  string road;
  void draw(Canvas&c,CityMap&map,City&city,const Walker&player,const Camera&cam,
            const Path&guide,const Interiors&rooms,bool driving,float now){
@@ -104,7 +105,25 @@ struct Compass{
      if(distance(q,p)<89)CityMap::icon(c,q,10,map.parked);
     }
    }
-   if(!player.flying)chart::route(c,proj,map.nav,now);
+   if(service>=0){
+    auto&line=surface::routes[service];
+    // Clip to the local stretch so nearby loops and fast-moving buses
+    // show the next bend rather than the return service on the other side.
+    float radius=157.f/zoom;
+    auto firstPoint=std::lower_bound(line.chain.begin(),line.chain.end(),travelled-radius);
+    int j=max(1,int(firstPoint-line.chain.begin()));
+    for(;j<int(line.chain.size())&&line.chain[j]<travelled+radius;j++){
+     if(j%2&&j+1<int(line.chain.size()))continue;
+     auto a=line.path[max(0,j-2)],b=line.path[j];
+     stroke(a,b,4.7f,ink);stroke(a,b,2.8f,line.chain[j]<travelled?0x476879:mint);
+    }
+    for(auto&stop:line.stops)if(abs(stop.s-travelled)<radius){
+     auto q=proj(line.pos(stop.s));
+     if(distance(q,p)>95)continue;
+     c.dot(q,5.8f,ink);c.dot(q,3.8f,stop.s+.5f<travelled?muted:amber);
+    }
+    road=line.code+"   ·   "+line.destination;
+   }else if(!player.flying)chart::route(c,proj,map.nav,now);
   }
   if(!guide.points.empty()){
    vec3 last=player.p;

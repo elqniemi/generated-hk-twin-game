@@ -1,6 +1,7 @@
 #pragma once
 #include "metro.hpp"
 #include "facade_cloth.hpp"
+#include "facade_districts.hpp"
 
 namespace frontage {
 // Interior curtains, blind slats, reflected towers and lit rooms sampled inside
@@ -106,30 +107,80 @@ void drying(Mesh& m,vec3 p,vec3 r,float width,float depth,u32 id){
   garment(m,top,hem,r,w,color,Cut(kind),kind==3&&((id+j)%3==0)?int((id+j)%4):-1);
  }
 }
-void balcony(Mesh& m,vec3 p,vec3 r,float width,vec3 wall,bool near,u32 id){
- RNG rng(id+156);vec3 n=out(r);
- vec3 c=p+n*.477f;
- m.box(c,r,width,.163f,1.02f,{wall,SLAB});
- m.box(c+n*.454f+Y*1.014f,r,width,.048f,.061f,chrome);
- m.box(c+n*.457f+Y*.321f,r,width,.515f,.092f,{wall*.92f,FACADE});
- for(float s:{-.5f,.5f}){
-  auto q=c+r*(width-.059f)*s;
-  m.box(q+Y*.541f,r,.053f,.943f,.965f,{wall*.86f,CONCRETE});
-  m.box(q+Y*1.02f,r,.062f,.037f,.967f,chrome);
- }
- int bars=near?clamp(int(width/.16f),6,20):5;
- for(int j=0;j<bars;j++){
-  auto b=c+n*.457f+r*width*((j+.5f)/bars-.5f)+Y*.784f;
-  m.rect(b,r*.026f,Y*.452f,dark);
- }
- if(near&&rng.yes(.59f))drying(m,p+Y*2.091f,r,width*.874f,.881f,id);
-}
 struct BayFinish {
  float depth=0;
  bool old=false;
  bool clothes=true;
  bool first=false;
+ townscape::Skin skin=townscape::Plain;
+ vec3 accent=vec3(0);
 };
+// A folding fabric hood, separate from the long awning on the shop below.
+// Bolt it to the head of the sash (including a projecting bay's depth).
+void windowHood(Mesh& m,vec3 head,vec3 r,float w,vec3 pigment,bool near,u32 id){
+ RNG rng(id^0xaf67315u);
+ float reach=rng.range(.46f,.683f),drop=rng.range(.218f,.397f);
+ vec3 n=out(r),fall=n*reach-Y*drop;
+ vec3 tint=rng.yes(.62f)?pigment:rgb(rng.yes(.5f)?0x337b71:0xb74d38);
+ bool striped=rng.yes(.69f);
+ int panels=striped?(clamp(int(w/.27f),5,11)|1):1;
+ float width=w/panels;
+ for(int j=0;j<panels;j++){
+  auto top=head+r*(width*(j+.5f-panels*.5f));
+  auto cloth=j%2?rgb(0xe5d1a7):tint;
+  m.rect(top+fall*.5f,r*width,fall,{cloth,PLAIN,.034f});
+  m.rect(top+fall-Y*.057f,r*width,Y*.114f,{cloth*.88f,PLAIN,.034f});
+ }
+ if(!near)return;
+ m.box(head+fall,r,w,.036f,.029f,chrome);
+ for(float s:{-.472f,.472f}){
+  auto a=head+r*s*w;
+  m.bar(a-Y*.54f,a+fall,.026f,.024f,chrome);
+  m.bar(a,a+fall,.025f,.034f,dark);
+ }
+}
+void planter(Mesh& m,vec3 p,vec3 r,u32 id){
+ RNG rng(id^0x7ffc3122u);
+ auto n=out(r);
+ Paint pot(rng.yes(.44f)?0x98603f:0xc2b39a,PLASTER);
+ m.box(p-Y*.081f,r,.695f,.203f,.283f,pot);
+ m.box(p+Y*.018f,r,.733f,.058f,.314f,pot);
+ m.rect(p+Y*.051f,r*.67f,n*.248f,0x44332b);
+ for(int j=0;j<9;j++){
+  auto stem=p+Y*.05f+r*rng.range(-.297f,.297f);
+  float lean=rng.range(-.14f,.14f),height=rng.range(.13f,.425f),reach=rng.range(-.124f,.206f);
+  auto tip=stem+r*lean+Y*height+n*reach;
+  vec3 axis=unit(cross(tip-stem,n))*.06f;
+  auto leaf=mix(stem,tip,.45f)+Y*.065f;
+  vec3 tint=mix(rgb(0x356846),rgb(0x92ac54),rng.f());
+  m.tri(stem,leaf+axis,leaf-axis,tint*.74f);
+  m.tri(leaf-axis,leaf+axis,tip,tint);
+ }
+}
+void balcony(Mesh& m,vec3 p,vec3 r,float width,vec3 wall,bool near,u32 id,const BayFinish& finish){
+ RNG rng(id+156);vec3 n=out(r);
+ vec3 c=p+n*.477f;
+ bool glass=finish.skin==townscape::Loggia;
+ bool tiled=finish.skin==townscape::Ceramic;
+ vec3 apron=glass||tiled?mix(wall,finish.accent,glass?.74f:.54f):wall*.92f;
+ m.box(c,r,width,.163f,1.02f,{wall,SLAB});
+ m.box(c+n*.454f+Y*1.014f,r,width,.048f,.061f,chrome);
+ m.box(c+n*.457f+Y*.321f,r,width,.515f,.092f,{apron,tiled?MOSAIC:FACADE});
+ if(glass)m.rect(c+n*.457f+Y*.784f,r*width,Y*.457f,{mix(apron,vec3(.23f,.476f,.512f),.61f),RAILGLASS});
+ for(float s:{-.5f,.5f}){
+  auto q=c+r*(width-.059f)*s;
+  m.box(q+Y*.541f,r,.053f,.943f,.965f,{wall*.86f,CONCRETE});
+  m.box(q+Y*1.02f,r,.062f,.037f,.967f,chrome);
+ }
+ int bars=glass?3:near?clamp(int(width/.16f),6,20):5;
+ for(int j=0;j<bars;j++){
+  auto b=c+n*.468f+r*width*((j+.5f)/bars-.5f)+Y*.784f;
+  m.rect(b,r*.026f,Y*.452f,dark);
+ }
+ if(near&&rng.yes(.59f))drying(m,p+Y*2.091f,r,width*.874f,.881f,id);
+ else if(near&&(glass||tiled)&&rng.yes(.68f))
+  planter(m,c+n*.276f+Y*1.123f+r*(width*.21f)*(id%2?1.f:-1.f),r,id);
+}
 void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,int lod,float acRate,bool hasBalcony,float opening,float span,Paint frame,BayFinish finish){
  RNG rng(sid);vec3 n=out(r);
  bool lit=rng.yes(.337f),bars=rng.yes(.29f),box=rng.yes(acRate),near=lod>=2;
@@ -140,7 +191,8 @@ void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,i
  float sill=h*.536f-wh*.5f;
  bool projected=finish.depth>.01f;
  bool highBox=box&&!hasBalcony&&((sill<.64f&&finish.first)||fixtures.yes(finish.old?.43f:.14f));
- bool dryingRail=near&&h>2.31f&&!hasBalcony&&finish.clothes&&ww>1.46f&&fixtures.yes(finish.old?.32f:.116f);
+ bool hood=finish.skin==townscape::Canvas&&!highBox&&!hasBalcony&&h>2.31f&&ww>1.46f&&RNG(sid+315u).yes(.41f);
+ bool dryingRail=near&&!hood&&h>2.31f&&!hasBalcony&&finish.clothes&&ww>1.46f&&fixtures.yes(finish.old?.32f:.116f);
  if(projected){
   // The head and apron close a projecting bay. Both glazed cheek panes
   // slope back to the original wall, with a solid return at the sill.
@@ -169,7 +221,7 @@ void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,i
   float pane=ww/divisions;
   auto darkPane=rng.pick(dayGlass),warmPane=rng.pick(warmGlass);
   int left=rng.i(divisions);
-  bool shutter=rng.yes(.235f)&&!dryingRail&&!highBox;
+  bool shutter=rng.yes(.235f)&&!dryingRail&&!highBox&&!hood;
   bool blinds=!shutter&&!lit&&!bars&&fixtures.yes(.29f);
   float drop=wh*fixtures.range(.212f,.837f);
   Paint blind(fixtures.yes(.5f)?0x8c9491:0x75746e,SHUTTER,.057f);
@@ -211,7 +263,8 @@ void fittedCasement(Mesh& m,vec3 base,vec3 r,float w,float h,vec3 wall,u32 sid,i
    for(float y:{-.257f,.216f})m.box(b+Y*wh*y,r,ww,.022f,.038f,grille);
   }
  }
- if(hasBalcony&&w>2.f)balcony(m,p,r,w-.05f,wall,near&&finish.clothes&&h>2.31f,sid);
+ if(hood)windowHood(m,c+Y*(wh*.5f+.061f)+n*.176f,r,min(w-.03f,ww+.234f),finish.accent,near,sid);
+ if(hasBalcony&&w>2.f)balcony(m,p,r,w-.05f,wall,near&&finish.clothes&&h>2.31f,sid,finish);
  else if(box){
   // The simplified casement omits blinds and curtains. Give the chassis
   // its own draw sequence so these omissions never move the compressor.

@@ -32,6 +32,51 @@ vec3 airColor(){
  if(weather==3)return vec3(.603,.647,.667);
  return vec3(.879,.661,.495);
 }
+
+// LED billboards share normalized artwork coordinates, even across a fold.
+// Horizontal offsets of 2 select a quieter wash, 4 the light-box grid and
+// 6 the curtain of small gold lamps. Filter fine details into their mean
+// luminance as they recede below a pixel, to avoid flicker in moving shots.
+vec3 ledDisplay(vec2 st,vec3 ink,float intensity,float range){
+ vec2 p=vec2(mod(st.x+.5,2.)-.5,st.y);
+ float t=time*1.14;
+ vec3 panel;
+ if(st.x>5.5){
+  vec2 grid=p*vec2(71.,23.);
+  float strand=hash(vec2(floor(grid.x),4.));
+  grid.y+=strand*7.;
+  vec2 cell=floor(grid);
+  vec2 a=fract(grid)-.5;
+  float fade=smoothstep(.25,1.08,max(fwidth(grid.x),fwidth(grid.y)));
+  float power=.63+.37*sin(61.*hash(cell)+t*1.76);
+  float spot=exp(-dot(a,a)*52.);
+  float wire=1.-smoothstep(.017,.079,abs(a.x));
+  float glow=mix(.18*wire+power*spot*1.71,.105,fade);
+  panel=ink*(.085+glow*(.68+strand*.67))+.032;
+ }else if(st.x>3.5){
+  vec2 grid=p*vec2(17.,21.);
+  vec2 pixel=floor(grid),q=abs(fract(grid)-.5);
+  float mask=1.-smoothstep(.314,.377,max(q.x,q.y));
+  float fade=smoothstep(.28,1.2,max(fwidth(grid.x),fwidth(grid.y)));
+  float band=sin(dot(pixel,vec2(.397,.228))+t*.93+1.6*sin(pixel.y*.17-t*.54));
+  float level=smoothstep(-.78,.42,band+.15*hash(pixel));
+  vec3 shell=vec3(.082,.083,.105)*(.42+.74*hash(pixel));
+  panel=shell+mix(mask,.48,fade)*ink*(.082+level);
+ }else{
+  vec2 q=p-.5;
+  float x=q.x+.24*sin(t*.71);
+  float h=q.y+.286*sin(4.3*x-t*.8)+.141*sin(5.5*q.x+t*.63);
+  float arc=exp(-h*h*11.);
+  float line=exp(-abs(h-.087)*39.);
+  float edge=smoothstep(.36,.97,sin(39.*h+t*2.7));
+  vec3 glow=mix(ink,ink.brg,.36+.28*sin(3.2*p.x+t*.38));
+  panel=st.x>1.5 ? ink*(.56+.21*arc+.114*sin(t*.81+p.x*4.+p.y))
+                  : mix(ink*.118,glow,arc)+ink*(.094+.19*edge*arc)+.56*line;
+  float filterWidth=fwidth(p.y)*224.;
+  panel*=1.-.094*(1.-smoothstep(.1,.48,filterWidth))*(.5+.5*cos(p.y*1407.4));
+ }
+ return mix(panel*intensity*(1.-day*.17),airColor(),1.-exp(-range*.00053));
+}
 vec3 sky(vec3 d){
  float facing=weather==4?.871:.224;
  float u=atan(d.x,-d.z)*.15915494+facing+sin(time*.012)*.019;

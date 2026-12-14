@@ -23,10 +23,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void harbourKey(int code,int mods){
 // Browsers deliver IME commits and clipboard text outside GLFW keypress.
 // Refresh the 280k-entry directory only once at the end of the string.
 extern "C" EMSCRIPTEN_KEEPALIVE void harbourText(int scalar){
- if(!webGame||!webGame->searching())return;
+ if(!webGame)return;
+ if(webGame->ui.panel==SURFACE)webGame->ui.services.finding=true;
+ if(!webGame->searching())return;
  if(scalar==-2){
   auto&u=webGame->ui;
-  (u.panel==ATLAS?u.atlas.query:u.panel==FINDER?u.directory.query:u.query).clear();
+  (u.panel==ATLAS?u.atlas.query:u.panel==FINDER?u.directory.query:u.panel==SURFACE?u.services.query:u.query).clear();
  }else if(scalar<0)webGame->searchChanged();
  else webGame->type(u32(scalar),false);
 }

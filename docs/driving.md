@@ -21,6 +21,14 @@ Press **U** on a street to call the car again. If it is parked beside you, you g
 
 Brake before a tight turn and add throttle as the car straightens. A brief handbrake pull rotates the rear. Release it and unwind the steering to settle the car. Rain reduces available grip. At a stop, parking looks for a clear place to stand beside the car, favouring the pavement. If both sides are blocked, move a little farther or recover to another street.
 
+## Roadside impacts
+
+The car can knock down lamps, signals and their masts, crossing posts, street name plates and orange bins. Pedestrian railings break one panel at a time. The speed towards the object matters. A square hit at about 17 km/h is enough for a lamppost and about 19 km/h for a railing. A slow bump stops the car, and a scrape along its side can leave the fixture upright. Signs and bins come loose more easily. Trees, heavy crash barriers, planters, bridge piers and buildings stay solid.
+
+The car loses momentum and can turn on an off-centre hit. The damaged fixture goes dark, tips, skids and bounces on the road. It stays down during the session, even after parking, recovery or a trip across the map. A fallen fixture no longer blocks the road. Hitting one again can push it aside or spin it across the pavement. Restarting the game restores the street.
+
+[Green minibuses and double-deckers](surface_transit.md#driving) can also break fixtures when you take over steering. The car and manually steered buses use the same roadside objects and the same positions and speeds for scheduled trams, Light Rail and buses. Guided vehicles slow for traffic ahead on their route.
+
 ## Simulation
 
 `Driving` in `src/driving.hpp` owns the car and its local contact map. The surrounding game owns discovery, saved progress, input bindings and menus. The car shares the player's position and heading for streaming, the map and spatial sound. The player uses street mode on the ground and road deck mode on a flyover.
@@ -46,10 +54,12 @@ The game uses `DriveAudio` in `driving_audio.hpp` for engine harmonics, shifts, 
 Run the tests from the repository root with a native CMake build and testing enabled.
 
 ```sh
-cmake --build build --target harbour_driving harbour_macchina_car --parallel 2
-ctest --test-dir build -R '^(driving|macchina_car)$' --output-on-failure
+cmake --build build --target harbour_driving harbour_roadside harbour_highways harbour_macchina_car --parallel 2
+ctest --test-dir build -R '^(driving|roadside|highways|macchina_car)$' --output-on-failure
 build/harbour_driving --all
 ```
+
+The roadside tests cover forward and reverse strikes, a low-speed bump, a broken panel hit from both sides, a second impact near the end of a fallen lamp, a wall intercepting its fall, downhill sliding, kerb steps and unloading the original tile. They also launch from the café with scheduled transit running and recover the car while a lamp is tipping. The highway checks drive the Gloucester Road flyover and the streets beneath it, then test both branches of a merge and the widening exit lane on the Canal Road Flyover.
 
 The regression replays recorded keyboard inputs through a dry and a monsoon circuit of Wan Chai. Each run follows Gloucester Road, Stewart Road, Jaffe Road and Marsh Road back past the café. It checks gates, distance and impacts. Other checks cover sixth gear on North Lantau Highway, the Kowloon Park Drive flyover, a crossing under a deck, the low podium at Tai Wo Sports Centre, water and showroom exclusion, live traffic contacts, parked re-entry, walking around the parked car, the three views, frame grouping, sound and recovery. The extended run loads station entrances and checks street starts, parking, re-entry and two seconds of acceleration at every station.
 
@@ -79,6 +89,15 @@ mkdir -p shots
 LP_NUM_THREADS=4 SDL_AUDIODRIVER=dummy xvfb-run -a build/harbour \
     --place macchina --enter --drive --car-view 1 --time 2 --seed 852 --mute \
     --size 1440 810 --quality 3 --weather 1 --samples 3 --capture shots/drive-game.png
+```
+
+To capture a railing breaking just after leaving the café, replay this short steering sequence. Each digit holds the keys for 100 ms. Here `8` holds W, `9` holds W and D together and `5` releases both. Use `8887778888888888855` instead to strike the lamp on the other side. The `7` holds W and A together.
+
+```sh
+LP_NUM_THREADS=4 SDL_AUDIODRIVER=dummy xvfb-run -a build/harbour \
+    --place macchina --enter --drive --weather 1 --time 2 --seed 852 --mute \
+    --size 1024 576 --quality 2 --samples 1 --drive-lead 88888888999888855 \
+    --capture shots/railing.png
 ```
 
 For a separate native visual check, compile the small scene harness against the image library from the same build. The arguments select the output prefix, width, quality and sample count.

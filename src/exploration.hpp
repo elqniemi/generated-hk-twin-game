@@ -6,6 +6,8 @@
 #include "macchina_guest.hpp"
 #include "wheel_ride.hpp"
 #include "driving.hpp"
+#include "surface_driver.hpp"
+#include "surface_ride.hpp"
 #include "profile.hpp"
 #include "render_scale.hpp"
 
@@ -21,6 +23,14 @@ struct Explore{
  macchina::Guest guest;
  WheelRide gondola;
  Driving drive;
+ SurfaceDriver surfaceDriver;
+ surface::Passenger surfaceRide;
+ surface::Call waitingFor;
+ int waitingTo=-1;
+ Destination waitingGoal;
+ void expectSurface(surface::Call call={},int to=-1,Destination goal={}){
+  waitingFor=call;waitingTo=to;waitingGoal=std::move(goal);
+ }
  HarbourProfile profile;
  Interface ui;
  Path guide;
@@ -40,16 +50,26 @@ struct Explore{
  void setWaypoint(const Destination&d,bool byRail=false);
  void updateWaypoint(float dt);
  bool riding()const{return rail.riding>=0;}
+ bool surfaceActive()const{return surfaceDriver.active||surfaceRide.active;}
+ surface::Call surfaceStop()const;
+ bool takeSurface(Action action);
+ void waitSurface(surface::Call call);
+ void boardSurface(surface::Call call);
+ void startSurfaceRide(surface::Call call,int to,Destination onward);
+ void leaveSurface();
  void init(){
-  db.init();city.crowd.load();rail.load();rooms.init();ui.seedInput=to_string(seed);
+  db.init();surface::load();ui.services.select(0);city.crowd.load();rail.load();rooms.init();ui.seedInput=to_string(seed);
  }
  void publishTraffic(){
+  if(surfaceDriver.active)return;
   if(drive.active||drive.parked)
    roadflow::player(r.time,drive.p,forward(drive.yaw),drive.streets.loops);
   else roadflow::clearPlayer();
  }
  void reset(bool keepVehicle=false){
   r.temporal.reset();
+  if(surfaceDriver.active)surfaceDriver.clear();
+  surfaceRide={};expectSurface();city.surfaceFleet={};
   // Parked vehicles stay on their street during a train ride or fast travel.
   // Calling the car elsewhere moves this same instance.
   if(!keepVehicle&&!drive.parked){drive.clear();roadflow::clearPlayer();}
@@ -79,8 +99,9 @@ struct Explore{
    }
   }
   vec3 p=db.floorPoint({t.x,0,t.z});
+  if(t.code=="choi-hung")p.y=choi_hung::level;
   if(t.code=="macchina")p=macchina::place({macchina::door,0,-2.62f}),p=city.surfacePoint(p);
-  player.place(p,t.yaw);player.pitch=t.pitch;
+  player.place(p,t.yaw,t.code=="choi-hung"?-3:-1);player.pitch=t.pitch;
   if(t.altitude>0){
    player.p.y=t.altitude;player.flying=true;
    anchor.place(db.floorPoint({549.8f,0,-104}),3.f);
@@ -160,7 +181,13 @@ struct Explore{
   if(rooms.active())rooms.update(city,player);
   player.setCamera(r.cam,bob,view);r.cam.nearPlane=.075f;
   if(rooms.active()){rooms.camera(r.cam);r.lens=lens;return;}
-  if(drive.active){
+  city.surfaceFleet={surfaceRide.route,surfaceDriver.active?surfaceDriver.route:-1,
+                     surfaceRide.start,surfaceDriver.p,surfaceDriver.dir,surfaceStop()};
+  if(surfaceDriver.active){
+   surfaceDriver.camera(r.cam);
+  }else if(surfaceRide.active){
+   surfaceRide.camera(r.cam,player,bob);
+  }else if(drive.active){
    drive.camera(r.cam);r.cam.fov=clamp(r.cam.fov+view-66.f,35.f,114.f);
   }else if(gondola.aboard()){
    r.cam.nearPlane=.045f;r.cam.roll=sin(r.time*.714f)*.0069f*bob;
@@ -252,6 +279,14 @@ struct Explore{
  }
  void sit(){
   if(!riding()){
+   if(auto call=surfaceStop();call.valid()){
+    auto list=surface::alternatives(player.p,call);
+    if(list.size()>1){
+     expectSurface(list[1]);
+     ui.services.select(waitingFor.route,waitingFor.stop);
+     return;
+    }
+   }
    if(!rooms.active()&&guest.sit(player))ui.notify(guest.seated?"Macchina    /    Seated":"Back on foot");
    return;
   }
@@ -334,6 +369,9 @@ struct Explore{
   return best<2.8f;
  }
  void wait(){
+  if(surfaceDriver.active)return;
+  if(surfaceRide.active){surfaceRide.express=!surfaceRide.express;return;}
+  if(auto call=surfaceStop();call.valid()){waitSurface(call);return;}
   if(gondola.aboard()){gondola.fast=!gondola.fast;ui.notify(gondola.fast?"Observation Wheel    /    12×":"Observation Wheel    /    Normal speed");return;}
   if(rooms.active())return;
   if(riding()){
@@ -421,6 +459,7 @@ struct Explore{
   sound.tone=1;
  }
  bool takeCar(bool recover=false){
+  if(surfaceActive()){ui.notify("Leave the service before calling your car");return false;}
   discover();
   if(!profile.discovered){ui.notify("Visit the racing car inside Macchina in Wan Chai");return false;}
   if(player.flying||rooms.active()||riding()||gondola.aboard()||guest.seated||player.mode>=0||
@@ -444,6 +483,8 @@ struct Explore{
  }
  void interact(){
   if(crossing.active())return;
+  if(surfaceRide.active){leaveSurface();return;}
+  if(surfaceDriver.active){if(!surfaceDriver.toggleDoors())ui.notify("Stop at a route stop before opening the doors");return;}
   if(drive.active){park();return;}
   if(exhibit()||(!player.flying&&!riding()&&!rooms.active()&&player.mode<0&&drive.near(player.p))){takeCar();return;}
   if(gondola.aboard()){gondola.leave(player,r,rail);publishTraffic();reload=true;return;}
@@ -455,6 +496,7 @@ struct Explore{
    else ui.notify("G    Guide to exit      /      R    Leave building");
    return;
   }
+  if(auto call=surfaceStop();call.valid()&&call.open(r.time)){boardSurface(call);return;}
   if(!riding()&&selectedDoor.facing(player)){
    openSelected(selectedDoor.target(),selectedDoor.shop?&*selectedDoor.shop:nullptr);
    return;
@@ -476,6 +518,7 @@ struct Explore{
   if(!embark(tr,DoorStep::nearest(rail,tr,player.p,false)))ride(tr);
  }
  void drone(){
+  if(surfaceActive()){ui.notify("Leave the vehicle before flying");return;}
   if(drive.active){ui.notify("Park with E before flying");return;}
   guest.rise(player);
   if(gondola.aboard()){ui.notify("E    Return to the pier before flying");return;}
@@ -539,6 +582,7 @@ struct Explore{
   }else if(t.stop==leg.last&&t.open>.65f&&rail.express)rail.express=false;
  }
  void directions(){
+  if(surfaceActive()){ui.notify("Y    Open transit directions");return;}
   if(!guide.points.empty()){guide={};return;}
   if(ui.atlas.nav.active()&&player.mode<0&&!rooms.active()&&!riding()){
    navigationLayer=-100;ui.atlas.nav.plan(player.p,drive.active,forward(player.yaw));
@@ -588,9 +632,17 @@ struct Explore{
  }
  void tick(Controls in,float dt){
   float speed=gondola.aboard()&&gondola.fast?12.f:rail.express&&riding()&&rail.onboard.stop<0?4.f:1.f;
+  if(surfaceRide.active&&surfaceRide.express&&surfaceRide.state.stop<0)speed=4.f;
   float phase=player.phase;
   float wasAirborne=player.jump;
   r.time+=dt*speed;rail.tick(dt*speed);
+  if(surfaceDriver.active){surfaceDriver.tick(city,player,in,dt,r.time);return;}
+  if(surfaceRide.active){
+   surfaceRide.follow(player,r.time);
+   auto&state=surfaceRide.state;
+   if(state.stop>=0&&state.doors>.68f&&(state.stop>=surfaceRide.destination||surfaceRide.requested))leaveSurface();
+   return;
+  }
   if(drive.active){drive.tick(city,player,in,dt,r.time,presets[r.weather].rain);publishTraffic();return;}
   if(drive.parked)publishTraffic();
   if(gondola.aboard()){gondola.follow(player,r.time);return;}
@@ -637,7 +689,17 @@ struct Explore{
    }
    vec3 target;if(lift(target))prompt="E    Take lift "+string(target.y>player.p.y?"up":"down");
   }
-  if(drive.active){
+  if(surfaceDriver.active){
+   auto&line=surfaceDriver.line();
+   sub=string(surface::mode(line.kind))+"    /    "+line.code+"   ·   "+surface::direction(line);
+   if(abs(surfaceDriver.speed)<1.f)
+    prompt=surfaceDriver.terminal()?"R    Return trip    ·    U    Leave    ·    C    View":
+      surfaceDriver.atStop()>=0?"E    Doors    ·    U    Leave    ·    C    View":"R    Recover    ·    U    Leave    ·    C    View";
+  }else if(surfaceRide.active){
+   auto&line=surfaceRide.line();
+   sub=string(surface::mode(line.kind))+"    /    "+line.code+"    ·    "+integer(int(surfaceRide.state.speed*3.6f+.5f))+" km/h";
+   prompt=surfaceRide.prompt();
+  }else if(drive.active){
    sub=string("McLaren    /    ")+(drive.view==0?"Chase":drive.view==1?"Cockpit":"Nose");
    if(abs(drive.speed)<2.f)prompt=tunnelDriving()?"C   Camera     R   Recover     No parking in tunnel":"Space   Handbrake     C   Camera     R   Recover     E   Park";
   }else if(exhibit()||(!player.flying&&!riding()&&!rooms.active()&&player.mode<0&&drive.near(player.p))){
@@ -675,28 +737,46 @@ struct Explore{
    else if(guest.seated)prompt="X    Stand";
    else if(guest.possible(player))prompt="X    Sit";
   }else if(!riding()&&player.mode<0&&ui.panel==PLAY)prompt=rooms.prompt(city,player);
+  auto pickup=surfaceStop();
+  if(ui.panel==PLAY)if(auto call=pickup;call.valid()&&(prompt.empty()||call.open(r.time))){
+   auto&l=call.line();
+   sub=l.code+"    /    "+call.platform().name;
+   prompt=(call.open(r.time)?"E    Board ":"T    Wait for ")+l.code+"    →    "+surface::direction(l);
+   if(!call.open(r.time))prompt+="    "+duration(l.wait(call.stop,r.time));
+  }
 #ifdef __EMSCRIPTEN__
   if(ui.touch&&ui.panel==PLAY){
    static int previous=-1;
    static string hint;
-   int state=(drive.active?1:player.flying?2:0)|(riding()?4:0)|(rooms.active()?8:0);
+   int state=(drive.active||surfaceDriver.active?1:player.flying?2:0)|(riding()||surfaceRide.active?4:0)|(rooms.active()?8:0)|(surfaceDriver.active?16:0)|(surfaceRide.active?32:0)|(pickup.valid()&&surface::alternatives(player.p,pickup).size()>1?64:0);
    if(previous!=state||prompt!=hint){
     previous=state;hint=prompt;
     EM_ASM({Module['touchHud']($0,UTF8ToString($1));},state,prompt.c_str());
    }
   }
 #endif
-  ui.driving=drive.active;ui.atlas.profile=&profile;
+  ui.driving=drive.active||(surfaceActive()&&ui.panel==PLAY);ui.atlas.profile=&profile;
+  ui.compass.service=surfaceDriver.active?surfaceDriver.route:surfaceRide.route;
+  ui.compass.travelled=surfaceDriver.active?surfaceDriver.s:surfaceRide.state.s;
   if(drive.parked)ui.atlas.parked={Destination::Car,drive.p,"McLaren","Parked","Vehicle"};
   else ui.atlas.parked={};
-  if(ui.panel==ATLAS){
+  if(ui.panel==SURFACE){
+   r.openAtlas();ui.action=ui.services.draw(ui,ui.atlas.geo,player.p,r.time);
+  }else if(ui.panel==ATLAS){
    r.openAtlas();ui.action=ui.atlas.draw(ui,rail,player.yaw,ui.now,ui.directory,drive.active,&r);
   }else if(ui.panel==FLOORPLAN){
    ui.action=ui.indoorMap.draw(ui,rail,player.yaw,ui.now);
-  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic);
+  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,surfaceDriver.active,surfaceRide.active);
   else ui.hud(city,player,r,guide,prompt,sub,rooms,entering()?arrival:-1);
-  if(drive.active&&ui.panel==PLAY&&!ui.hidden)ui.dash(drive);
+  if(ui.panel==PLAY&&!ui.hidden){
+   if(drive.active)ui.dash(drive);
+   if(surfaceDriver.active)surfaceDriver.hud(ui);
+   if(surfaceRide.active)surfaceRide.hud(ui);
+   else if(pickup.valid()&&guide.points.empty()&&!ui.journey.active()&&!ui.atlas.nav.active()&&!ui.debug&&r.lens==0)
+    surface::departures(ui,player.p,pickup,r.time);
+  }
   r.hud(ui.m,{ui.w,ui.h});
  }
 };
 #include "map_travel.hpp"
+#include "surface_travel.hpp"

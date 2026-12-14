@@ -234,17 +234,29 @@ void enamel(Mesh& m,vec3 p,vec3 r,float w,float h,u32 tint,float emit,u32 key,bo
   }
  }
 }
+constexpr float bladeReach=4.28f;
 void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32 key,
-                  float headroom,float setback,bool aged,bool near,bool closed){
+                  float headroom,float setback,bool aged,bool near,bool closed,bool large=false,
+                  float reach=bladeReach){
  RNG rng(key);
  auto names=split(name,'|');if(names.empty()||headroom<1.17f)return;
  auto cs=utf8(names.front());
- bool vertical=cs.size()>=2&&cs.size()<=7&&rng.yes(.76f)&&headroom>.56f*cs.size()+.41f;
+ bool vertical=cs.size()>=2&&cs.size()<=7&&rng.yes(large?.92f:.76f)&&headroom>.56f*cs.size()+.41f;
  for(auto c:cs)if(c<0x3400||c>0x9fff||!db.glyphs.count(c))vertical=false;
  float w=vertical?rng.range(.71f,1.08f):rng.range(1.46f,2.77f);
  float h=min(headroom-.23f,vertical?min(5.14f,w*(cs.size()+.51f)):rng.range(.73f,1.26f));
  float gap=setback+rng.range(.02f,.21f),depth=rng.range(.14f,.238f);
- vec3 n=out(r),c=p+n*(w*.5f+gap)+Y*h*.5f;
+ if(large){
+  // Tall apartment signs on triangulated outriggers above the pavement.
+  // Include the end stops and power feed in the 4.28 m clearance envelope.
+  w=vertical?rng.range(1.17f,1.57f):rng.range(2.31f,2.77f);
+  h=min(headroom-.23f,vertical?min(7.71f,w*(cs.size()+.48f)):rng.range(1.21f,1.89f));
+  gap=rng.range(max(setback+.04f,vertical?1.66f:1.21f),bladeReach-.146f-w);
+ }
+ // Keep the outside edge, access hatch and catches within the allowed span.
+ w=min(w,reach-.1f-gap);
+ // Raise the projecting tray by half its lower metal casing.
+ vec3 n=out(r),c=p+n*(w*.5f+gap)+Y*(h*.5f+.041f);
  Paint bracket(aged?0x554937:0x555e61,METAL),rim(aged?0x91806b:0x909a9a,METAL);
  // A bolted backplate, two outriggers and triangular braces remain visible
  // from below. Keep the struts within the measured roof height.
@@ -253,6 +265,16 @@ void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32
   vec3 b=c+Y*h*s-n*w*.5f;
   m.box(b-n*gap*.5f,r,.109f,.089f,gap+.16f,bracket);
   m.bar(b-n*.064f,b-n*(gap-.184f)-Y*sign(s)*min(.51f,h*.295f),.048f,.047f,rim);
+  if(large){
+   vec3 rail=-Y*sign(s)*min(.29f,h*.16f);
+   m.box(b-n*gap*.5f+rail,r,.081f,.067f,gap+.071f,rim);
+   int spans=max(3,int(gap/.37f));
+   auto prev=b;
+   for(int j=1;j<=spans;j++){
+    auto next=b-n*((gap-.096f)*j/spans)+(j%2?rail:vec3(0));
+    m.bar(prev,next,.043f,.044f,bracket);prev=next;
+   }
+  }
   if(near){
    m.box(b-n*(gap-.209f),r,.226f,.217f,.131f,rim);
    m.box(b-n*.074f,r,depth+.029f,.169f,.102f,bracket);
@@ -262,23 +284,34 @@ void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32
   auto stay=c+n*w*.373f+Y*(h*.5f+.026f);
   m.bar(stay,p+Y*(h+min(.93f,headroom-h-.058f)),.029f,.028f,bracket);
  }
- bool neon=!closed&&!pale(colors.bg)&&rng.yes(.52f);
- Paint ink(colors.ink,LABEL,closed?.064f:neon?.974f:pale(colors.bg)?.082f:.67f);
+ bool neon=!closed&&!pale(colors.bg)&&(large||rng.yes(.52f));
+ Paint ink(colors.ink,LABEL,closed?.064f:neon?(large?1.034f:.974f):pale(colors.bg)?.082f:.67f);
+ constexpr u32 tubing[]={0xff5427,0xff3369,0x33e7d1,0xfbb441,0x70cfff};
+ Paint tube(rng.pick(tubing),PLAIN,closed?.06f:1.39f);
  m.box(c,n,w+.076f,h+.081f,depth,bracket);
  m.box(c,n,w-.014f,h-.015f,depth+.024f,dark);
- bool cells=vertical&&aged&&key%3==1;
+ bool cells=vertical&&(large||(aged&&key%3==1));
  for(float side:{1.f,-1.f}){
   vec3 dir=-n*side,base=c+r*(depth*.5f+.026f)*side;
   vec3 face=r*side;
   enamel(m,base,dir,w-.065f,h-.067f,colors.bg,closed?.023f:neon?.097f:.29f,key,aged);
   base+=face*.009f;
-  if(neon||key%3==0)outline(m,base,dir,w-.13f,h-.133f,.019f,{colors.ink,PLAIN,neon?.81f:.18f});
+  if(large){
+   outline(m,base,dir,w-.1f,h-.112f,.042f,tube);
+   if(!vertical||key%2==0)outline(m,base,dir,w-.249f,h-.261f,.023f,{colors.ink,PLAIN,closed?.04f:.74f});
+  }else if(neon||key%3==0)outline(m,base,dir,w-.13f,h-.133f,.019f,{colors.ink,PLAIN,neon?.81f:.18f});
   if(vertical){
    float step=min(w*.968f,(h-.197f)/cs.size()),size=min(w-.156f,step*(cells?.91f:.985f));
    for(size_t j=0;j<cs.size();j++){
     auto uv=db.glyphs.at(cs[j]).uv;
     vec3 pos=base+Y*(step*((cs.size()-1)*.5f-j));
-    if(cells&&j)m.rect(pos+Y*step*.5f,dir*(w-.139f),Y*.023f,bracket);
+    if(large&&key%2==1){
+     // Round illuminated medallions on one family of double-sided trays.
+     float radius=min(w-.267f,step*.94f)*.5f;
+     m.circle(pos+face*.004f,dir*radius,Y*radius,tube,near?16:10);
+     m.circle(pos+face*.009f,dir*(radius-.04f),Y*(radius-.04f),{colors.bg,PLAIN,closed?.03f:.29f},near?16:10);
+     size=radius*1.54f;
+    }else if(cells&&j)m.rect(pos+Y*step*.5f,dir*(w-.139f),Y*(large?.051f:.023f),bracket);
     if(near)m.rect(pos+face*.007f-Y*.018f-dir*.014f,dir*size,Y*size,{0x211c16,LABEL},uv,uv+db.glyphSize);
     m.rect(pos+face*.022f,dir*size,Y*size,ink,uv,uv+db.glyphSize);
    }
@@ -293,7 +326,16 @@ void mountedBlade(Mesh& m,vec3 p,vec3 r,const string& name,SignColors colors,u32
   for(float t:{-.387f,.387f})m.box(c+n*(w*.5f+.066f)+Y*h*t,r,depth*.96f,.057f,.038f,bracket);
   m.bar(p+n*.27f+Y*(h*.21f),p+n*gap+Y*(h*.164f),.026f,.027f,rubber);
  }
- if(neon){
+ if(large){
+  for(float s:{-.5f,.5f})m.box(c+r*depth*s+n*(w*.5f+.045f),r,.034f,h,.029f,tube);
+  if(near&&!closed){
+   int bulbs=clamp(int(h/.294f),4,22);
+   for(int i=0;i<bulbs;i++){
+    auto q=c+n*(w*.5f+.081f)+Y*(h*((i+.5f)/bulbs-.5f));
+    m.rect(q,r*(depth*.43f),Y*.061f,{0xffe6b2,PLAIN,1.32f});
+   }
+  }
+ }else if(neon){
   for(float s:{-.5f,.5f})m.box(c+r*depth*s+n*(w*.5f+.045f),r,.019f,h,.021f,{colors.ink,PLAIN,.84f});
  }
  if(!closed)m.light(c-Y*h*.34f,rgb(colors.bg)*.43f+rgb(colors.ink)*.128f,4.76f);

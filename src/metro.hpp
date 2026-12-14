@@ -170,6 +170,19 @@ struct Metro{
   for(auto f:entries)if(distance(f->p.front(),t.p)<1.02f&&exitCode(f->name)==label)return true;
   return false;
  }
+ // Façade reservations need the same side landing as the station mesh.
+ // Adjust the plan before collecting pointers to ramps and walkways.
+ static void bonhamStair(vector<Feature>& plan){
+  // Use the surveyed headwall for the end of the indoor path. The
+  // centre of the adjacent landing lies out over the first eight risers.
+  for(auto&f:plan)if(f.k==12)for(auto&p:f.p)
+   if(distance(p,vec3(-2188.08f,62.75f,3824.97f))<.055f)
+    p={-2188.044f,62.75f,3823.741f};
+  // One wide staircase, surveyed as separate traversal lines. The
+  // hall and side landing share geometry with the public thresholds.
+  for(auto&f:plan)if(f.k==9&&abs(max(f.p[0].y,f.p[1].y)-62.75f)<.1f&&
+     f.p[0].x>-2210&&f.p[0].x< -2175&&f.p[0].z>3822)f.k=0;
+ }
  void load(int station,bool graphics=true){
   id=station;s=db.stations.at(id);tileColor=mosaic(s);
   survey.load(id);finish.choose(s,tileColor);
@@ -196,17 +209,7 @@ struct Metro{
    vec3 a{304.832f,5.6f,1757.382f},b{304.99f,5.6f,1759.90f},c{310.563f,.536f,1759.702f};
    add(12,a,b);add(12,b,c);add(9,c,b);
   }
-  if(s.code=="SYP"){
-   // Use the surveyed headwall for the end of the indoor path. The
-   // centre of the adjacent landing lies out over the first eight risers.
-   for(auto&f:data)if(f.k==12)for(auto&p:f.p)
-    if(distance(p,vec3(-2188.08f,62.75f,3824.97f))<.055f)
-     p={-2188.044f,62.75f,3823.741f};
-   // One wide staircase, surveyed as separate traversal lines. The
-   // hall and side landing share geometry with the public thresholds.
-   for(auto&f:data)if(f.k==9&&abs(max(f.p[0].y,f.p[1].y)-62.75f)<.1f&&
-      f.p[0].x>-2210&&f.p[0].x< -2175&&f.p[0].z>3822)f.k=0;
-  }
+  if(s.code=="SYP")bonhamStair(data);
   alignRailScreens(s,data);
   float longest=0;
   for(auto&f:data){

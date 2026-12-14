@@ -2,11 +2,23 @@
 
 ## Integration
 
-Build the game and the existing `harbour_facade` test against `src/facade.hpp`. The entry points `Architecture`, `Edge`, `shell`, `shopRow`, `detailBays`, `bay`, `store` and `blade` retain their signatures. The additional headers are `facade_clearance.hpp`, `facade_services.hpp`, `facade_cloth.hpp` and `shop_stock.hpp`. The city and terrain callers need no changes. Interior courtyard views can share the residential wall material through `frontage::shellWindows(type)` and the UV grid below.
+Build the game and the `harbour_facade` and `harbour_facade_districts` tests against `src/facade.hpp`. The shell and close fittings use the same quality setting. Interior courtyard views share the residential wall material through `frontage::shellWindows(type)` and `frontage::flatOrigin(type)`.
 
 Ship `data/facade.glsl` with the renderer. It uses the existing windows sampler, sky, seed and daylight uniforms. The shop displays and entrance doors use the shared `Mesh::pane` pass and material 47. All other artwork comes from the existing window, shop, poster, lettering and material atlases. There are no new packs, texture units or build dependencies.
 
 Keep `data/facade_edges.hk` and `data/facade_types.hk` in packaged builds. Both are optional at runtime. Without them the original nine broad shop categories still work, but coincident podium and tower fronts can overlap and some trades get generic interiors.
+
+## Neighbourhoods
+
+`src/facade_districts.hpp` gives 65 local centres a choice of 27 palettes. Each centre uses the game's east and south coordinates in metres. A building's footprint and ID place it in a neighbourhood. A small, stable offset mixes nearby styles at the edges. The world seed changes the paint, frames and fittings within that neighbourhood. These are illustrative designs. The measured footprints, roof elevations, photographed landmarks and mapped shop names stay in place.
+
+- Western District mixes jade, coral and ochre walls. Wan Chai favours tiled piers and canvas shades. Central has cooler glass and folded fins, while hillside apartments favour projecting balconies.
+- Mong Kok and Prince Edward have dense, double-sided signs with individual character panels, tube outlines and braced supports. Shop names and measured tenant positions come from the usual layout. The extra depth and height are included in station and bus-stop clearance checks.
+- A long projecting sign can overhang the kerb. The generator samples the terrain below both edges of the tray and raises the brackets to clear double-deckers and trams. A low roof limits the sign to a 2.42 m projection over the pavement.
+- Sham Shui Po, Kwun Tong and Kwai Chung favour continuous window bands. `src/facade_workplaces.hpp` adds factory shutters, stair cores and sheltered school corridors to larger buildings in the utility class. Small sheds keep simple walls.
+- New towns, village houses and outlying islands use their own colour combinations. Selected unsurveyed roof pads carry tilted solar panels, screened equipment or planted terraces. Surveyed rooftop fixtures retain priority.
+
+Close residential walls can have one or two groups of projecting bays above the shop signs. Wall grids, individual casements and upper stacks share the same room coordinates. The economical path omits those extra projections. At skyline distance the simplified ring uses the same paint as the street block. Material 45 carries an explicit glazing type so blue apartment blocks and bronze offices retain their respective window patterns.
 
 ## Placement and detail
 
@@ -35,7 +47,7 @@ The full renderer loads `data/facade.glsl` after the shared shader definitions a
 facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough);
 ```
 
-Material 21 uses the 4 × 4 window atlas. On residential shells, an integer U offset of at least 64 identifies a floor-aligned grid. Each module spans a quarter repeat. The incoming emission encodes the opening, spandrel and age as a small positive integer in thousandths. The shader decodes these into masonry, a recessed opening, a seeded atlas crop and suite lighting. It replaces the encoded value with the actual light contribution. Individual panes and equipment use their usual atlas coordinates.
+Material 21 uses the 4 × 4 window atlas. On residential shells, the integer U offset starts at `64 + 128 * skin`. Each module spans a quarter repeat. The 128-repeat range leaves room for the wall phase and up to 160 bays. The full shader removes this offset before choosing window crops, occupants and lighting. The incoming emission encodes the opening, spandrel and age in thousandths. The shader replaces it with the actual light contribution. Individual panes and equipment use their usual atlas coordinates.
 
 Material 23 carries the spandrel fraction in the same field on tower walls. Panel angles perturb the reflected street slightly. Blinds, partitions and ceiling lights follow a suite grid. Reflections within 295 metres use a world-space proxy for the opposite street, so a particular opposite building may differ from its reflection. Quality zero keeps the separate lightweight material path. The integer atlas offset preserves the repeat in that path.
 
@@ -57,7 +69,15 @@ raw/facade-check --scan
 
 The standalone checks exercise every shop class, ordinary and restricted display bounds, seed restoration, sign and AC mounting across detail changes, cable clearance, roof and lintel clearance, window grid alignment, atlas boundaries, valid mesh indices, corner clearances and an Alexandra House overlap. The optional scan verifies the transit index against active doorways, public flights and stop flags. It checks all street rows for valid widths, contiguous coverage, unique sign text and glyph availability. It builds each mapped shop against restricted depth bounds, compares its registration at two seeds and checks the public stair beside Causeway Bay exit B.
 
-At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,568 retail rows, 201,898 slots and 10,256 mapped shop labels. The transit checks cover 425 portals, 4,655 public flight segments and 10,840 stop flags. Of 635 slots that intersect a public entry, 292 retain space for a narrower display. These counts refer to the current data snapshot.
+At seed 852 the scan finds 280,434 building records, 2,281 applicable shared edges, 90,634 retail rows, 202,025 slots and 10,266 mapped shop labels. The transit checks cover 639 portals, 4,656 public flight segments and 10,840 stop flags. Of 652 slots that intersect a public entry, 300 retain space for a narrower display. These counts refer to the current data snapshot.
+
+The district tests check seeded variation, projecting wings, sign and roof bounds, gallery and factory fittings, and the shared landing at Sai Ying Pun exit C. The optional scan compares 24,573 simplified skyline outlines with their corresponding street buildings. It also checks the actual overhanging meshes against terrain. At the default seed 25,668 shop rows have signs projecting beyond 2.42 m, with at least 4.9 m of clearance above ground. This measures terrain height and does not model elevated roads.
+
+```sh
+cmake --build build --target harbour_facade_districts harbour_facade
+build/harbour_facade_districts --scan
+build/harbour_facade --scan
+```
 
 The project uses the [Geofabrik Hong Kong extract](https://download.geofabrik.de/asia/china/hong-kong.html) dated 12 December 2026, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL, and building data from the Hong Kong Lands Department via [CSDI](https://portal.csdi.gov.hk/). See [source credits and terms](sources.md), [station entrances](entrances.md) and [street data](streets.md) for the shared inputs, attribution and redistribution terms. This pass introduces no third-party inputs.
 
@@ -77,11 +97,19 @@ xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground -541.97 
 xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 459.312 -529.08 1.073 .149 --capture shots/facade-prince-edward.png
 xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --station CAB --street --capture shots/facade-causeway-bay.png
 xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 1883.65 4308.2 -.375 .087 --capture shots/facade-stair.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 2 --ground 544 -143 2.95 .173 --fov 63 --capture shots/facade-mong-kok.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 549.8 -104 3 .18 --fov 65 --size 1360 816 --samples 3 --seed 852 --capture shots/facade-mong-kok-day.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --at -2264 92.41 3489 -3.1 -.237 --fov 56 --capture shots/facade-sai-ying-pun.png
+xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --at 5192.16 5.61 339.22 .776111 .324 --fov 64 --capture shots/facade-kwun-tong.png
 xvfb-run -a raw/facade --mute --no-hud --quality 0 --weather 1 --ground 549.8 -104 3 .089 --capture shots/facade-fast.png
 xvfb-run -a raw/facade --mute --no-hud --quality 2 --weather 1 --ground 549.8 -104 3 .089 --size 960 600 --benchmark 18
 xvfb-run -a raw/facade --mute --no-hud --quality 0 --weather 1 --ground 549.8 -104 3 .089 --size 960 600 --benchmark 18
 xvfb-run -a raw/facade --mute --no-hud --quality 1 --weather 1 --ground 544 -143 2.95 .147 --size 960 600 --benchmark-walk 60
 ```
+
+Two independent 1360 × 816 daytime Mong Kok captures at seed 852 were byte-identical. Seed 982675 changed the paint, fixtures and projecting signs while keeping the observed tenants in place. The default seed used 392,955 triangles at High and 53,885 on the economical path for this camera. Both runs reported zero GL errors.
+
+### Earlier shop fitting benchmark
 
 With the rest of the renderer held fixed, the High view in Mong Kok changed from 384,164 triangles and 479 draws to 384,797 triangles and 478 draws. The economical view changed from 52,744 to 52,512 triangles. The walking run started with 308,873 triangles, up from 301,751, and reached the same position in both runs. All six runs reported zero GL errors. Two independent 1600 × 1000 four-sample captures of the first view were byte-identical.
 

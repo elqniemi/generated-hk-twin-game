@@ -73,6 +73,7 @@ if(touchMode){
  for(const b of root.querySelectorAll('[data-key]')){
   b.addEventListener('click',()=>{
    if(! $('padTray').hidden)tray(false);
+   if(b=== $('padGo')&&Module.panel===7&&!search.value){search.focus();return}
    if(b=== $('padGo')||b=== $('padRoute'))search.blur();
    key(b.dataset.key,Number(b.dataset.mod||0));
   });
@@ -88,8 +89,11 @@ if(touchMode){
   root.dataset.mode=drive?'drive':flying?'drone':state&4?'train':state&8?'indoor':'walk';
   $('jump').textContent=drive?'Gas':flying?'Rise':'Jump';
   $('duck').textContent=drive?'Brake':flying?'Down':'Slide';
+  $('padSeat').textContent=state&64?'Change line':'Sit / stand';
   $('padFly').textContent=flying?'Land':'Drone';
-  $('padCar').textContent=drive?'Park car':'Call car';
+  $('padCar').textContent=state&16?'Leave vehicle':state&32?'Get off':drive?'Park car':'Call car';
+  $('park').textContent=state&16?'Doors':'Park';
+  $('drift').textContent=state&16?'Hold':'Drift';
   $('padReset').textContent=drive?'Recover':state&8?'Leave':'Return';
   const match=prompt.match(/^([EGTX])\s{2,}(.+?)(?:\s+·\s+|$)/);
   const title=flying?'Land':match?match[2].replace(/\s+/g,' '):'Use';
@@ -115,15 +119,17 @@ if(touchMode){
  // Measure the toolbar again when the game becomes visible.
  if(window.ResizeObserver)new ResizeObserver(layout).observe(bar);
  layout();
+ Module.clearTransitSearch=()=>{search.value='';search.blur()};
  Module.touchPanel=id=>{
   tray(false);search.blur();search.value='';
   $('playPad').hidden=id!==0;bar.hidden=id===0;
-  const canSearch=[1,4,5].includes(id);
+  const canSearch=[1,4,5,7].includes(id);
+  $('padGo').textContent=id===7?'Select':'Go';
   search.hidden=$('padGo').hidden=!canSearch;
   $('padRoute').hidden=id!==1&&id!==5;
   $('padTitle').hidden=canSearch;
-  $('padTitle').textContent=['','MTR','Settings','Places','Buildings','City map','Floor plan'][id];
-  search.placeholder=id===1?'Station or exit':id===4?'Find a building':'Search the city';
+  $('padTitle').textContent=['','MTR','Settings','Places','Buildings','City map','Floor plan','Transit'][id];
+  search.placeholder=id===1?'Station or exit':id===4?'Find a building':id===7?'Stop name or line':'Search the city';
   layout();
  };
  function replaceQuery(){
@@ -141,7 +147,7 @@ if(touchMode){
    if(e.target!==search)return;
    e.stopImmediatePropagation();
    if(type==='keydown'&&!e.isComposing){
-    if(e.key==='Enter'){e.preventDefault();search.blur();key('257')}
+    if(e.key==='Enter'){e.preventDefault();search.blur();if(Module.panel!==7||search.value)key('257')}
     else if(e.key==='Escape')search.blur();
    }
   },true);
@@ -190,7 +196,7 @@ if(touchMode){
     }
     pinch=d;
    }else if(firstTouch===id){
-    const list=Module.panel===4||([1,5].includes(Module.panel)&&e.clientX<innerWidth*.26);
+    const list=Module.panel===4||Module.panel===7||([1,5].includes(Module.panel)&&e.clientX<innerWidth*.26);
     if(list){
      scroll+=e.clientY-old.y;
      if(Math.abs(scroll)>14){

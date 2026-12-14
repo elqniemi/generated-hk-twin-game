@@ -22,6 +22,7 @@ struct Scene {
  float road=0,roadPan=0,car=0,carPan=0,carHz=0,bus=0;
  float people=0,peoplePan=0,crossing=0,crossPan=0;
  float station=0,pace=0,skid=0;
+ float impact=0,clatter=0;
  float gate=0,gatePan=0,escalator=0,escalatorPan=0;
  float train=0,speed=0,accel=0,bend=0,trainPan=0,doorPan=0,open=0;
  float doorGain=1,trainPitch=1,trackSide=1,trackFront=0,alongCar=0;
@@ -62,13 +63,13 @@ struct Listener {
  std::map<Key,vector<Signal>> signals;
  vec3 previous{1e6f},signal{},lane{},shops{};
  float crossing=0,road=0,green=0,shore=0,busy=0;
- unsigned revision=0;
+ unsigned revision=0,damageRevision=0;
  int offset=-1;
  Floor surface=Floor::Street;
 
  // The city releases its vector artwork once each tile reaches the GPU.
  // Reuse the game's resident pack and parser on first approach. Keep just
- // pedestrian heads and the cycle offset from streets::Build::signal.
+ // pedestrian heads and the cycle offset from streets::Post::signal.
  const vector<Signal>&pedestrianLights(Key k){
   auto [it,first]=signals.try_emplace(k);
   if(first){
@@ -97,7 +98,8 @@ struct Listener {
  template<class CityType,class Habitat>
  void surroundings(const CityType&city,const Habitat&habitat,vec3 p){
   // A tile can finish streaming while the listener stands still.
-  if(revision==city.revision&&distance(previous,p)<.65f)return;
+  if(revision==city.revision&&damageRevision==city.damage.revision&&distance(previous,p)<.65f)return;
+  damageRevision=city.damage.revision;
   revision=city.revision;
   previous=p;surface=Floor::Street;green=shore=road=crossing=busy=0;
   signal=lane=shops=p;offset=-1;
@@ -107,6 +109,7 @@ struct Listener {
    if(t->lod<1||dist(center(k),p)>151.f)continue;
    if(t->survey.counts[streets::Signal]&&dist(center(k),p)<134.f){
     for(auto light:pedestrianLights(k)){
+     if(city.damage.broken(light.p,streets::Signal))continue;
      float gain=nearLevel(dist(light.p,p),20.f);
      if(gain>0&&(offset<0||gain>crossing)){
       crossing=gain;signal=light.p;offset=light.offset;

@@ -100,6 +100,7 @@ inline bool Explore::warp(const Destination&d,bool interior){
 }
 inline void Explore::setWaypoint(const Destination&point,bool byRail){
  if(!point)return;
+ expectSurface();
  if(point.type==Destination::Drive){
   setWaypoint(Destination::pin(point.at,motortrip::choices.at(point.index).from),false);
   return;
@@ -117,7 +118,7 @@ inline void Explore::setWaypoint(const Destination&point,bool byRail){
 }
 inline void Explore::updateWaypoint(float dt){
  auto&nav=ui.atlas.nav;
- if(!nav.active()||gondola.aboard()||crossing.active())return;
+ if(!nav.active()||gondola.aboard()||crossing.active()||surfaceActive())return;
  int layer=rooms.active()?-11:player.flying?-12:riding()?-13:drive.active?-14:player.mode;
  bool changed=layer!=navigationLayer;
  navigationLayer=layer;

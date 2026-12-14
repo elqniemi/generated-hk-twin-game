@@ -1,5 +1,6 @@
 #pragma once
 #include "atlas_trip.hpp"
+#include "surface_directions.hpp"
 
 // A preview has its own instructions and pin. The real route and the train
 // clock are untouched until the player chooses Start. The large graph is
@@ -14,12 +15,13 @@ struct Itinerary{
  vector<Leg> steps;
  Guidance path;
  AtlasTrip trip;
+ surface::Connection connection;
  int first=0,visible=7,selected=-1;
  bool train=false,motor=false,choice=false,station=false;
  string summary;
  bool open()const{return path.active();}
  void clear(){
-  path.clear();trip={};steps.clear();summary.clear();
+  path.clear();trip={};connection={};steps.clear();summary.clear();
   first=0;selected=-1;train=motor=choice=station=false;
  }
  void scroll(int delta){first=clamp(first+delta,0,max(0,int(steps.size())-visible));}
@@ -63,6 +65,7 @@ struct Itinerary{
    if(here!=there||rail.riding>=0)journey=Journey::plan(rail,here,there,p);
   }else path.set(goal,p,motor,heading,byRail);
   trip.prepare(rail,journey,path,layer);
+  if(!motor&&!station)connection=surface::suggest(path.network,p,goal,rail.clock);
   std::swap(path.network,live.network);
   train=trip.active()||station;
   if(choice&&trip.active()&&!byRail)choice=false; // water gap, no walking connection

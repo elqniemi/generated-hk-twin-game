@@ -9,6 +9,8 @@ Press **M** or **Tab** to open the city map. Type **Central**, **中環**, **CEN
 3. Choose **Directions**. Switch between **Walk** and **MTR**. Select a step to locate its crossing, staircase, boarding platform or change of trains on the map. **Fit route** or **Home** shows the entire trip. The preview leaves the clock and current waypoint alone.
 4. Choose **Start guidance** or press **Enter**. Follow the markers to the station. **E** operates lifts and boards or leaves a train when the doors are open. At Central, follow the exit guide to the street. **J** cancels the destination.
 
+When a direct surface service connects two practical walks, **Directions** also shows a tram, Light Rail or bus option. Try Sai Ying Pun to Wan Chai. Select the card or press **Y** to preview boarding and exit stops. **Guide** starts the walk to the platform. **T** waits and **E** boards. Guidance resumes at the exit stop for the walk to the destination. See [surface transit](surface_transit.md) for all service directions and controls.
+
 The same trip can start from the command line or the browser launch screen.
 
 ```sh

@@ -96,7 +96,7 @@ struct Cycle {
    }
   }
  };
- void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,bool working=false)const{
+ void draw(Mesh&m,vec3 p,const mat3&axes,float t,u32 id,bool female,int lod,Clip clip,float seatRise=0,bool working=false,const Pose*practice=nullptr)const{
   Look look(id,female);
   if(working){
    look.color[Top]=rgb(0x19191b);look.color[Pants]=rgb(0x262428);
@@ -114,6 +114,13 @@ struct Cycle {
   Pose pose;
   float s=phase-index;
   for(int j=0;j<Bones;j++)pose[j]=a[j]+(b[j]-a[j])*s;
+  if(practice){
+   // A ball and the hand following it share the same world-scale rig.
+   pose=*practice;
+   look.width=look.height=look.depth=1.f;
+   look.pack=look.jacket=look.tie=look.collar=look.mirror=false;
+   look.shortSleeves=true;look.color[Top]=rgb(0xd34f32);look.color[Pants]=rgb(0x263344);
+  }
   vec3 pivot(0,female?1.553f:1.657f,female?.04f:.05f);
   vec3 fix=pose[4]*vec4(pivot,1);
   vec3 across=pose[4][0],forward=pose[4][2];

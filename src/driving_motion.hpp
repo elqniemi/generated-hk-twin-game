@@ -32,7 +32,7 @@ struct Skids {
 struct CarState {
  bool active=false,parked=false,deck=false;
  vec3 p{};
- float yaw=0,speed=0,rpm=1650,throttle=0,brake=0,slip=0,impact=0;
+ float yaw=0,speed=0,rpm=1650,throttle=0,brake=0,slip=0,impact=0,clatter=0;
  int gear=1,view=0;
 
  float steer=0,wheelAngle=0,lateral=0,yawRate=0,handbrake=0,reverseHold=0,shift=0;

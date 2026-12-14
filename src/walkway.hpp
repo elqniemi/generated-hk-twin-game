@@ -1,5 +1,6 @@
 #pragma once
 #include "pavement.hpp"
+#include "surface_transit.hpp"
 
 // Structures are stored under the first vertex of the source feature. A
 // junction, sometimes even the other end of a flight, can be in another tile.
@@ -15,7 +16,28 @@ inline bool underground(const Feature&f){return (f.flags&7)==4;}
 namespace walkway {
 // The low six flag bits are the original kind, roof and external end bits.
 // A station link participates in clearance only. Metro draws its own floor.
-constexpr u16 stationLink=64,openLanding=128,sheltered=256,duplicateApron=512,steelReturn=1024;
+constexpr u16 stationLink=64,openLanding=128,sheltered=256,duplicateApron=512,steelReturn=1024,levelCrossing=2048;
+
+// Two sets of folded stairways in the pedestrian survey lie directly on
+// the Light Rail centrelines. Move the whole return, including shared end
+// vertices on the next span, onto the adjacent strip of public pavement.
+inline void railAccess(vec3&p){
+ // Start the descent to Tuen Mun station on the unobstructed end
+ // of the deck. This leaves 6 m of approach to the street landing.
+ if(dist(p,{-19578.3f,0,-8280.76f})<.08f&&abs(p.y-11.78f)<.1f){
+  p+=vec3(3.50f,0,-3.96f);return;
+ }
+ if(p.x< -19537.f||p.x> -19504.f||p.y>15.6f)return;
+ if(p.z> -8063.f&&p.z< -7988.f&&p.y<11.8f){ // Town Centre
+  if(p.x< -19531.f||p.x> -19515.f)p.x+=4.5f;
+ }else if(p.x> -19509.5f&&((p.z> -7653.f&&p.z< -7640.f)||
+           (p.z> -7583.f&&p.z< -7577.f))){ // On Ting
+  // Carry the upper return as well and meet the pavement where
+  // the south entrance moves onto higher terrain.
+  p.x+=4.25f;
+  if(p.y<5.2f)p=db.floorPoint(p,.197f);
+ }
+}
 inline bool within(const vector<vec3>&polygon,vec3 p){
  bool in=false;
  for(size_t i=0,j=polygon.size()-1;i<polygon.size();j=i++){
@@ -179,6 +201,7 @@ struct Network{
   for(auto&tile:db.structures.index)for(auto&f:db.structures.load(tile.first)){
    // A lift shaft is not a sloping pedestrian deck.
    if(f.sub==10)continue;
+   if(!underground(f))for(auto&p:f.p)railAccess(p);
    // A sub-tolerance duplicate at either end would otherwise drop
    // the exterior flag along with the discarded sliver.
    while(f.p.size()>2&&dist(f.p[0],f.p[1])<.05f&&abs(f.p[0].y-f.p[1].y)<.05f)
@@ -427,6 +450,86 @@ struct Network{
    auto&s=strips[f.id];s.half=(f.left+f.right)*.5f;s.bias=(f.right-f.left)*.5f;
   }
  }
+ // The terrain and the pedestrian survey use different surface heights.
+ // Inset the near edge of a parallel stair and reserve room for the
+ // vehicle and contact wire beneath an actual crossing. Apply a change
+ // to every welded vertex before fitting headroom on the stair returns.
+ void fitRailClearance(){
+  // The game loads its services first. Offline lane generation uses
+  // only the survey, independent of any previous transit pack on disk.
+  if(surface::routes.empty())return;
+  vector<float> lift(strips.size()*2);
+  std::priority_queue<pair<float,u32>> todo;
+  auto endpoint=[&](u32 e)->vec3&{return e%2?strips[e/2].b:strips[e/2].a;};
+  // Keep the street end of long approach ramps on the pavement and
+  // preserve the machine room at the head of the On Ting escalator.
+  auto fixed=[&](u32 e){
+   auto p=endpoint(e);
+   return ((strips[e/2].flags&(16<<(e%2)))&&abs(p.y-db.ground(p))<.73f)||
+          distance(p,{-19506.3f,11.50f,-7590.02f})<.07f;
+  };
+  auto raise=[&](u32 e,float h){
+   if(h<=lift[e]+.001f||fixed(e))return;
+   lift[e]=h;todo.emplace(h,e);
+  };
+  for(auto&line:surface::routes){
+   if(surface::isBus(line.kind))continue;
+   float rail=surface::dimensions(line.kind).halfWidth;
+   for(size_t n=1;n<line.path.size();n++){
+    auto a=line.path[n-1],b=line.path[n];
+    for(u32 i:near(key(a))){
+     auto&s=strips[i];
+     if(s.tube()||s.portal()||(s.flags&(duplicateApron|levelCrossing)))continue;
+     if(a.x<min(s.a.x,s.b.x)-6||a.x>max(s.a.x,s.b.x)+6||
+        a.z<min(s.a.z,s.b.z)-6||a.z>max(s.a.z,s.b.z)+6)continue;
+     float x,y;
+     if(!s.interval(a,b,rail+.43f,.24f,-6.14f,1.10f,x,y))continue;
+     auto r=out(s.axis()),p=mix(a,b,x),q=mix(a,b,y);
+     float left=dot(p-s.a,r),right=dot(q-s.a,r);
+     float gap=min(abs(left),abs(right))-rail,inset=max(s.escalator()?.38f:.325f,gap-.43f);
+     if(left*right>0&&gap>=inset+.23f&&abs(dot(s.axis(),unit(horiz(b-a))))>.78f){
+      float l=s.half-s.bias,h=s.half+s.bias;
+      if(left<0)l=min(l,inset);else h=min(h,inset);
+      s.half=(l+h)*.5f;s.bias=(h-l)*.5f;
+      continue;
+     }
+     if(s.flight()||s.type==12||s.type==8)continue;
+     if(!s.interval(a,b,.18f,.18f,-6.14f,1.10f,x,y)&&
+        !s.interval(a,b,rail+.25f,.2f,-surface::dimensions(line.kind).height-.49f,1.10f,x,y))continue;
+     p=mix(a,b,x);q=mix(a,b,y);
+     if((s.flags&48)&&abs(s.a.y-db.ground(s.a))<.55f&&abs(s.b.y-db.ground(s.b))<.55f){
+      // At Shan King the pedestrian crossing is at track level.
+      // Seat the exposed paving below the rail heads. Preserve the
+      // height of any welded landing and omit guards over the tracks.
+      if(s.flags&16)s.a.y=min(s.a.y,db.ground(s.a)+.078f);
+      if(s.flags&32)s.b.y=min(s.b.y,db.ground(s.b)+.078f);
+      s.flags|=levelCrossing;continue;
+     }
+     float h=6.14f+max(p.y-foot(p,s.a,s.b).y,q.y-foot(q,s.a,s.b).y);
+     auto ratio=[&](u32 e){
+      auto a=endpoint(e),b=endpoint(e^1);
+      return fixed(e)?max(.38f,min(proj(p,a,b),proj(q,a,b))):1.f;
+     };
+     raise(i*2,h/ratio(i*2+1));raise(i*2+1,h/ratio(i*2));
+    }
+   }
+  }
+  while(!todo.empty()){
+   auto [h,e]=todo.top();todo.pop();
+   if(h<lift[e])continue;
+   auto&s=strips[e/2];auto p=endpoint(e);
+   for(auto i:near(key(p)))if(!strips[i].portal()&&!strips[i].tube()){
+    for(u32 j:{2*i,2*i+1})if(distance(p,endpoint(j))<.046f)raise(j,h);
+   }
+   auto q=endpoint(e^1);
+   if((s.flags&(16<<((e^1)%2)))&&q.y<db.ground(q)+.73f)continue;
+   float fall=s.run()>.82f?s.run()*.11f:0;
+   if(s.id==180021148)fall=max(0.f,s.run()*.93f+q.y-p.y);
+   else if(s.flight())fall=q.y>p.y?(q.y-p.y)*.65f:max(0.f,s.run()*.94f+q.y-p.y);
+   raise(e^1,h-fall);
+  }
+  for(u32 e=0;e<lift.size();e++)endpoint(e).y+=lift[e];
+ }
  // A winding flight may have less than standing room under one of its
  // own turns. Redistribute up to three risers between the adjoining runs.
  // A complete level landing moves as a unit. Ends, branches and podium
@@ -537,7 +640,8 @@ struct Network{
 };
 inline const Network& network(){
  static const Network index=[](){
-  Network raw,result;raw.read();result.resolve(raw);result.addPortals();result.gradeEnds();result.forecourts();result.fitReturns();result.fitHeadroom();return result;
+  Network raw,result;raw.read();result.resolve(raw);result.addPortals();result.gradeEnds();result.forecourts();
+  result.fitReturns();result.fitRailClearance();result.fitHeadroom();return result;
  }();
  return index;
 }

@@ -1,11 +1,11 @@
 #pragma once
 #include "fair.hpp"
-#include "pavement.hpp"
+#include "roadside_damage.hpp"
 
 // Resolve sub-pixel light sources in the same depth buffer as the lamp poles
 // and carnival structures. No shine through hills, floors or passing cars.
 struct NightLighting{
- struct Source{vec3 p;u32 hue;float gain;};
+ struct Source{vec3 p;u32 hue;float gain,height;};
  map<Key,vector<Source>> lamps;
  Mesh sprites;
  GPU buffer;
@@ -20,12 +20,12 @@ struct NightLighting{
     auto p=db.floorPoint(a.p);
     if(p.y<.85f)continue;
     auto c=(h&7u)==2?0xc2ecffu:(h&7u)<=4?0xffbe68u:0xffe6adu;
-    points.push_back({p+6.18f*Y,c,.65f+float(a.id&31)*.009f});
+    points.push_back({p+6.18f*Y,c,.65f+float(a.id&31)*.009f,highways::lampHeight(a.p)});
    }
   }
   return entry->second;
  }
- void render(Renderer&r){
+ void render(Renderer&r,const streets::Damage*damage=nullptr){
   const auto&c=r.cam;
   if(r.quality==0||presets[r.weather].day>=.6f||c.interior>.05f)return;
   auto dark=1.f-presets[r.weather].day;
@@ -72,7 +72,10 @@ struct NightLighting{
    mid.y=db.ground(mid);
    vec3 half(T*.51f,116.f,T*.51f);
    if(!c.intersects(mid-half,mid+half))continue;
-   for(auto&s:sources(k))bulb(s.p,s.hue,s.gain,1.22f,114.f);
+   for(auto&s:sources(k)){
+    if(damage&&!damage->down.empty()&&damage->down.count(streets::postKey(s.p,streets::Lamp)))continue;
+    if(s.height>0)bulb(s.p+Y*(s.height-6.3f),s.hue,s.gain,1.22f,114.f);
+   }
   }
   if(!sprites.transparent.empty()){
    buffer.upload(sprites,GL_STREAM_DRAW);r.draw(buffer);

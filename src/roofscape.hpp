@@ -1,5 +1,6 @@
 #pragma once
 #include "mesh.hpp"
+#include "facade_districts.hpp"
 
 // Roof details are local to the parcel. The plan shape and the maximum
 // surveyed elevation are retained even on pitched and curved surfaces.
@@ -284,9 +285,69 @@ struct Plant{
   m.box(q-d*.166f,r,units*1.87f,.52f,.52f,casing);
   m.box(q-d*.624f-Y*.267f,r,.55f,1.02f,.531f,casing);
  }
+ // Alternative equipment on the same inscribed pads used by the tanks.
+ // Keep the frame corners, overhangs and rails within the available circle.
+ void collector(Mesh&m,Pad pad,bool close)const{
+  float w=min(8.f,pad.space*1.36f),z=min(4.42f,pad.space*1.04f);
+  vec3 slope=d*z+Y*.647f,p=pad.p+Y*.743f,up=unit(cross(slope,r));
+  Paint rack(0x606d71,METAL),edge(0x9ca8a7,METAL);
+  for(float a:{-.39f,.39f})for(float b:{-.39f,.39f}){
+   auto q=p+r*(w*a)+slope*b;
+   m.bar(at(q,pad.p.y),q,.067f,.069f,rack);
+  }
+  m.box3(p,r*w,slope,up*.102f,rack);
+  auto face=p+up*.061f;
+  m.rect(face,r*(w-.094f),-slope*.969f,{0x25445f,GLASS});
+  int cols=clamp(int(w/1.03f),2,8);
+  for(int j=1;j<cols;j++)
+   m.rect(face+up*.018f+r*(w*(float(j)/cols-.5f)),r*.034f,-slope,edge);
+  m.rect(face+up*.018f,r*w,-unit(slope)*.052f,edge);
+  if(close)for(int j=1;j<10;j++)if(j!=5)
+   m.rect(face+up*.015f+slope*(.1f*j-.5f),r*(w-.09f),-unit(slope)*.013f,{0x69808f,METAL});
+ }
+ void roofScreen(Mesh&m,Pad pad,vec3 tint,bool close)const{
+  float w=min(5.41f,pad.space*1.28f),z=min(4.33f,pad.space*.99f),h=min(2.84f,pad.space*.68f);
+  vec3 c=pad.p+Y*(h*.5f);
+  m.box(c,r,w,h,z,{0x3e494d,SHUTTER});
+  m.box(c+Y*h*.5f,r,w+.141f,.162f,z+.146f,{tint,METAL});
+  for(float side:{-.5f,.5f}){
+   for(float end:{-.5f,.5f})m.box(c+r*(w*end)+d*(z*side),r,.131f,h,.127f,{tint,METAL});
+   for(int j=1;j<=(close?7:3);j++){
+    float y=(float(j)/(close?8:4)-.5f)*h;
+    m.rect(c+d*((z+.064f)*side)+Y*y,r*w,Y*.093f,{tint,METAL});
+    m.rect(c+r*((w+.064f)*side)+Y*y,d*z,Y*.093f,{tint,METAL});
+   }
+  }
+ }
+ void terrace(Mesh&m,Pad pad,vec3 pigment,bool close)const{
+  float w=min(6.7f,pad.space*1.27f),z=min(4.5f,pad.space);
+  vec3 p=pad.p,top=p+Y*2.42f;
+  Paint frame(0x6e6354,METAL);
+  for(float side:{-.445f,.445f}){
+   for(float end:{-.445f,.445f})
+    m.box(p+r*(w*end)+d*(z*side)+Y*1.21f,r,.11f,2.42f,.11f,frame);
+   m.box(top+d*(z*side),r,w,.151f,.127f,frame);
+   auto trough=p+d*(z*side)+Y*.282f;
+   m.box(trough,r,w*.79f,.56f,.478f,{0xb69b77,PLASTER});
+   m.box(trough+Y*.352f,r,w*.74f,.334f,.434f,{0x46673f,PLAIN});
+   if(close)for(int j=0;j<11;j++){
+    auto stem=trough+r*(w*(j-5)*.064f)+Y*.496f;
+    auto tip=stem+Y*(.27f+.095f*(j%3))+d*(j%2?.24f:-.23f);
+    m.tri(stem-r*.203f,stem+r*.216f,tip,j%3?0x718644:0x467252);
+   }
+  }
+  // Open slats shade the planters and cast a patterned shadow from above.
+  int bars=clamp(int(w/.36f),9,19);
+  for(int j=0;j<bars;j++){
+   auto c=top+r*(w*((j+.5f)/bars-.5f))+Y*.112f;
+   m.rect(c,r*(w*.67f/bars),-d*z,{pigment,PLASTER},{0,0},{.074f,z*.32f});
+  }
+ }
  void detail(Mesh&m,const Feature&f,vec3 tint,bool office,bool close)const{
   if(pads.empty())return;
   RNG rng(f.id^0x7a693074U);
+  auto exterior=townscape::Finish(f);
+  RNG fittings(f.id^0xcf45871u);
   auto a=at(f.p.back(),f.b);
   for(auto q:f.p){
    auto b=at(q,f.b);
@@ -300,13 +361,20 @@ struct Plant{
    auto pad=pads[i];
    if(i==0&&f.b-f.a>10){
     liftRoom(m,pad,tint,close);
+    if(office&&(exterior.screen==townscape::Lantern||exterior.screen==townscape::Frame)){
+     roofScreen(m,{pad.p+Y*2.925f,pad.space},mix(tint,vec3(.86f),.36f),close);
+     continue;
+    }
     if(!office&&rng.yes(.62f))tank(m,{pad.p+Y*2.93f,min(2.36f,pad.space)},close);
     if(office||rng.yes(.39f)){
      vec3 root=pad.p+r*1.13f+Y*2.88f,top=root+Y*rng.range(3.2f,6.1f);
      m.bar(root,top,.072f,.072f,{0x707c7d,METAL});
      if(close)for(int k=0;k<5;k++)m.box(top-Y*(k*.272f+.12f),r,.85f-.11f*k,.037f,.045f,{0x6a7579,METAL});
     }
-   }else if(!office&&rng.yes(.51f))tank(m,pad,close);
+   }else if(!office&&pad.space>=3.14f&&exterior.skin==townscape::Loggia&&fittings.yes(.68f))
+    terrace(m,pad,mix(tint,exterior.accent,.49f),close);
+   else if(pad.space>=2.61f&&fittings.yes(office?.25f:.31f))collector(m,pad,close);
+   else if(!office&&rng.yes(.51f))tank(m,pad,close);
    else condenser(m,pad,close);
   }
  }

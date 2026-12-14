@@ -281,6 +281,8 @@ struct Walker{
    if(t->lod<2||dist(center(k),q)>232)continue;
    for(auto&f:t->buildings){
     if(f.a>q.y+1.6f||f.b<q.y+.35f)continue;
+    // The survey records the parapet above the open podium.
+    if(f.id==choi_hung::garage&&q.y>=choi_hung::level-.12f)continue;
     if(dist(f.p[0],q)>86&&f.p.size()<15)continue;
     if(insidePoly(f.p,q))return true;
     if(margin>0)for(size_t i=0;i<f.p.size();i++){
@@ -293,6 +295,12 @@ struct Walker{
  }
  bool supports(City&city,vec3 q,float&y,int&next,float&stance){
   float ground=city.surfaceHeight(q);float current=p.y;
+  if(mode==-1&&lkf::blocked(q)&&!lkf::blocked(p))return false;
+  if(mode==-1&&times_square::blocked(q)&&!times_square::blocked(p))return false;
+  if(mode==-1&&temple_street::blocked(q)&&!temple_street::blocked(p))return false;
+  if((mode==-1||mode==-3)&&choi_hung::onDeck(p)&&!choi_hung::opening(choi_hung::local(q))){
+   next=-3;y=choi_hung::level;return choi_hung::clear(q);
+  }
   if(mode==-1&&macchina::near(q)){
    vec3 local=macchina::local(q);
    if(macchina::approach(local)){

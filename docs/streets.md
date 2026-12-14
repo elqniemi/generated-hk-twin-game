@@ -14,6 +14,14 @@ The importer reads 806 separate infrastructure meshes. The deck solver intersect
 
 Pedestrian structures prefer the separate 3D pedestrian network. Their geometry includes stairs and ramps that can exceed the slope limits for vehicle streets. The game omits duplicate OSM footways that would otherwise be drawn over those structures.
 
+### Flyover joins and clearance
+
+After rebuilding the roads and street survey, run `python tools/highways.py` from the repository root with the cached ground grid available. It writes `data/highways.hk`. The overlay uses each way ID and its starting distance to keep the surface, deck collision, pedestrian routes and map in agreement.
+
+The compiler fits 228 forks and merges to a shared cross section. At 81 of them a lane starts or ends. The road, shoulder lines, barriers and collision boundary taper together. Both edges must advance through every section, including on the inside of a turn. The compiler checks proposed pier footprints against street polygons and lower decks, moves supports along the span where possible and leaves a span open if the support would block traffic. Clearance underneath a deck limits lamp height. Near the level part of a ramp, railings and planter edges are clipped to leave the approach clear.
+
+The crossing on Gloucester Road uses an estimated smooth crest with both ground connections preserved. The extra rise reaches 5.85 m. These fits are game geometry. Complicated junctions and forks with incompatible widths can still have overlapping surfaces. The `highways` test drives over and under this crossing and follows two separate approaches through the eastern junctions.
+
 ## Pavement, markings and signs
 
 Ground-level pavement polygons identify the carriageway, footpath, vehicular entrances, cycle tracks and refuge islands. The compiler keeps their interior rings, clips features to 160 m tiles and stores horizontal coordinates in 2 cm steps. The runtime samples the same terrain triangles for surface rendering and foot height. Kerbs have vertical faces. Surface classes select asphalt, concrete, clay brick, granite, and interlocking paver materials. The surface grid used by the walker remains available when the game drops distant visual details.

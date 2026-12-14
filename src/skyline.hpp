@@ -6,6 +6,7 @@
 #include "skyline_harbour.hpp"
 #include "skyline_sites.hpp"
 #include "skyline_lights.hpp"
+#include "facade_districts.hpp"
 
 // A photographic shell can end on the roof of another part, or on a pier
 // deck. The survey coordinates stay unchanged. These few lower courses and
@@ -244,10 +245,12 @@ struct Skyline {
   }
   center/=float(roof.size());
   RNG rng(f.id);
-  bool glass=f.sub==1||(f.sub==2&&h>40);
-  constexpr u32 walls[]={0xcac0ad,0xacc4b9,0xeaded1,0xc0c9cd,0xdbc0ab,0xc3c6b7,0xded3ba,0xcecbb2,0xaab8b4,0xc3b9ab,0xdcd0ca,0xd5d3c8};
-  constexpr u32 office[]={0x587381,0x406d72,0x547794,0x527576,0x415963,0x556b82,0x686c71,0x717572,0x4e656a};
-  vec3 tint=rgb(glass?rng.pick(office):rng.pick(walls))*rng.range(.87f,1.11f);
+  bool glass=townscape::curtainWall(f);
+  auto finish=townscape::Finish(f);
+  vec3 tint=finish.paint;
+  // The skyline fragment path owns its emission. Carry actual occupancy
+  // type here so sky-blue flats and bronze offices keep the right glazing.
+  float occupancy=glass?1.f:-1.f;
   int storeys=f.flags&255;
   float pitch=storeys?h/storeys:0;
   bool valid=pitch>(glass?2.74f:2.46f)&&pitch<(glass?4.94f:4.14f);
@@ -272,7 +275,7 @@ struct Skyline {
     m.quad(c-r-n,c-r+n,c+r+n,c+r-n,{tint*.77f,45});
     auto a=c-r-n;
     for(auto b:{c-r+n,c+r+n,c+r-n,c-r-n}){
-     m.quad(a-Y*setback,b-Y*setback,b,a,{tint*.68f,45},{0,0},{max(2.f,round(dist(a,b)/bay)),1});
+     m.quad(a-Y*setback,b-Y*setback,b,a,{tint*.68f,45,occupancy},{0,0},{max(2.f,round(dist(a,b)/bay)),1});
      a=b;
     }
    }
@@ -286,7 +289,7 @@ struct Skyline {
    float w=dist(p,q),bays=max(1.f,round(w/bay));
    vec3 c=tint;
    if(w<3.6f)c*=.78f;
-   m.quad(at(q,bottom),at(p,bottom),p,q,{c,45},{offset,0},{offset+bays,float(floors)});
+   m.quad(at(q,bottom),at(p,bottom),p,q,{c,45,occupancy},{offset,0},{offset+bays,float(floors)});
    offset+=bays;
   }
  }

@@ -76,6 +76,19 @@ struct Map{
   if(d.x<0||d.y<0||d.x>=grid||d.y>=grid)return 0;
   return surface[int(d.y)*grid+int(d.x)];
  }
+ // Only keep the small coverage masks needed by estimated road
+ // fragments crossing a tile edge. This query does not load a City tile.
+ int atWorld(vec3 p)const{
+  auto k=key(p);
+  if(k==key(origin))return atPoint(p);
+  if(std::getenv("HARBOUR_NO_SURVEY"))return 0;
+  static map<Key,Map> nearby;
+  if(auto it=nearby.find(k);it!=nearby.end())return it->second.atPoint(p);
+  if(nearby.size()>=12)nearby.clear();
+  auto&next=nearby[k];next.load(k,false,true);
+  next.discardVectors();
+  return next.atPoint(p);
+ }
  bool nearLayer(vec3 p,int layer,float radius)const{
   if(!counts[layer])return false;
   if(layer>=32){
@@ -85,12 +98,13 @@ struct Map{
   }
   return false;
  }
- void load(Key k,bool marksOnly=false){
+ void load(Key k,bool marksOnly=false,bool landOnly=false){
   origin=corner(k);
   string buf=survey().decode(k);Reader data(buf);
   while(data.more()){
    int layer=data.get<u8>(),type=data.get<u8>();
    if(layer<1||layer>=int(counts.size()))throw std::runtime_error("Bad street layer");
+   if(landOnly&&layer!=Land)break; // Land records are packed first.
    counts[layer]++;
    if(layer<32){
     if(marksOnly){

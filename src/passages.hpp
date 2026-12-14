@@ -1,6 +1,7 @@
 #pragma once
 #include "terrain.hpp"
 #include "walkway_mesh.hpp"
+#include "choi_hung_plan.hpp"
 struct Passages{
  vector<Feature> edges;
  Groups elevated,subways;
@@ -282,6 +283,7 @@ struct Passages{
   for(u32 i:net.near(k)){
    auto&s=net.strips[i];if(s.portal()||key(s.mid())!=k)continue;
    decks.push_back(i);
+   if(s.type==1&&choi_hung::perimeter(s.id)&&choi_hung::onDeck(s.mid()))continue;
    auto deck=s.footprint();
    auto a=deck.a,b=deck.b,p=deck.mid(),d=s.axis(),r=out(d),u=r*s.half;
    float w=2*s.half,l=s.run();
@@ -395,7 +397,7 @@ struct Passages{
     if(!s.folded())floor.quad(m,a+u,a-u,b-u,b+u,s.flags&steelReturn?frame:fascia,{w*.4f,l*.4f},-s.thickness());
     // Keep piers off other walking surfaces and out of traffic lanes.
     if(!s.flight()&&l>10.f&&p.y>db.ground(p)+3.36f){
-     if(!loaded){roads=db.streets.load(k);loaded=true;}
+     if(!loaded){roads=highways::load(k);loaded=true;}
      for(float fraction:{.5f,.32f,.68f,.18f,.82f}){
       auto c=mix(a,b,fraction);if(key(c)!=k)continue;
       auto base=db.floorPoint(c);if(c.y-base.y<3.36f)continue;
@@ -405,9 +407,18 @@ struct Passages{
        auto&t=net.strips[j];auto q=foot(c,t.a,t.b);
        if(dist(q,c)<t.half+.62f&&q.y<c.y-.17f&&q.y>=base.y-1.6f)clear=false;
       }
-      for(auto&f:roads)if(f.k==2&&f.sub<=6&&!(f.flags&64))
+      for(auto&f:roads)if(f.k==3&&(f.sub==1||f.sub==2)){
+       float clearWidth=surface::dimensions(f.sub==1?surface::Kind::Tram:surface::Kind::LightRail).halfWidth+.76f;
        for(size_t h=1;h<f.p.size();h++)
-        if(dist(c,foot(c,f.p[h-1],f.p[h]))<f.a*.5f+.54f)clear=false;
+        if(dist(c,foot(c,f.p[h-1],f.p[h]))<clearWidth)clear=false;
+      }else if(f.k==2&&f.sub<=6&&!(f.flags&64)){
+       auto plan=highways::plan(f);
+       for(size_t h=1;h<f.p.size();h++){
+        float width=f.a;
+        if(plan)width+=max(abs(plan->gain(h-1)),abs(plan->gain(h)));
+        if(dist(c,foot(c,f.p[h-1],f.p[h]))<width*.5f+.54f)clear=false;
+       }
+      }
       if(!clear)continue;
       // The bearing joins the underside of the actual tray. The
       // vertical post itself stops under the cap, short of the slope.
@@ -419,6 +430,7 @@ struct Passages{
      }
     }
    }
+   if(s.flags&levelCrossing)continue;
    for(int e=0;e<2;e++){
     auto n=r*(e?1.f:-1.f),off=n*s.half;
     if(s.flags&openLanding){

@@ -53,8 +53,8 @@ struct Front {
   vec3 original=rgb(estate.pick(paint));
   vec3 repaint=rgb(age.pick(paint));
   float wear=age.range(.18f,.67f);
-  t.paint=mix(original,repaint,wear)*age.range(.94f,1.13f);
-  t.accent=mix(rgb(estate.pick(rim)),rgb(age.pick(rim)),.41f);
+  t.paint=mix(mix(original,repaint,wear)*age.range(.94f,1.13f),t.paint,.47f);
+  t.accent=mix(mix(rgb(estate.pick(rim)),rgb(age.pick(rim)),.41f),t.accent,.55f);
   t.mat=age.yes(.64f)?PLASTER:FACADE;
   t.balcony=estate.range(.09f,.29f);
   t.ac=age.range(.22f,.55f);

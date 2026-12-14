@@ -61,7 +61,7 @@ def drive_mask(index, geos, origin, scale, size):
     return dst
 
 
-def nudge(loops):
+def nudge(loops, *, open_paths=False):
     cv2.setNumThreads(1)
     sources = road_polygons()
     indices = [STRtree(g) for g in sources]
@@ -70,12 +70,14 @@ def nudge(loops):
     cuts = [0]
     for line in loops.values():
         n = math.ceil(line.length / 1.65)
-        pts = sh.get_coordinates(sh.line_interpolate_point(line, np.arange(n)*line.length/n))
+        pts = sh.get_coordinates(sh.line_interpolate_point(line, np.arange(n+int(open_paths))*line.length/n))
         tangent = np.roll(pts, -1, axis=0) - np.roll(pts, 1, axis=0)
+        if open_paths:
+            tangent[0], tangent[-1] = pts[1]-pts[0], pts[-1]-pts[-2]
         tangent /= np.maximum(.001, np.linalg.norm(tangent, axis=1, keepdims=True))
         points.append(pts)
         normals.append(np.stack((tangent[:, 1], -tangent[:, 0]), axis=1))
-        cuts.append(cuts[-1]+n)
+        cuts.append(cuts[-1]+len(pts))
     p = np.concatenate(points)
     normal = np.concatenate(normals)
     cell = 400
@@ -113,11 +115,13 @@ def nudge(loops):
     adjusted = {}
     for j, ident in enumerate(loops):
         k = slice(cuts[j],cuts[j+1])
-        drift = gaussian_filter1d(delta[k],1.39,mode='wrap')
+        # A transit line has two distinct termini, even on a return loop.
+        mode = 'nearest' if open_paths else 'wrap'
+        drift = gaussian_filter1d(delta[k],1.39,mode=mode)
         delta[k] = drift
         pos = p[k] + drift[:,None]*normal[k]
-        pos = gaussian_filter1d(pos,.566,axis=0,mode='wrap')
-        adjusted[ident] = LineString(np.vstack((pos,pos[0]))).simplify(.116)
+        pos = gaussian_filter1d(pos,.566,axis=0,mode=mode)
+        adjusted[ident] = LineString(pos if open_paths else np.vstack((pos,pos[0]))).simplify(.116)
     nearest = np.clip(np.rint(delta*4).astype(int)+12,0,24)
     rows = np.arange(len(p))
     print("Lateral adjustment over 25 cm", np.count_nonzero(abs(delta)>.25),

@@ -10,6 +10,10 @@ struct Road {
  float half,span;
  int flags,kind;
  u32 id;
+ vec3 startPlane{},endPlane{};
+ float flare=0;
+ float halfAt(float t)const{return half+flare*clamp(t/span,0.f,1.f);}
+ float widest()const{return half+max(0.f,flare);}
  bool deck()const{return (flags&32)!=0;}
  float lift()const{return kind==6?.053f:.064f;}
 };
@@ -17,6 +21,7 @@ struct Barrier {
  vec3 a,b;
  float radius,low,high;
  bool groundFixture=false;
+ const streets::Post* post=nullptr;
 };
 struct Solid {
  vec2 lo,hi;
@@ -29,13 +34,14 @@ struct Solid {
 struct District {
  vector<Road> roads;
  vector<Barrier> walls;
+ vector<streets::Post> posts;
  vector<Solid> buildings;
  vector<Feature> loops;
  streets::Map survey;
  quays::Strip bank;
  bool detailed=false;
  void load(Key k){
-  for(auto&f:db.blocks.load(k)){
+  for(auto&f:highways::streetBlocks(k)){
    if(f.p.empty()||natureOpenBay(f))continue;
    vec3 a=f.p.back();
    auto lo=flat(a),hi=lo;
@@ -46,26 +52,29 @@ struct District {
    }
    buildings.push_back({lo,hi,f.a,f.b,std::move(f.p)});
   }
-  for(auto&f:db.streets.load(k)){
+  for(auto&f:highways::load(k)){
    // Supported bores use their own continuous grade and parapets.
    // Never project an unmodelled tunnel onto the terrain above it.
    if(f.k!=2||f.sub>6||(f.flags&64))continue;
-   float phase=f.b;
+   auto plan=highways::plan(f);
+   if(f.flags&32)highways::supports(f,[&](vec3 base,vec3 deck,vec3 r,float h,float width){
+    vec3 axis=r*max(0.f,width*.5f-.48f);
+    walls.push_back({base-axis,base+axis,.78f,base.y,base.y+h});
+   });
    for(size_t j=1;j<f.p.size();j++){
     vec3 a=f.p[j-1],b=f.p[j];
     float l=dist(a,b);if(l<.05f)continue;
     if((f.flags&32)&&!(f.flags&2048)){a=db.floorPoint(a,5.4f);b=db.floorPoint(b,5.4f);}
     vec3 d=horiz(b-a)/l;
     roads.push_back({a,b,d,f.a*.5f,l,f.flags,f.sub,f.id});
-    // Match Surface::road's piers, including the arclength phase at a tile cut.
-    if(f.flags&32)for(float t=27.f-fmod(phase,27.f);t<=l;t+=27.f){
-     auto p=mix(a,b,t/l);
-     float floor=db.ground(p),height=p.y-.71f;
-     if(height-floor<1.6f)continue;
-     vec3 axis=out(d)*max(0.f,min(3.12f,f.a*.38f)*.5f-.48f);
-     walls.push_back({p-axis,p+axis,.78f,floor,height});
+    if(plan){
+     auto&road=roads.back();
+     road.half+=.5f*abs(plan->gain(j-1));
+     road.flare=.5f*(abs(plan->gain(j))-abs(plan->gain(j-1)));
+     auto normal=[&](vec3 axis){auto n=out(axis);return dot(n,d)<0?-n:n;};
+     if(j==1)roads.back().startPlane=normal(plan->first);
+     if(j+1==f.p.size())roads.back().endPlane=normal(plan->last);
     }
-    phase+=l;
    }
   }
  }
@@ -75,18 +84,21 @@ struct District {
    float y=db.ground((a+b)*.5f);
    walls.push_back({a,b,radius,y-.35f,y+height,true});
   };
-  for(auto&f:survey.paths)if(f.layer==streets::Fence||f.layer==streets::Planter)
-   for(size_t i=1;i<f.p.size();i++){
-    vec3 a=f.p[i-1],b=f.p[i];
-    int n=1+int(dist(a,b)/4.f);
-    for(int j=0;j<n;j++)
-     fence(mix(a,b,float(j)/n),mix(a,b,float(j+1)/n),f.layer==streets::Fence?.055f:.165f,1.08f);
-   }
-  for(auto&m:survey.marks){
-   if(m.layer==streets::Tree)fence(m.p,m.p,clamp(m.radius,.06f,.66f),4.f);
-   if(m.layer==streets::Signal||m.layer==streets::Lamp||m.layer==streets::NamePlate)
-    fence(m.p,m.p,.098f,3.8f);
-  }
+  streets::Layout layout{survey,{}};
+  layout.reserveApproaches();
+  for(auto&f:survey.paths)if((f.layer==streets::Fence&&f.type==2)||f.layer==streets::Planter)
+   layout.panels(f,[&](vec3 a,vec3 b,vec3,bool){
+    fence(a,b,f.layer==streets::Fence?.055f:.165f,1.08f);
+   });
+  vector<vec3> trunks;
+  layout.posts(highways::load(k),posts,nullptr,&trunks);
+  for(auto q:trunks)fence(q,q,.16f,4.f);
+  for(auto&post:posts)
+   walls.push_back({post.p-post.halfSpan,post.p+post.halfSpan,post.radius(),
+                    post.p.y-.18f,post.p.y+post.height(),true,&post});
+  for(auto&m:survey.marks)
+   if(m.layer==streets::Tree&&!layout.inApproach(layout.seat(m.p),m.radius+.28f))
+    fence(m.p,m.p,clamp(m.radius,.06f,.66f),4.f);
   survey.discardVectors();
  }
 };
@@ -100,6 +112,7 @@ struct Contact {
  vec3 normal{};
  float depth=0;
  vec3 velocity{};
+ const streets::Post* post=nullptr;
 };
 // The same rounded footprint serves moving cars, scenery and a person
 // walking round a parked car. Include the ends of the thin front wing.
@@ -121,12 +134,54 @@ inline Contact footprint(vec3 p,vec3 d,vec3 a,vec3 b,float radius){
  }
  return result;
 }
+// A coach has broad, almost square ends. Project its rounded rectangle
+// and the obstacle capsule onto their face and corner separation axes.
+// The open-wheel car keeps its detailed tyre and wing contacts.
+struct Body {
+ float halfLength=0,halfWidth=0,height=1.02f;
+ Contact test(vec3 p,vec3 d,vec3 a,vec3 b,float radius)const{
+  if(halfLength==0)return footprint(p,d,a,b,radius);
+  if(dist(p,foot(p,a,b))>radius+halfLength+halfWidth)return {};
+  const float corner=.24f,l=halfLength-corner,w=halfWidth-corner;
+  const vec3 r=out(d);
+  Contact hit;
+  hit.depth=1e6f;
+  auto axis=[&](vec3 n){
+   float start=dot(a-p,n),end=dot(b-p,n);
+   float lo=min(start,end),hi=max(start,end);
+   float depth=abs(dot(d,n))*l+abs(dot(r,n))*w+corner+radius-max(lo,-hi);
+   if(depth<hit.depth){hit.normal=lo>-hi?-n:n;hit.depth=depth;}
+  };
+  axis(d);axis(r);
+  if(hit.depth<=0)return {};
+  auto edge=horiz(b-a);
+  if(len2(edge)>.00001f)axis(out(unit(edge)));
+  for(auto q:{a,b}){
+   auto u=horiz(q-p);
+   u-=d*clamp(dot(d,u),-l,l)+r*clamp(dot(r,u),-w,w);
+   if(len2(u)>.00001f)axis(unit(u));
+  }
+  return hit.depth>0?hit:Contact{};
+ }
+};
+inline void breakPost(streets::Damage&damage,const streets::Post&item,vec3 p,vec3 v,vec3 n,float closing){
+ auto travel=unit(v,-n),push=unit(-n*.7f+travel*.3f,-n);
+ // Deflect the freed base around the nose, even on a square strike.
+ float side=dot(item.p-p,out(travel))<0?-1.f:1.f;
+ auto kick=unit(push+out(travel)*(side*.57f));
+ damage.strike(item,unit(push+kick*.46f),closing,kick);
+}
 struct Traffic {
  vec3 a,b,velocity;
  float radius;
  u32 id;int type;float travel;
+ int service=-1;
+ float doors=0;
+ bool braking=false;
 };
 struct Streets {
+ const streets::Damage* damage=nullptr;
+ bool removed(const Barrier&w)const{return w.post&&damage&&damage->broken(*w.post);}
  map<Key,District> cache;
  vector<const Road*> roads;
  vector<const Barrier*> walls;
@@ -157,11 +212,17 @@ struct Streets {
    auto [it,first]=cache.try_emplace(k);
    auto& area=it->second;
    if(first)area.load(k);
-   if(d<radius+14.f){
+   bool near=d<radius+14.f;
+   // A rural fragment can own a generated lamp or grille beyond the
+   // edge of its tile. Load its fixtures as the car nears that fragment.
+   if(!near&&!area.detailed)for(auto&r:area.roads)
+    if(r.span>=12.f&&r.kind>=2&&r.kind<=5&&!(r.flags&(96|256))&&
+       dist(p,foot(p,r.a,r.b))<radius+r.half+6.f){area.detail(k);break;}
+   if(near){
     if(!area.detailed)area.detail(k);
     for(auto&f:area.loops)if(seen.insert(f.id).second)loops.push_back(&f);
    }
-   for(auto&r:area.roads)if(dist(p,foot(p,r.a,r.b))<radius+r.half+7)roads.push_back(&r);
+   for(auto&r:area.roads)if(dist(p,foot(p,r.a,r.b))<radius+r.widest()+7)roads.push_back(&r);
    for(auto&w:area.walls)if(dist(p,foot(p,w.a,w.b))<radius+w.radius)walls.push_back(&w);
    for(auto&f:area.buildings)if(f.near(p,radius))solids.push_back(&f);
   }
@@ -204,7 +265,8 @@ struct Streets {
   SurfaceHit bridge;
   for(auto*r:roads){
    vec3 near=foot(q,r->a,r->b),delta=horiz(near-q);
-   float gap=length(delta)-r->half;
+   float t=dot(q-r->a,r->d);
+   float gap=length(delta)-r->halfAt(t);
    if(!r->deck()){
     if(gap<edge){
      edge=gap;inward=unit(delta,-facing);
@@ -212,8 +274,9 @@ struct Streets {
     }
     continue;
    }
-   float t=dot(q-r->a,r->d);
-   float end=max(-t,t-r->span);
+   float begin=len2(r->startPlane)>0?dot(r->a-q,r->startPlane):-t;
+   float finish=len2(r->endPlane)>0?dot(q-r->b,r->endPlane):t-r->span;
+   float end=max(begin,finish);
    // Mitered joins extend a little past the perpendicular at bends.
    // Accept an overhang only when already supported by that deck.
    if(end>(deck?.39f:.09f)||gap>1.5f)continue;
@@ -236,31 +299,41 @@ struct Streets {
   float rough=streets::raised(type)?1.f:road?0.f:smoothstep(-.82f,.83f,edge);
   return {okay,false,y,rough,inward};
  }
- void traffic(vec3 p,float clock,float range=15.f){
-  sampleTraffic(cars,p,clock,range);
+ void traffic(vec3 p,float clock,float range=15.f,int driving=-1){
+  sampleTraffic(cars,p,clock,range,driving);
  }
- void sampleTraffic(vector<Traffic>&output,vec3 p,float clock,float range)const{
+ void sampleTraffic(vector<Traffic>&output,vec3 p,float clock,float range,int driving=-1)const{
   output.clear();
+  auto append=[&](Traffic body,float margin){
+   for(auto&c:output)
+    if(surface::overlap(body.a,body.b,c.a,c.b,body.radius+c.radius+margin))return;
+   output.push_back(body);
+  };
+  // The city draws scheduled services before filling gaps with ambient
+  // traffic. Match that priority here, including a bus being driven.
+  surface::nearbyRuns(p,clock,range+11.f,[&](int i,float trip,surface::State st,vec3 q){
+   if(i==driving&&distance(p,q)<28.f)return;
+   auto&line=surface::routes[i];
+   auto size=surface::dimensions(line.kind);
+   if(dist(p,q)>range+size.halfLength)return;
+   vec3 d=line.dir(st.s),axis=d*(size.halfLength-size.halfWidth);
+   u32 id=hash32(u32(i+1)^u32(int(trip)));
+   append({q-axis,q+axis,d*st.speed,size.halfWidth,id,2,st.s,i,st.doors,st.braking},.14f);
+  });
   for(auto*f:loops)roadflow::vehicles(*f,clock,[&](const roadflow::Car&car,roadflow::Motion motion,float t){
    vec3 d=X,q=along(f->p,t,f->a,d);
    if(dist(q,p)>range+car.length*.5f)return;
    auto a=along(f->p,t+2.6f,f->a,d),b=along(f->p,t+f->a-2.6f,f->a,d);
    d=unit(horiz(a-b));q=db.floorPoint(q,.074f);
    vec3 axis=d*((car.length-car.width)*.5f);
-   Traffic body{q-axis,q+axis,d*motion.speed,car.width*.5f,car.id,car.type,motion.travel};
-   for(auto&c:output){
-    float gap=body.radius+c.radius+.44f;
-    if(distance(body.a,foot(body.a,c.a,c.b))<gap||distance(body.b,foot(body.b,c.a,c.b))<gap||
-       distance(c.a,foot(c.a,body.a,body.b))<gap||distance(c.b,foot(c.b,body.a,body.b))<gap)return;
-   }
-   output.push_back(body);
+   append({q-axis,q+axis,d*motion.speed,car.width*.5f,car.id,car.type,motion.travel},.44f);
   });
  }
- Contact contact(vec3 p,vec3 d,float margin=0,bool vehicles=true,bool deck=false)const{
+ Contact contact(vec3 p,vec3 d,float margin=0,bool vehicles=true,bool deck=false,Body body={})const{
   Contact result;
-  auto hit=[&](vec3 a,vec3 b,float radius,vec3 velocity){
-   auto next=footprint(p,d,a,b,radius+margin);
-   if(next.depth>result.depth)result={next.normal,next.depth,velocity};
+  auto hit=[&](vec3 a,vec3 b,float radius,vec3 velocity,const streets::Post*post=nullptr){
+   auto next=body.test(p,d,a,b,radius+margin);
+   if(next.depth>result.depth)result={next.normal,next.depth,velocity,post};
   };
   auto bore=road_tunnels::locate(p);
   for(auto&seg:road_tunnels::network().nearby(p)){
@@ -272,14 +345,59 @@ struct Streets {
     hit(a.rim(x),b.rim(x),.12f,vec3(0));
    }
   }
-  if(!bore.level(p))for(auto*w:walls)if(w->low<p.y+1.02f&&w->high>p.y+.11f){
+  if(!bore.level(p))for(auto*w:walls)if(w->low<p.y+body.height&&w->high>p.y+.11f){
    // Surveyed posts belong to the street underneath an overpass.
    // No tall post at a crossing should become an invisible deck wall.
    if(deck&&w->groundFixture&&p.y-w->low>1.55f)continue;
-   hit(w->a,w->b,w->radius,vec3(0));
+   if(!removed(*w))hit(w->a,w->b,w->radius,vec3(0),w->post);
   }
-  if(vehicles&&!(bore.level(p)&&bore.depth()>=0))for(auto&c:cars)if(abs(c.a.y-p.y)<1.14f)hit(c.a,c.b,c.radius,c.velocity);
+  if(vehicles&&!(bore.level(p)&&bore.depth()>=0))for(auto&c:cars)
+   if(abs(foot(p,c.a,c.b).y-p.y)<1.14f)hit(c.a,c.b,c.radius,c.velocity);
   return result;
+ }
+ float objects(streets::Damage&damage,float dt,vec3 p,vec3 dir,vec3 velocity,Body body={})const{
+  float scrape=0;
+  if(!damage.resting.empty()&&len2(velocity)>1.44f){
+   scrape=damage.disturb(p,10.f+body.halfLength,[&](vec3 a,vec3 b,float radius){
+    auto hit=body.test(p,dir,a,b,radius);
+    if(hit.depth<=0)return vec3(0);
+    float closing=-dot(hit.normal,velocity);
+    return closing>1.15f?-hit.normal*min(11.f,closing*.58f):vec3(0);
+   });
+  }
+  float landing=damage.tick(dt,[&](vec3 q){return ground(q);},[&](streets::Fallen&f){
+   vec3 base=f.post.p+f.offset;
+   auto frame=f.rotation(f.angle);
+   if(f.angle<=1.18f&&dist(base,p)<7.f+body.halfLength&&abs(base.y-p.y)<1.1f){
+    auto span=frame*f.post.halfSpan;
+    auto hit=body.test(p,dir,base-span,base+span,f.post.radius());
+    if(hit.depth>0){
+     f.offset-=hit.normal*(hit.depth+.004f);
+     f.velocity-=hit.normal*max(0.f,dot(f.velocity-velocity,hit.normal));
+     base=f.post.p+f.offset;
+    }
+   }
+   // The car can already be past the impact while a detached lamp
+   // is still falling against a shopfront or sliding into a pier.
+   auto deflect=[&](vec3 arm,float radius){
+    for(auto*w:walls){
+     auto q=base+arm;
+     if(w->post||w->low>q.y+radius||w->high<q.y-radius)continue;
+     vec3 delta=horiz(q-foot(q,w->a,w->b));
+     float depth=radius+w->radius-length(delta);
+     if(depth>0){
+      vec3 normal=unit(delta,-f.direction);
+      f.offset+=normal*depth;
+      base=f.post.p+f.offset;
+      f.velocity-=normal*(1.3f*min(0.f,dot(f.velocity,normal)));
+     }
+    }
+   };
+   deflect(vec3(0),f.post.radius());
+   if(f.post.height()>2.f)
+    deflect(frame*Y*f.post.height()+Y*(f.post.radius()*sin(f.angle)),.155f);
+  });
+  return max(scrape,landing);
  }
  float cameraRange(vec3 start,vec3 end)const{
   float fraction=1.f;
@@ -330,8 +448,12 @@ struct Streets {
    }
   }
   if(bore&&bore.depth()>=0)return fraction;
-  for(auto*w:walls)trim(w->a,w->b,w->radius,w->low,w->high);
-  for(auto&c:cars)trim(c.a,c.b,c.radius,c.a.y,c.a.y+(c.type==2?4.4f:c.type==3?2.9f:1.55f));
+  for(auto*w:walls)if(!removed(*w))trim(w->a,w->b,w->radius,w->low,w->high);
+  for(auto&c:cars){
+   float height=c.service>=0?surface::dimensions(surface::routes[c.service].kind).height:
+                            c.type==2?4.4f:c.type==3?2.9f:1.55f;
+   trim(c.a,c.b,c.radius,min(c.a.y,c.b.y),max(c.a.y,c.b.y)+height);
+  }
   return fraction;
  }
  // Limit a high orbit under a flyover. The underside and the camera ray
@@ -363,7 +485,7 @@ struct Streets {
     first=max(first,min(x,y));last=min(last,max(x,y));
     return first<=last;
    };
-   if(!clip(r->d,-.14f,r->span+.14f)||!clip(out(r->d),-r->half-.16f,r->half+.16f))continue;
+   if(!clip(r->d,-.14f,r->span+.14f)||!clip(out(r->d),-r->widest()-.16f,r->widest()+.16f))continue;
    for(float t:{first,last})if(t>.0001f){
     float u=clamp(dot(start+ray*t-r->a,r->d)/r->span,0.f,1.f);
     float slab=mix(r->a.y,r->b.y,u)-.71f-.18f;

@@ -41,8 +41,15 @@ def build():
             return src.read((1,2,3),window=Window(4*(x+1250),4*(z-2000),8192,4096),
                             out_shape=(3,2048,4096),resampling=Resampling.average)
         data=np.concatenate((band(-362,2088),band(-944,3096)),axis=1)
-    target=Path("data/basin.jpg")
-    Image.fromarray(data.transpose(1,2,0)).save(target,quality=89,optimize=True,subsampling=2)
-    print(NAME,target.stat().st_size,hashlib.sha256(target.read_bytes()).hexdigest())
+    # Whole MCU boundaries retain the continuous JPEG quantisation. Keep
+    # one MCU row beyond each internal seam for the chroma upsampler.
+    rgb=data.transpose(1,2,0)
+    dest=Path("data/basin")
+    dest.mkdir(exist_ok=True)
+    for i in range(8):
+        target=dest/f"{i}.jpg"
+        Image.fromarray(rgb[max(0,i*512-16):(i+1)*512+16]).save(
+            target,quality=89,optimize=True,subsampling=2)
+        print(NAME,target,target.stat().st_size,hashlib.sha256(target.read_bytes()).hexdigest())
 
 if __name__=="__main__":build()

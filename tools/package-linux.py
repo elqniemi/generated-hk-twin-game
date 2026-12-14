@@ -48,7 +48,8 @@ def contents():
             if p.parts[0]=='data' and p.suffix not in {'.txt','.hk','.json','.jpg','.png','.frag','.vert','.glsl'}:
                 raise RuntimeError(f'Unexpected runtime file {p}')
             files[p.as_posix()]=p
-    for path in ('data/metro.hk','data/landmarks.hk','data/blocks.hk','data/rail.hk','data/shaders/world.frag',
+    for path in (*(f'data/basin/{i}.jpg' for i in range(8)),
+                 'data/metro.hk','data/landmarks.hk','data/blocks.hk','data/rail.hk','data/shaders/world.frag',
                  'data/exits.txt','data/atlas.hk','data/atlas.jpg','data/routes.hk',
                  'data/indoor.hk','data/lamps.jpg','data/storeys.txt','data/sound.hk','docs/sources.md'):
         if path not in files:raise RuntimeError(f'Missing {path}')

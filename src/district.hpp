@@ -1,4 +1,5 @@
 #pragma once
+#include "photo_coverage.hpp"
 // Three by three rolling window of true orthophoto tiles. Each world cell
 // owns a unique slot inside a live window. A one-cell move only decodes its
 // leading row or column. The camera can also jump directly to any station.
@@ -8,28 +9,34 @@ struct District {
  // A separate array binding can share a texture unit with the 2-D scene
  // texture used by the later post pass. Keep just a dummy texel on GPUs
  // away from Central and in Fast mode.
- void setBasin(int level){
+ unsigned uploaded=0;
+ float scanX=0,scanZ=0;
+ void setBasin(int level,unsigned needed){
   glActiveTexture(GL_TEXTURE6);
   bool changed=basin==0||level!=basinLevel;
   if(!basin)glGenTextures(1,&basin);
   glBindTexture(GL_TEXTURE_2D_ARRAY,basin);
-  if(!changed)return;
-  int w=1,h=1,n;unsigned char* pixels=nullptr;
-  if(level>=0){
-   pixels=stbi_load("data/basin.jpg",&w,&h,&n,3);
-   if(!pixels||w!=4096||h!=4096){stbi_image_free(pixels);throw std::runtime_error("Invalid harbour orthophoto");}
-   TextureBudget::downsample(pixels,w,h,3,level);
+  if(changed){
+   int side=level<0?1:photos::size>>level;
+   const u8 black[3]={};
+   glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,side,side,1,0,GL_RGB,GL_UNSIGNED_BYTE,
+                level<0?black:nullptr);
+   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,level>=0?5:0);
+   basinLevel=level;uploaded=0;
   }
-  const u8 black[3]={};
-  glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGB8,w,h,1,0,GL_RGB,GL_UNSIGNED_BYTE,pixels?pixels:black);
-  if(pixels)stbi_image_free(pixels);
-  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,level>=0?5:0);
-  if(level>=0)glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-  basinLevel=level;
+  unsigned missing=needed&~uploaded;
+  if(!missing||level<0)return;
+  for(int i=0;i<photos::bands;i++)if(missing&(1u<<i)){
+   photos::load(i,level,[](const u8*rgb,int w,int h,int y){
+    glTexSubImage3D(GL_TEXTURE_2D_ARRAY,0,0,y,0,w,h,1,GL_RGB,GL_UNSIGNED_BYTE,rgb);
+   });
+  }
+  glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+  uploaded|=missing;
  }
  int pages[9]={-1,-1,-1,-1,-1,-1,-1,-1,-1};
  int column=-100,row=-100,mask=0;
@@ -67,19 +74,26 @@ struct District {
   glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,level<0?0:4);
  }
  void bind(Shader&shader,vec3 p,bool visible,int quality){
-  // The last 450 m are outside the shader's contribution radius.
-  bool local=abs(p.x-370)<3590&&abs(p.z-3104)<3250;
   int level=TextureBudget::photoLevel(quality);
-  setBasin(enabled&&quality>0&&local&&visible&&!std::getenv("HARBOUR_NO_BASIN")?max(level,minBasinLevel):-1);
-  shader.set("hasBasin",int(basinLevel>=0));
+  bool allow=enabled&&quality>0&&!std::getenv("HARBOUR_NO_BASIN");
+  unsigned need=allow&&visible?photos::harbour(p.x,p.z):0;
+  // A shop door or a step back across the fade boundary must not force a
+  // second decode. An underground start still allocates only a dummy texel.
+  bool retain=allow&&basinLevel>=0&&photos::harbour(p.x,p.z,2384.f);
+  setBasin(need?max(level,minBasinLevel):retain?basinLevel:-1,need);
+  shader.set("hasBasin",int(need!=0));
   int cx=int(floor((p.x+5000.f)/3750.f)),cz=int(floor((p.z+13000.f)/3000.f));
   if(!enabled||!visible){shader.set("hasDistrict",0);return;}
   shader.set("region",vec2(cx,cz));
-  if(cx==column&&cz==row&&pageLevel==level){shader.set("hasDistrict",mask);return;}
+  if(cx==column&&cz==row&&pageLevel==level&&abs(p.x-scanX)<=photos::rescan&&abs(p.z-scanZ)<=photos::rescan){
+   shader.set("hasDistrict",mask);return;
+  }
+  scanX=p.x;scanZ=p.z;
   bool changed=pageLevel!=level;
   allocate(level);mask=0;
   glActiveTexture(GL_TEXTURE10);glBindTexture(GL_TEXTURE_2D_ARRAY,tex);
   for(int z=cz-1;z<=cz+1;++z)for(int x=cx-1;x<=cx+1;++x){
+   if(!photos::district(p.x,p.z,x,z))continue;
    auto found=lookup.find({x,z});
    if(found==lookup.end())continue;
    int id=found->second,slot=slotAt(x,z);

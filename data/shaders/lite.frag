@@ -62,6 +62,7 @@ void main(){
   }
  }
  if(M==27){
+  if(E< -2.){frag=waterlineShade(C,uv);return;}
   if(E<-.01){frag=wakeScatter(P.xz,uv,-E-.012,dist);return;}
   vec2 q=abs(uv*2.-1.);
   float a=E<1.5?1.-smoothstep(.0,.93,dot(q,q)):
@@ -195,9 +196,8 @@ void main(){
   }else a*=texture(windows,uv).rgb;
   emit+=.106+.47*max(0.,a.r-a.b);
  }else if(M==24){
-  vec2 p=P.xz*vec2(.31,1.34)+vec2(.34,-.67)*time;
-  float waves=texture(surfaces,vec3(p*.053,10.)).g;
-  a=airColor()*vec3(.54,.79,.87)*(.69+.72*waves);emit=.18;shine=.98;
+  frag=vec4(harbourColour(P,v,dist,sun,1.),.98);
+  return;
  }else if(M==25){
   a+=vec3(.075,.104,.126)*(.98-dot(n,v)*.38);
   emit*=1.-day*.84;
@@ -211,7 +211,6 @@ void main(){
  if(inside==0){
   light=mix(vec3(.254,.383,.548),vec3(.87,.96,1.019),day)*(.54+.28*n.y+.09*key);
   light+=key*(weather==4?vec3(.81,.47,.23):vec3(.58,.51,.42)*day)*(1.-cloud*.7);
-  if(M==24)light=vec3(.89);
  }else light=vec3(.68,.707,.736)*(.93+.141*n.y);
  // Photographic panels use fixed lighting. Keep the four local
  // lights independently guarded so the compiler can unroll the loop.
@@ -238,6 +237,6 @@ void main(){
  // light is linear, and albedo lives in the display-like working space.
  if(inside==0&&day<.6)light=mix(light,sqrt(max(light,vec3(.0))),.53*(1.-day));
  vec3 col=a*(light+emit);
- float k=inside==0?(weather==1?.000204:weather==3?.00107:.00059):.002;
+ float k=inside==0?airDensity(dist,P.y):.002;
  frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);
 }

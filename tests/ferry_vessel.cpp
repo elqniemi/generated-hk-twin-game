@@ -1,4 +1,5 @@
 #include "../src/ferry_vessel.hpp"
+#include "../src/harbour_water.hpp"
 
 namespace {
 using namespace ferry;
@@ -103,6 +104,28 @@ void ship(const Spec&v){
  require(!gate.boxes.empty(),"missing gate leaf");
  std::cout<<"triangles, "<<seats(v).size()<<" seats\n";
 }
+void waterGrid(){
+ vec3 centre={-14000.f,0,12160.f};
+ for(int quality:{0,3}){
+  Mesh m;
+  harbourWater::surface(m,centre,quality);
+  validate(m);
+  require(triangles(m)<size_t(quality?8000:3600),"ocean vertex work above budget");
+  require(m.v.front().pos.x<centre.x-sight::farPlane&&m.v.back().pos.z>centre.z+sight::farPlane,
+          "sea stops before horizon");
+  float spacing=quality?4.f:8.f;
+  int local=0;
+  for(auto&v:m.v){
+   require(v.pos.y==.69f&&(v.color>>24)==SEA,"incorrect water datum or material");
+   auto q=abs(v.pos-centre);
+   if(max(q.x,q.z)>80.f)continue;
+   require(mod(q.x,spacing)==0&&mod(q.z,spacing)==0,"water grid shifts under a moving camera");
+   local++;
+  }
+  int n=int(160/spacing)+1;
+  require(local==n*n,"missing near-water vertices");
+ }
+}
 void wakes(){
  Mesh m;
  auto center=vec3(500,.69f,2900);
@@ -116,7 +139,7 @@ void wakes(){
   require(m.transparent.size()%6==0&&m.transparent.size()<=1494,"foam strip budget");
   require(calls==(speed==0?0:24),"stationary or moving route history count");
   float behind=0,turn=0;
-  for(auto&v:m.v)if(v.emit<-.01f){
+  for(auto&v:m.v)if(v.emit<-.01f&&v.emit> -2.f){
    require(v.pos.y>.69f&&v.pos.y<.85f,"wake above or below waterline");
    behind=max(behind,(center.z-v.pos.z)*sign(speed));
    turn=max(turn,v.pos.x-center.x);
@@ -127,6 +150,6 @@ void wakes(){
 }
 int main(){
  try{
-  db.init();for(auto&v:ferry::vessels)ship(v);wakes();
+  db.init();for(auto&v:ferry::vessels)ship(v);waterGrid();wakes();
  }catch(std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

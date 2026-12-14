@@ -214,6 +214,7 @@ void main(){
 
  }
  if(M==27){
+  if(E< -2.){frag=waterlineShade(C,uv);return;}
   if(E<-.01){frag=wakeScatter(P.xz,uv,-E-.012,dist);return;}
   vec2 q=abs(uv*2.-1.);
   float a=E<1.5?1.-smoothstep(.0,.93,dot(q,q)):
@@ -609,20 +610,17 @@ void main(){
   }
   facadeGlass(windows,M,uv,P,n,v,dist,albedo,emit,rough,windowsAtNight);
  }else if(M==24){
-  vec2 p=P.xz;
-  float small=1.-smoothstep(70.,240.,dist);
-  vec2 wind=vec2(time*.31,time*.53);
-  float swell=noise(p*vec2(.17,.5)-wind*.47);
-  float ripple=noise(p*vec2(.53,1.45)+wind*.84);
-  float ruffle=noise(p*vec2(1.7,5.4)-wind)*(small+.26);
-  float f=.5*swell+.32*ripple+.22*ruffle;
-  f=mix(f,.506,smoothstep(580.,2400.,dist)*.77);
-  n=normalize(vec3(.23*(swell-ripple),1.,.54*(f-.49)));
-  albedo=mix(vec3(.024,.077,.113),vec3(.046,.203,.224),day)*(.54+.83*f);
-  vec3 ref=reflect(-v,n);
-  albedo=mix(albedo,sky(ref),.20+.343*pow(1.-abs(dot(n,v)),4.));
-  albedo+=vec3(.21,.173,.107)*smoothstep(.926,.98,dot(ref,sun))*exp(-abs(f-.72)*19.);
-  emit=.18;rough=.1;shine=.98;
+  // The ocean needs overhead pier cover but not the complete street
+  // hemisphere, brick, lamp shadow, direct sun and probe lighting loop.
+  float cover=1.;
+  if(shaded!=0&&dist<103.){
+   vec3 zenith=(zenithVP*vec4(P-lightCenter+vec3(0.,.21,0.),1.)).xyz*.5+.5;
+   float edge=smoothstep(.31,.482,max(abs(zenith.x-.5),abs(zenith.y-.5)));
+   zenith.z-=.00036;
+   cover=mix(.53+.47*texture(zenithDepth,zenith),1.,edge);
+  }
+  frag=vec4(harbourColour(P,v,dist,sun,cover),.98);
+  return;
  }else if(M==25){
   // A virtual room ray beyond a real recessed pane. Intersect side walls, floor,
   // blinds and back wall at different depths as the player walks by.
@@ -697,14 +695,13 @@ void main(){
    irradiance+=cityLight*(.49+.51*max(0.,n.y));
    reflection+=cityLight*.036;
   }
-  if(day<.34&&M!=24){
+  if(day<.34){
    // Diffuse sky glow reflected from wet concrete and low cloud. Under a
    // covered walk the cool upper hemisphere gives way to warmer bounce.
    float haze=(1.-smoothstep(.06,.34,day))*(.36+.64*cloud);
    float cavity=(1.-light.y)*(.63+.37*max(0.,n.y));
    irradiance+=mix(vec3(.004,.006,.009),vec3(.013,.012,.011),cavity)*haze;
   }
-  if(M==24){irradiance=vec3(.68);reflection*=.14;}
   if(M==46)irradiance*=.831;
   if(M==34)irradiance=mix(irradiance,fromAbove*.83,day*.36);
   if(M==44)irradiance=mix(irradiance,vec3(.155,.19,.237),.24*day);
@@ -787,14 +784,13 @@ void main(){
   float night=(1.-day)*(1.-day);
   emission*=1.+night*smoothstep(.17,.95,emit)*(M==19?.816:1.17);
  }
+ // The unresolved area of a lit suite still contributes to its pixel.
+ // Preserve small sources against the blue-hour sky at panorama range.
+ if((M==44||M==45)&&weather==0)windowsAtNight*=1.+1.72*smoothstep(330.,1870.,dist);
  vec3 radiance=base*(irradiance+vec3(emission*(1.12+emission*.49)))+reflection+windowsAtNight;
  vec3 col=sqrt(max(radiance,vec3(.0)));
  if(shine>.0)col+=shine*vec3(.021,.031,.048);
- float density=weather==0?.000556:weather==1?.000194:weather==2?.000394:weather==3?.000948:weather==5?.000477:.000335;
- // Most moisture sits in the lower part of the troposphere. Fade the
- // extinction with altitude and pick up the directional colour of the sun.
- float height=clamp((P.y+eye.y)*.5-55.,0.,930.);
- density*=1.-.00046*height;
+ float density=airDensity(dist,P.y);
  float fog=exterior?1.-exp(-dist*density):1.-exp(-dist*.00176);
  vec3 air=exterior?airColor():vec3(.24,.31,.34);
  if(exterior){
@@ -806,6 +802,6 @@ void main(){
  }else col=mix(col,air,fog);
  // The alpha payload is a *floor* reflection mask. Gloss on tilted
  // metal, parcel labels and vertical glass is handled above in world space.
- if(M!=24&&M!=62)shine=min(.89,shine*smoothstep(.67,.934,N.y));
+ if(M!=62)shine=min(.89,shine*smoothstep(.67,.934,N.y));
  frag=vec4(col,shine);
 }

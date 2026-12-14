@@ -24,6 +24,7 @@
 #include "surface_world.hpp"
 #include "ferry_piers.hpp"
 #include "ferry_fleet.hpp"
+#include "harbour_water.hpp"
 #include "ozone.hpp"
 #include "street_light.hpp"
 #include "shop_street.hpp"
@@ -233,7 +234,7 @@ struct City{
   auto horizonCenter=round(horiz(eye)/80.f)*80.f;
   if(origin!=horizonCenter&&!underground){
    origin=horizonCenter;far.upload(origin,quality);
-   Mesh m;m.rect(at(origin,.69f),X*(sight::farPlane*2.08f),Z*(sight::farPlane*2.08f),{0x527588,SEA});sea.upload(m);
+   Mesh m;harbourWater::surface(m,origin,quality);sea.upload(m);
   }
   stations.erase(std::remove_if(stations.begin(),stations.end(),[&](auto&m){
    return dist(m->s.platform,eye)>=stationRadius;

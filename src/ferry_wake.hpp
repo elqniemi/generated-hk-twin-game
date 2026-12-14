@@ -7,9 +7,9 @@ namespace ferry::wake {
 // Negative emission on SHADOW marks a procedural wake for both renderers.
 struct Ribbon {
  int previous=-1;
- void emit(Mesh&m,vec3 p,vec3 side,float width,float along,float strength){
+ void emit(Mesh&m,vec3 p,vec3 side,float width,float along,float strength,bool shade=false){
   int i=int(m.v.size());
-  Paint paint(0xbde1dd,SHADOW,-.012f-strength);
+  Paint paint(shade?0x0b1b22:0xbde1dd,SHADOW,(shade?-2.f:-.012f)-strength);
   m.vertex(p-side*width,Y,{-1,along},paint);
   m.vertex(p+side*width,Y,{1,along},paint);
   if(previous>=0){
@@ -25,12 +25,19 @@ inline void append(Mesh&m,vec3 centre,vec3 bow,float signedSpeed,float length,fl
                    bool twin,int lod,float distance,History history){
  float speed=abs(signedSpeed);
  vec3 forward=unit(horiz(bow))*(signedSpeed<0?-1.f:1.f),side=out(forward);
- float y=.708f+min(.19f,distance*.00031f);
+ float y=.756f+min(.152f,distance*.00031f);
  auto p=at(centre,y);
- if(lod>=2){
-  m.pane(p,side*beam*1.72f,forward*length*1.41f,{0x0d1e2a,SHADOW,1});
-  if(twin)for(float s:{-1.f,1.f})
-   m.pane(p+side*(s*beam*.355f),side*beam*.566f,forward*length*1.54f,{0x0d1728,SHADOW,1});
+ if(lod){
+  // Shape the penumbra around the actual waterline. The tunnel between
+  // a pair of demi-hulls is shaded even when the engines are stopped.
+  Ribbon shade;
+  int n=lod>=2?12:6;
+  for(int j=0;j<=n;j++){
+   float t=float(j)/n;
+   float taper=twin?smoothstep(0.f,.17f,t)*.22f:
+                    smoothstep(.26f,.53f,abs(t-.5f))*.472f;
+   shade.emit(m,p+forward*((.5f-t)*1.143f*length),side,beam*(.828f-taper),t,.953f,true);
+  }
  }
  float thrust=smoothstep(.15f,twin?8.2f:5.2f,speed);
  if(thrust<.008f)return;

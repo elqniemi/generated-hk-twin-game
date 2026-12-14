@@ -127,6 +127,82 @@ vec2 rings(vec2 p,float t){
  float pulse=a*exp(-a*a*1.52)*smoothstep(.0,.11,age)*(1.-age);
  return v/max(.008,d)*pulse;
 }
+
+// Intersect the reflected ray with the opaque colour pass. Distances
+// along the projected line are homogeneous; at fraction f along that
+// line the ray has depth z/(1-f). This needs a single projection rather
+// than marching a fresh world-space vector and matrix at every step.
+vec3 harbourReflection(vec2 screen,float depth,float z,vec3 colour){
+ vec3 p=pointAt(screen,depth),d=normalize(p);
+ float range=length(p);
+ // The far plane is known to be level. Re-intersect it instead of
+ // amplifying quantisation in the 24-bit depth buffer at low angles.
+ if(d.y<-.00001&&range>82.){
+  float plane=(eye.y-.69)/(-d.y);
+  p=mix(p,d*plane,smoothstep(82.,148.,range));
+  range=length(p);
+ }
+ vec2 location=eye.xz+p.xz;
+ vec4 chop=harbourChop(location,range,d.y);
+ vec2 slope=chop.xy;
+ if(quality>=2&&rain>.02&&range<41.){
+  float wetDrop=rain*(1.-smoothstep(8.,41.,range));
+  slope+=rings(location*1.41,time*1.32)*wetDrop*.175;
+ }
+ vec3 n=normalize(vec3(.733*slope.x,1.,.733*slope.y));
+ vec3 ray=reflect(d,n);
+ float up=smoothstep(-.096,.076,ray.y);
+ ray.y=max(.0014,ray.y);
+ vec4 h=vp*vec4(ray,0.);
+ vec2 target=h.xy/max(.01,h.w)*.5+.5;
+ vec2 delta=target-screen;
+ float hit=1.;
+ if(quality>0&&range<1550.){
+  float prev=0.;
+  float limit=quality>=2?5.:3.;
+  for(int j=0;j<5;j++){
+   if(float(j)>=limit)break;
+   float t=(float(j)+1.)/limit;
+   float sampleAt=.934*t*t;
+   vec2 u=screen+delta*sampleAt;
+   if(min(min(u.x,1.-u.x),min(u.y,1.-u.y))<.002)break;
+   float geometry=linearDepth(textureLod(depthTex,u,0.).x);
+   float crossing=1.-z/max(.01,geometry);
+   if(crossing>=prev-.027&&crossing<=sampleAt+.018&&geometry<cameraFar*.956){
+    float refined=clamp(crossing,prev,sampleAt);
+    vec2 candidate=screen+delta*refined;
+    float opaque=textureLod(scene,candidate,0.).a;
+    if(opaque<.945&&refined>.009){hit=refined;break;}
+   }
+   prev=sampleAt;
+  }
+ }
+ vec2 u=screen+delta*hit;
+ float border=min(min(u.x,1.-u.x),min(u.y,1.-u.y));
+ float coverage=smoothstep(.003,.084,border)*up*step(.01,h.w);
+ float lod=quality>0?.47+.723*hit+.62*abs(chop.w):day<.6?1.23:0.;
+ vec4 sampleColour=textureLod(scene,u,lod);
+ vec3 spec=sampleColour.rgb;
+ float fresnel=pow(max(0.,1.-abs(d.y)),2.35);
+ float weight=(.143+.52*fresnel)*coverage;
+ weight*=1.-smoothstep(.74,.959,sampleColour.a);
+ vec3 reflected=mix(colour,spec*vec3(.746,.828,.862),weight);
+ if(day<.67&&quality>0){
+  // A second, rougher lobe picks up bright waterfront sources under a
+  // wide range of facet angles. Use the actual HDR image, including ships.
+  vec3 horizon=vec3(ray.x,.011+.036*chop.z+.031*chop.w,ray.z);
+  vec4 shine=vp*vec4(horizon,0.);
+  vec2 edge=shine.xy/max(.001,shine.w)*.5+.5;
+  float cov=smoothstep(.01,.08,min(min(edge.x,1.-edge.x),min(edge.y,1.-edge.y)));
+  vec3 source=textureLod(scene,edge,1.257+abs(chop.z)*.761).rgb;
+  vec3 bright=max(vec3(.0),source-(.212+.76*day));
+  float sparkle=smoothstep(-.625,.466,chop.z+.653*chop.w);
+  float tail=(1.-smoothstep(.067,.578,abs(d.y)))*cov*(1.-day);
+  reflected+=bright*tail*(.088+.683*sparkle);
+ }
+ reflected+=max(vec3(.0),spec-vec3(.44+.43*day))*coverage*(.275+.387*fresnel);
+ return reflected;
+}
 void main(){
  vec2 original=tc;
  vec2 uv=tc;
@@ -155,7 +231,9 @@ void main(){
    col=sqrt(col*col+(.011+.215*col)*bounce);
   }
  }
- if(raw.a>.935&&z<4600.){
+ if(raw.a>.959&&z<4600.){
+  col=harbourReflection(tc,depth,z,col);
+ }else if(raw.a>.935&&z<4600.){
   vec3 p=pointAt(tc,depth);
   vec3 d=normalize(p);
   vec2 q=(p.xz+eye.xz);

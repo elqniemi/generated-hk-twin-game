@@ -61,6 +61,15 @@ float facadeStrip(float x,float period,float width,float pixel){
 
 // Maritime haze scatters the lamps around the harbour. Keep darker skies
 // high on the hills and away from the core of the two urban shores.
+float airDensity(float range,float elevation){
+ // The moist layer over the harbour is shallow. Preserve detail through
+ // the foreground and accumulate a denser blue veil on the back hills.
+ float high=smoothstep(26.,395.,(elevation+eye.y)*.5);
+ float back=smoothstep(2100.,6750.,range);
+ if(weather==0)return mix(.00033,.000454,back)*(1.-.313*high);
+ float k=weather==1?.000194:weather==2?.000368:weather==3?.000948:weather==5?.000477:.000335;
+ return k*(1.-.236*high);
+}
 float harbourSky(){
  float range=length((eye.xz-vec2(1024.,2075.))*vec2(.72,1.));
  return (1.-smoothstep(2100.,12800.,range))*(1.-smoothstep(180.,1280.,eye.y));
@@ -279,4 +288,73 @@ vec4 wakeScatter(vec2 p,vec2 along,float thrust,float range){
  vec3 tint=mix(vec3(.334,.465,.51),vec3(.793,.911,.936),sqrt(day));
  tint*=.842+.242*turbulence+.276*bubble;
  return vec4(tint,clamp(opacity,0.,.89));
+}
+vec4 waterlineShade(vec3 tint,vec2 st){
+ float crossHull=1.-smoothstep(.451,1.,abs(st.x));
+ float ends=1.-smoothstep(.349,.5,abs(st.y-.5));
+ return vec4(tint*(.81+.73*day),crossHull*ends*.716);
+}
+
+// Deep-water dispersion for a crossing harbour sea. xy is the slope,
+// z is signed crest height, w is unresolved surface roughness. The first
+// two phases and their amplitudes correspond to the displaced vertex grid.
+vec4 harbourChop(vec2 p,float range,float elevation){
+ float wind=.71+.438*cloud;
+ float footprint=range*.00113/max(.054,abs(elevation));
+ const vec4 kx=vec4(.117,.337,-.536,1.036);
+ const vec4 kz=vec4(.254,-.126,.671,.592);
+ vec4 phase=kx*p.x+kz*p.y-time*vec4(1.656,1.879,2.902,3.421);
+ vec4 crest=sin(phase);
+ vec4 amplitude=vec4(.087,.049,.036,.024)*wind;
+ vec4 fade=1.-smoothstep(vec4(3.21,2.89,1.58,.89),vec4(16.,13.,6.15,4.42),vec4(footprint));
+ vec4 swell=amplitude*fade*cos(phase)*(1.+.263*crest);
+ vec2 slope=-vec2(dot(swell,kx),dot(swell,kz));
+ float height=dot(crest,fade*vec4(.29,.181,.227,.162));
+ float grain=0.;
+ if(footprint<2.71){
+  // Shorter waves refract around the larger crests. Their directions
+  // are deliberately incommensurate to avoid a regular interference grid.
+  vec2 q=p+vec2(crest.x+.46*crest.y,crest.z-.62*crest.w)*.764;
+  const vec4 a=vec4(1.723,-1.537,3.169,1.31);
+  const vec4 b=vec4(1.418,2.802,-2.16,6.382);
+  vec4 ripple=q.x*a+q.y*b-time*vec4(4.679,5.599,6.133,7.994);
+  vec4 chop=cos(ripple);
+  vec4 shortFade=1.-smoothstep(vec4(.413,.236,.22,.11),vec4(2.71,1.631,1.219,.689),vec4(footprint));
+  vec4 shortWave=vec4(.0131,.0093,.0069,.0038)*wind*shortFade*chop;
+  slope-=vec2(dot(shortWave,a),dot(shortWave,b));
+  height+=dot(shortFade*chop,vec4(.092,.074,.061,.053));
+  if(quality>0&&footprint<.745){
+   vec2 drift=time*vec2(.376,.701);
+   float small=1.-smoothstep(.085,.745,footprint);
+   vec2 detail=vec2(noise(q*3.94-drift),noise(q*5.19+drift.yx))-.5;
+   slope+=detail*(.124*wind*small);
+   grain=dot(detail,vec2(.507,.61))*small;
+  }
+ }
+ return vec4(slope,height,grain);
+}
+
+vec3 harbourColour(vec3 p,vec3 toEye,float range,vec3 sunDirection,float visibility){
+ vec4 chop=harbourChop(p.xz,range,toEye.y);
+ vec3 n=normalize(vec3(chop.x,1.,chop.y));
+ vec3 r=reflect(-toEye,n);
+ float facing=clamp(dot(n,toEye),.0,1.);
+ float grazing=pow(1.-facing,4.);
+ vec3 skyLight=quality>0?sky(r):airColor();
+ vec3 body=mix(vec3(.015,.052,.081),vec3(.046,.241,.247),day);
+ body*=.88+.29*chop.z+.34*chop.w;
+ float view=.113+.497*grazing;
+ vec3 colour=mix(body,skyLight,view);
+ // Surface facets turned away from the sky show the deeper water.
+ float exposed=smoothstep(-.116,.068,r.y);
+ colour*=.731+.269*exposed;
+ float scatter=smoothstep(.363,.876,chop.z+chop.w*.53);
+ colour+=vec3(.081,.161,.158)*scatter*(.51+.63*day);
+ float alignment=clamp(dot(sunDirection,r),0.,1.);
+ float glare=exp2((alignment-1.)*1291.)+.18*exp2((alignment-1.)*111.);
+ vec3 sunTint=weather==4?vec3(1.,.643,.302):vec3(1.,.935,.795);
+ colour+=sunTint*glare*(weather==4?1.197:1.518*day*day)*(1.-.918*cloud);
+ colour*=visibility;
+ float density=weather==1?.000219:weather==3?.00101:.000526;
+ return mix(colour,airColor(),1.-exp(-range*density));
 }

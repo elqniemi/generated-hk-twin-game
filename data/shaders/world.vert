@@ -12,6 +12,8 @@ layout(location=10) in float boxEmit;
 uniform mat4 vp,object;
 uniform bool transformed;
 uniform vec3 eye;
+uniform float time,cloud;
+uniform int quality;
 uniform bool instanced;
 out vec3 P,N,C;
 out vec2 uv;
@@ -41,5 +43,16 @@ void main(){
   N=mat3(object)*N;
  }
  C=tint.rgb;M=int(tint.a*255.+.5);
+ // Shared water and foam displacement. Long crests move through the
+ // fine grid near the lens. Fade to a flat surface before the coarse
+ // rings and keep the high-frequency capillaries in the pixel shader.
+ if(quality>0&&(M==24||(M==27&&E<-.01))){
+  float band=1.-smoothstep(43.,106.,length(local.xz));
+  if(band>.0){
+   vec2 phase=vec2(dot(P.xz,vec2(.117,.254)),dot(P.xz,vec2(.337,-.126)))-time*vec2(1.656,1.879);
+   float lift=dot(sin(phase),vec2(.087,.049))*band*(.71+.438*cloud);
+   local.y+=lift;P.y+=lift;
+  }
+ }
  gl_Position=vp*vec4(local,1.);
 }

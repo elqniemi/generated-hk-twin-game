@@ -27,6 +27,13 @@ struct FootwayCollision {
   }
   std::sort(items.begin(),items.end(),[](auto a,auto b){return a.x<b.x;});
  }
+ template<class Visit>
+ bool nearby(float x,float clearance,Visit&&visit)const{
+  float r=reach+clearance+.002f;
+  auto i=std::lower_bound(items.begin(),items.end(),x-r,[](auto&e,float x){return e.x<x;});
+  for(;i!=items.end()&&i->x<=x+r;i++)if(visit(i->index))return true;
+  return false;
+ }
  bool blocks(const vector<Post>&posts,const vector<Obstruction>&land,const Damage&damage,
              vec3 from,vec3 to,float jump,float head)const{
   if(items.empty())return false;
@@ -41,18 +48,14 @@ struct FootwayCollision {
    // after a damaged tile is replaced, and sliding along a tangent.
    return d2<sq(width)&&d2<len2(horiz(foot(from,a,b)-from));
   };
-  float r=reach+shoulder+.002f;
-  auto i=std::lower_bound(items.begin(),items.end(),to.x-r,[](auto&e,float x){return e.x<x;});
-  for(;i!=items.end()&&i->x<=to.x+r;i++){
-   if(i->index>=0){
-    auto&p=posts[i->index];
-    if(hit(p.p-p.halfSpan,p.p+p.halfSpan,p.radius(),p.height())&&!damage.broken(p))return true;
-   }else{
-    auto&o=land[-i->index-1];
-    if(hit(o.a,o.b,o.radius,o.height))return true;
+  return nearby(to.x,shoulder,[&](int i){
+   if(i>=0){
+    auto&p=posts[i];
+    return hit(p.p-p.halfSpan,p.p+p.halfSpan,p.radius(),p.height())&&!damage.broken(p);
    }
-  }
-  return false;
+   auto&o=land[-i-1];
+   return hit(o.a,o.b,o.radius,o.height);
+  });
  }
 };
 }

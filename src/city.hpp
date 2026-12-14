@@ -23,6 +23,7 @@
 #include "surface_world.hpp"
 #include "street_light.hpp"
 #include "shop_street.hpp"
+#include "pedestrian_clearance.hpp"
 struct Tile{
  Key k;int lod=-1;vector<Feature> buildings,roads,paths,loops;
  Groups shells,ground,fixtures,roadsGeo,nearby,rooftop; Passages bridges;
@@ -363,7 +364,7 @@ struct City{
   auto&c=r.cam;auto eye=c.eye;auto time=r.time;
   peopleMesh.clear();carsMesh.clear();
   nearestCar=100;nearestPerson=100;
-  struct Ped{vec3 p,d;float phase,dist;u32 id;bool wet,inside,idle=false;};
+  struct Ped{vec3 p,d;float phase,dist;u32 id;bool wet,inside,idle=false;float turn=0;};
   vector<Ped> people;
   auto walks=[&](const Feature&f,bool inside){
    if(f.sub!=1&&f.sub!=23)return;
@@ -375,20 +376,21 @@ struct City{
    for(int i=0;i<count;i++){
     auto id=random.next();float speed=random.range(1.02f,1.53f);
     float t=fmod(time*speed+random.f()*l*2,l*2);
-    vec3 d=X;vec3 p=along(f.p,max(.01f,min(l-.01f,t>l?2*l-t:t)),l,d);
-    if(t>l)d=-d;
+    pedestrians::Step step(t,l,id);
+    vec3 d=X;vec3 p=along(f.p,clamp(step.station,.001f,l-.001f),l,d);
     p+=out(d)*random.range(-.41f,.41f);
+    if(step.returning)d=-d;
     float phase=time*speed/2.6f+random.f();
     if(!inside){
      float y=surfaceHeight(p);if(abs(y-p.y)>1.34f)continue;p.y=y+.013f;
-     if(stores.inside(p)||!surface::trackMap().pedestrian(p,d))continue;
+     if(!surface::trackMap().pedestrian(p,d))continue;
     }else p.y+=.018f;
     float dis=distance(eye,p);
     if(dis>(quality>0?52:26)||dis<.83f||dot(p-eye,c.dir)<dis*.24f||
        !c.intersects(p-vec3(.8f,.2f,.8f),p+vec3(.8f,2.4f,.8f)))continue;
     if(!inside&&std::any_of(stations.begin(),stations.end(),
        [&](const auto&m){return stationPedestrian(*m,p);}))continue;
-    people.push_back({p,d,phase,dis,id,!inside&&presets[r.weather].rain>.3f,inside});
+    people.push_back({p,d,phase,dis,id,!inside&&presets[r.weather].rain>.3f,inside,false,step.turn});
    }
   };
   for(auto&m:stations){
@@ -443,13 +445,20 @@ struct City{
   if(c.interior<.01f)lkf::nightlife(people,c,time,quality,*this);
   std::sort(people.begin(),people.end(),[](auto&a,auto&b){return a.dist<b.dist;});
   vector<vec3> drawn;
+  const anatomy::Ground pavement=[this](vec3 p){return surfaceHeight(p);};
   for(auto&w:people){
    if(drawn.size()>=size_t(quality==0?6:quality==1?13:quality==3?34:24))break;
+   if(!w.inside){
+    if(!pedestrians::place(*this,cars,w))continue;
+    w.dist=distance(eye,w.p);
+    if(w.dist<.78f)continue;
+   }
    bool overlap=false;for(auto q:drawn)if(dist(w.p,q)<.86f)overlap=true;
    if(overlap)continue;
    drawn.push_back(w.p);nearestPerson=min(nearestPerson,w.dist);
+   w.d=pedestrians::Step::facing(w.d,w.turn);
    if(w.idle)crowd.idle(peopleMesh,w.p,w.d,w.dist,time,w.id,false);
-   else crowd.walker(peopleMesh,w.p,w.d,w.dist*(quality==0?1.92f:quality==3?.78f:1.f),w.phase,w.id,w.wet);
+   else crowd.walker(peopleMesh,w.p,w.d,w.dist*(quality==0?1.92f:quality==3?.78f:1.f),w.phase,w.id,w.wet,w.inside?nullptr:&pavement);
    if(w.inside)peopleMesh.pane(w.p+Y*.013f,out(w.d)*.872f,w.d*1.204f,{0x0b1216,SHADOW,1});
    else contact(peopleMesh,w.p,w.d,.87f,1.304f);
   }

@@ -360,6 +360,79 @@ void passage(const Plan&v){
  check(trim(-5.4f,6.f)<3.35f,"rising walkway went through shop");
 }
 
+void yielding(){
+ using pedestrians::Clearance;
+ auto allow=[](vec3){return true;};
+ vec2 shift;
+ vec3 last{};
+ for(int i=-48;i<=48;i++){
+  vec3 p{.071f,0,.04f*i};
+  Clearance lane(p,Z,false);
+  lane.segment({}, {},.132f,1.52f);
+  check(lane.choose(42,shift,allow),"failed to pass a single pole");
+  auto q=p+lane.r*shift.x;
+  check(dist(q,{})>.449f,"pedestrian through pole");
+  if(i>-48)check(distance(q,last)<.069f,"jerky pedestrian sidestep");
+  last=q;
+ }
+ // Near a route end, the sidestep must stay on the same side in
+ // both directions, including at a symmetric obstruction.
+ for(auto id:{36u,37u})for(float end:{0.f,6.f}){
+  vec3 previous{};
+  for(int j=-50;j<=50;j++){
+   pedestrians::Step step(fmod(end+12.f+j*.011f,12.f),6.f,id);
+   auto d=step.returning?-Z:Z;
+   auto face=pedestrians::Step::facing(d,step.turn);
+   if(j>-50)check(dot(face,previous)>.996f,"abrupt pedestrian turnaround");
+   previous=face;
+   Clearance pole({},d,false);
+   pole.segment({},{},.16f,1.51f);
+   check(pole.choose(id,shift,allow),"failed to yield at route end");
+   check(((shift.x>0)!=(d.z<0))==bool(id&1u),"flipped across post on reverse");
+  }
+ }
+ for(bool wet:{false,true}){
+  Clearance high({},Z,wet);high.segment(3.f*Y,3.f*Y,.15f,1.f);
+  check(high.choose(33,shift,allow)&&shift==vec2(0),"walkers avoided a different deck");
+  Clearance rail({},Z,wet);rail.segment(-4.f*X,4.f*X,.05f,1.35f);
+  check(rail.choose(33,shift,allow)&&shift.y<-.36f,"walker did not wait for blocked route");
+  Clearance car(.61f*X,Z,wet);
+  car.vehicle({},Z,2.46f,1.1f);
+  check(car.choose(91,shift,allow)&&abs(shift.x)>.84f&&shift.y==0,"pedestrian through parked car");
+ }
+}
+
+void pedestriansAtShop(City&city,const Plan&v){
+ struct Body{vec3 a,b;float width;};
+ struct Ped{vec3 p,d;bool wet;u32 id;bool inside=false,idle=false;float phase=.25f;};
+ vector<Body> cars;
+ for(bool wet:{false,true}){
+  // A line grazing a glazed door should continue on the pavement, never
+  // through the sidelight, register or opening, even when it is open.
+  for(int j=-7;j<=7;j++){
+   Ped w{v.at(v.door+j*.14f,0,.063f),v.r,wet,37};
+   check(pedestrians::place(city,cars,w),"walker lost on clear footway");
+   auto q=v.local(w.p);
+   check(q.z<-.418f&&(abs(q.x-v.door)>v.gap*.5f||q.z<-.784f),"pedestrian in live doorway");
+  }
+ }
+ auto point=city.surfacePoint(v.entry(-1.67f));
+ auto&t=*city.tiles.at(key(point));
+ t.shopLimits.push_back({point,point,.079f,2.12f});
+ t.footway.build(t.posts.items,t.shopLimits);
+ Ped person{point,v.r,false,42};
+ check(pedestrians::place(city,cars,person)&&dist(point,person.p)>.396f,"walker hit street furniture");
+ t.shopLimits.pop_back();
+ t.footway.build(t.posts.items,t.shopLimits);
+ // Exercise the player-car path independently of rendered moving cars.
+ auto car=city.surfacePoint(v.entry(-2.31f));
+ roadflow::player(0,car,v.r,{},2.46f,1.1f,true);
+ Ped nearCar{city.surfacePoint(v.entry(-1.35f)),v.r,false,42};
+ check(pedestrians::place(city,cars,nearCar)&&abs(dot(nearCar.p-car,v.n))>=1.47f,
+       "walker hit parked car");
+ roadflow::clearPlayer();
+}
+
 void checkoutMotion(){
  Crowd crowd;crowd.load();
  for(bool female:{false,true}){
@@ -434,6 +507,7 @@ void local(){
  Explore game;auto&city=game.city;
  game.rooms.init();surface::load();
  singleLeaf();
+ yielding();
  checkoutMotion();
  mappedStock();
  approach(game);district(game);
@@ -453,6 +527,7 @@ void local(){
   if(market)check(pieces(Fixture::Produce)&&pieces(Fixture::Island),"missing supermarket aisles");
   else{
    check(pieces(Fixture::HotDrinks)&&pieces(Fixture::Baskets),"missing convenience store counter");
+   pedestriansAtShop(city,v);
   }
   auto far=geometry(v,0),mid=geometry(v,1),near=geometry(v,2);
   check(far<mid&&mid<near&&near<90000&&far<16000,"room draw budget");

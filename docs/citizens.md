@@ -13,6 +13,26 @@ The game reads the compressed `data/citizens.hk` pack. The two staff at [Macchin
 
 ## Placement and motion
 
+* On the street, a nearby walker samples the footway at four points
+  under each shoe. The solver preserves the original 1.30 m stride,
+  tilts the soles with the pavement and bends the knees to reach it.
+  A sharp kerb uses its higher edge for support. Soft contact shadows
+  follow the planted feet. This work fades out before the distant mesh.
+* In rain, the torso leans forward and the canopy rolls about the
+  gripping hand. The skeleton, skin weights and population caps stay
+  the same at each quality setting.
+* The walker checks the local furniture index, shop returns and sliding
+  tracks, passage barriers, nearby vehicles and the player's parked car.
+  A short approach blends the sidestep into the original path. If there
+  is no room to pass, the walker can wait near the obstruction. Where no
+  safe position fits on the route, the renderer omits that figure.
+  Walkers slow into the turn at path endpoints and retrace the same
+  lateral track. The turn and sidestep depend on the simulation clock
+  and observed surroundings, with no history buffer per pedestrian.
+* [Street shop](retail.md) clerks share the two existing rigs. The arm
+  solver uses the register dimensions to reach the scanner and keys.
+  Café staff use the milk pitcher and cup animation.
+
 * A seeded identity selects build, facial proportions, complexion, hair,
   glasses, outfit and luggage. The pose depends on the supplied phase
   or simulation clock. It has no accumulated state or wall-clock input.
@@ -94,8 +114,9 @@ repeatability, seed changes, carriage transforms, aisle and door bounds,
 player clearance, budgets and supported waiting positions at Mong Kok.
 The optional `--network` sweep also checks every station and takes
 standing and seated views at 20 points along each service's real route.
-At the default seed the sweep validated 2,561 waiting placements across
-98 stations and 4,422 visible riders in 1,040 views across 26 services.
+The sweep reports waiting positions and visible riders across the 98
+stations and 26 services in the packaged network. The retail test adds
+shop and vehicle clearance and a complete register cycle for each rig.
 The `--profile` option times repeated CPU mesh generation after warm-up.
 It excludes upload and GPU rendering.
 

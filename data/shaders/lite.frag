@@ -126,9 +126,12 @@ void main(){
    tint=max(vec3(.026),tint*vec3(.95,.858,.908)-vec3(.035,.087,.11));
    a=mix(a,tint*.83,smoothstep(69.,340.,dist)*.95);
   }
-  if(M==1||M==0||M==11||M==31||M>=53){
-   a*=1.-.35*wet;
-   shine=wet*mix(.17,.56,smoothstep(.57,.687,b.g+.12*hash(floor(P.xz*.87))));
+  if((M==1||M==0||M==11||M==12||M==31||M>=53)&&n.y>.72){
+   float scan=texture(surfaces,vec3(P.xz*.83,12.)).g;
+   float coverage=noise(P.xz*.487)+.27*noise(P.xz*1.63);
+   float puddle=smoothstep(.62,.85,coverage)*wet;
+   a*=(1.-.27*wet-.14*puddle)*(.78+.46*scan);
+   shine=wet*(.13+.48*puddle);
   }
  }else if(M==17||M==18||M==28||M==48){
   float y=abs(reflect(-v,n).y);
@@ -183,6 +186,7 @@ void main(){
   float l=dot(d,d),fall=max(0.,1.-l*lights[i].w);
   light+=power[i].rgb*fall*fall*.45/(1.+.167*l);
  }
+ if(inside==0&&(M==16||M==19))emit*=1.+.48*(1.-day)*smoothstep(.17,.78,emit);
  vec3 col=a*(light+emit);
  float k=inside==0?(weather==1?.000204:weather==3?.00107:.00059):.002;
  frag=vec4(mix(col,inside==0?airColor():vec3(.24,.31,.34),min(1.,dist*k/(1.+dist*k*.77))),shine);

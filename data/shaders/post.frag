@@ -34,7 +34,7 @@ vec3 antialias(vec3 c,vec2 p){
  vec3 edge=(t<low||t>high)?a:b;
  return mix(c,edge,.57+.16*isolated);
 }
-float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
+float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce,inout vec3 plane){
  // Reconstruct the local tangent plane. A constant-depth difference is not
  // a valid occlusion test on a sloping platform, wall or hillside.
  // The depth buffer uses nearest filtering. Reconstruct points at
@@ -54,6 +54,7 @@ float contactOcclusion(vec2 p,float depth,float z,inout vec3 bounce){
  vec3 n=cross(dx,dy);
  n*=inversesqrt(max(1.e-17,dot(n,n)));
  if(dot(n,origin)>0.)n=-n;
+ plane=n;
  float radius=mix(.54,1.67,smoothstep(.02,23.,z));
  float screen=clamp(.64*radius/(max(.26,z)*pixel.y),2.,54.);
  float rnd=fract(52.982*fract(dot(vec2(.06711,.005837),gl_FragCoord.xy)));
@@ -142,12 +143,12 @@ void main(){
  }
  #define tc uv
  vec4 raw=textureLod(scene,tc,0.);
- vec3 col=raw.rgb;
+ vec3 col=raw.rgb,plane=vec3(0.,1.,0.);
  float depth=texture(depthTex,tc).x,z=linearDepth(depth);
  if(quality>0){
   col=mix(col,antialias(col,tc),temporalPhase>=0?.31:1.);
   vec3 bounce=vec3(0.);
-  float ao=contactOcclusion(tc,depth,z,bounce);
+  float ao=contactOcclusion(tc,depth,z,bounce,plane);
   if(z<112.&&depth<.99999){
    col*=mix(ao,1.,smoothstep(68.,112.,z));
    col=sqrt(col*col+(.011+.215*col)*bounce);
@@ -169,36 +170,71 @@ void main(){
   float fres=pow(max(0.,1.-abs(d.y)),2.);
   col=mix(col,spec*vec3(.77,.85,.87),coverage*(.13+.48*fres));
   col*=.98+.24*wave;
- }else if(raw.a>.04&&z<320.){
+ }else if(raw.a>.04&&z<236.){
   vec3 p=pointAt(tc,depth),d=normalize(p);
   vec2 q=(p.xz+eye.xz)*1.1;
-  float rip=(noise(q*4.)-.5)*.014+(noise(q*1.5)-.5)*.026;
-  vec2 slope=vec2(rip,rip*.6);
-  if(quality>0&&rain>.01&&interior<.01&&z<27.&&raw.a>.27){
+  float sheen=raw.a;
+  float smoothPuddle=smoothstep(.22,.71,sheen);
+  float nearWeight=1.-smoothstep(8.,34.,z);
+  // Reuse the tangent plane from the occlusion reconstruction. A screen
+  // edge, passing wheel or wall must not tip the reflected road upright.
+  vec3 up=vec3(0.,1.,0.);
+  vec3 surface=mix(up,plane,smoothstep(.907,.994,plane.y)*(1.-smoothstep(32.,85.,z)));
+  vec2 slope=vec2(noise(q*4.),noise(q*5.31+23.))-.5;
+  slope*=mix(.022,.007,smoothPuddle);
+  slope+=(noise(q*1.83)-.5)*vec2(.012,.023);
+  if(quality>0&&rain>.01&&interior<.01&&z<34.&&sheen>.16){
    vec2 wave=rings(q*1.18,.98*time)+rings(q*1.36+.56,time*1.447);
-   slope+=wave*rain*.28*(1.-smoothstep(8.,27.,z))*smoothstep(.145,.75,raw.a);
+   slope+=wave*rain*.266*nearWeight*smoothstep(.16,.71,sheen);
   }
-  vec3 r=reflect(d,normalize(vec3(slope.x,1.,slope.y)));
+  vec3 n=normalize(surface+vec3(slope.x,0.,slope.y));
+  vec3 r=reflect(d,n);
   float hit=0.;vec3 ref=vec3(0.);
+  vec4 projected=vp*vec4(r,0.);
   if(quality>0){
-   float ds=max(.06,z*.03),t=ds*(1.+hash(gl_FragCoord.xy+float(max(temporalPhase,0))*.7161));
-   for(int i=0;i<31;i++){
-    vec4 h=vp*vec4(p+t*r,1.);
-    vec2 u=h.xy/h.w*.5+.5;
-    if(min(u.x,u.y)<.001||max(u.x,u.y)>.999)break;
-    float dz=h.w-linearDepth(texture(depthTex,u).r);
-    if(dz>.015&&dz<max(.32,ds*2.2)){
-     ref=textureLod(scene,u,clamp(log2(1.+.32*t),0.,3.2)).rgb;
-     hit=smoothstep(.0,.09,min(min(u.x,1.-u.x),min(u.y,1.-u.y)));break;
+   // Homogeneous stepping needs just one matrix product per ray.
+   // Bracket and refine the first crossing on a sloped or wet surface.
+   vec3 start=vec3((tc*2.-1.)*z,z),delta=projected.xyw;
+   float ds=max(.063,z*.035);
+   float jitter=hash(gl_FragCoord.xy+float(max(temporalPhase,0))*.7161);
+   float t=ds*(1.+jitter),lo=0.;
+   int steps=quality==1?17:quality==2?23:29;
+   float growth=quality==1?1.235:quality==2?1.186:1.146;
+   for(int i=0;i<29;i++){
+    if(i>=steps)break;
+    vec3 h=start+t*delta;
+    vec2 u=h.xy/h.z*.5+.5;
+    if(h.z<=0.||min(u.x,u.y)<.001||max(u.x,u.y)>.999)break;
+    float sampleZ=linearDepth(textureLod(depthTex,u,0.).x);
+    float dz=h.z-sampleZ;
+    if(dz>.015&&dz<max(.27,ds*1.36)&&sampleZ>z-.04){
+     if(quality>=2){
+      float hi=t;
+      for(int pass=0;pass<3;pass++){
+       float stepT=(lo+hi)*.5;
+       vec3 j=start+stepT*delta;
+       vec2 probe=j.xy/j.z*.5+.5;
+       float gap=j.z-linearDepth(textureLod(depthTex,probe,0.).x);
+       if(gap>.01){hi=stepT;u=probe;}else lo=stepT;
+      }
+     }
+     float blur=clamp(log2(1.+t*mix(.39,.103,smoothPuddle))+.36*(1.-smoothPuddle),0.,3.2);
+     ref=textureLod(scene,u,blur).rgb;
+     hit=smoothstep(.0,.076,min(min(u.x,1.-u.x),min(u.y,1.-u.y)));break;
     }
-    t+=ds;ds*=1.14;
+    lo=t;t+=ds;ds*=growth;
    }
   }
-  vec4 projected=vp*vec4(r,0.);
-  vec2 mir=clamp(projected.xy/max(.02,projected.w)*.5+.5,vec2(.002),vec2(.998));
-  vec3 blur=textureLod(scene,mir,quality>0?3.:0.).rgb;
-  ref=mix(blur,ref,hit);
-  col=mix(col,ref,raw.a*(.46+.47*pow(1.-abs(d.y),3.)));
+  vec2 mir=projected.xy/max(.02,projected.w)*.5+.5;
+  float edge=smoothstep(-.05,.14,min(min(mir.x,1.-mir.x),min(mir.y,1.-mir.y)));
+  vec3 distant=textureLod(scene,clamp(mir,vec2(.002),vec2(.998)),quality>0?3.2:0.).rgb;
+  ref=mix(mix(col,distant,edge),ref,hit);
+  float grazing=1.-clamp(abs(dot(n,d)),0.,1.);
+  float fresnel=.196+.788*grazing*grazing;
+  float reflectivity=sheen*fresnel*(1.-smoothstep(152.,236.,z));
+  // Mix reflected energy before the film curve, retaining aggregate
+  // contrast in the dark part of a reflection.
+  col=sqrt(mix(col*col,ref*ref,reflectivity));
  }
  if(quality>0){
   if(quality>=2){

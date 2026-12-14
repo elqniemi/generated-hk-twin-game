@@ -370,8 +370,10 @@ void main(){
   shine=.18*wet;
  }else if(M<16||M==31||(M>=53&&M<=57)){
   int layer=M==31?1:M>=53?M-37:M;
-  vec3 tex=texture(surfaces,vec3(st,float(layer))).rgb;
-  vec3 det=texture(details,vec3(st,float(layer))).rgb;
+  vec2 stepX=dFdx(st),stepY=dFdy(st);
+  float footprint=(road||sidewalk)?.778:1.;
+  vec3 tex=textureGrad(surfaces,vec3(st,float(layer)),stepX*footprint,stepY*footprint).rgb;
+  vec3 det=textureGrad(details,vec3(st,float(layer)),stepX,stepY).rgb;
   rough=det.z;
   if(dist<85.&&quality>0){
    vec3 tangent=abs(n.y)>.8?vec3(1,0,0):normalize(cross(vec3(0,1,0),n));
@@ -405,7 +407,7 @@ void main(){
    float carrier=texture(surfaces,vec3(q*.048,11.)).r;
    float wetSurface=noise(q*.35+.46*carrier)+.31*noise(q*1.71)+.106*noise(q*5.7);
    float water=wetSurface-.1*det.z+.05*carrier;
-   float puddle=smoothstep(.686,.752,water)*wet;
+   float puddle=smoothstep(.575,.861,water)*wet*wet;
    float spall=texture(surfaces,vec3(P.xz*1.164,12.)).r;
    albedo*=(.73+.306*noise(q*.139)+.263*spall);
    if(road){
@@ -415,10 +417,44 @@ void main(){
     rough=clamp(rough+.25*(spall-.56)-.16*bitumen,.23,.91);
     albedo*=vec3(.929,.945,.94);
    }
-   albedo*=1.-.33*wet-.14*puddle;
-   rough=mix(rough,.05,puddle);
-   shine=(road?.235:.119)*wet+(.385+.298*carrier)*puddle;
-   n=normalize(mix(n,vec3(0,1,0),.9*puddle));
+   // Two physical scales of stone, with a different rotation from the
+   // large paving scan. Removing the coarse average keeps the base colour
+   // independent of render resolution and of the material's mip level.
+   float relief=1.-smoothstep(9.,42.,dist);
+   float grit=0.;
+   if(quality>0&&relief>.0){
+    vec2 chips=mat2(.844,.536,-.536,.844)*(P.xz*.696);
+    vec3 scan=vec3(chips,road?0.:12.);
+    vec2 dx=dFdx(chips),dy=dFdy(chips);
+    float high=textureGrad(surfaces,scan,dx*.79,dy*.79).g;
+    float low=textureGrad(surfaces,scan,dx*5.4,dy*5.4).g;
+    grit=clamp((high-low)*2.65,-.31,.27)*relief;
+    albedo*=1.+grit;
+    float pits=smoothstep(.075,.26,-grit);
+    rough=clamp(rough-grit*.31,.18,.95);
+    n=normalize(n+vec3(.39*grit,0.,-.18*grit));
+    // Damp grit and the mortar between blocks interrupt the clear coat.
+    float joint=road?0.:1.-smoothstep(.081,.315,tex.g);
+    puddle*=1.-min(.82,.62*pits+.83*joint);
+    if(road&&quality>=2){
+     // An irregular repaired seam with a softer strip of binder on
+     // either side. Use the projected footprint for sub-pixel coverage.
+     float warp=noise(q*4.3)*.075+noise(q*16.3)*.028;
+     float f=noise(q*vec2(.21,.62)+warp)-.486;
+     float band=max(.001,fwidth(f)*.51);
+     float repairArea=smoothstep(.39,.674,noise(q*.267));
+     float crack=(1.-smoothstep(.001,.0027+band,abs(f)))*min(1.,.003/band)*repairArea*relief;
+     float tar=(1.-smoothstep(.002,.016+band,abs(f)))*min(1.,.016/band)*repairArea*relief;
+     albedo*=1.-.38*crack-.12*tar;
+     rough=mix(rough,.32,tar);
+     puddle*=1.-crack;
+    }
+   }
+   albedo*=1.-.274*wet-.117*puddle;
+   rough=mix(rough,.098,puddle);
+   shine=(road?.18:.108)*wet+(.32+.302*carrier)*puddle;
+   shine*=clamp(1.+grit*.84,.55,1.12);
+   if(abs(N.y)>.675)n=normalize(mix(n,normalize(N)*sign(N.y),.87*puddle));
   }
   if(M==10||M==31){
    vec3 image=mapDetail(P.xz,texture(landscape,(P.xz+vec2(35000.,28000.))/vec2(64000.,48000.)).rgb);

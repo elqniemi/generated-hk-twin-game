@@ -154,7 +154,7 @@ struct Model {
   }
   if(nearby){
    box(0,y+.394f,b+dir*.029f,width*.61f,.476f,.058f,star?pine:pearl);
-   m.text({0,y+.41f,b+dir*.068f},-dir*X,Y,.315f,star?"STAR FERRY":hkk?"HKK 1":"SUN FERRY",
+   m.text({0,y+.41f,b+dir*.068f},-dir*X,Y,.315f,star?"STAR FERRY":hkk?"HKKF":"SUN FERRY",
           {star?0xfef5dfu:0x18365fu,LABEL,.215f},width*.58f);
   }
  }
@@ -198,7 +198,6 @@ struct Model {
    // along the forward end of the cabin. Leave the boarding doors clear.
    auto a=vec3(s*(half-.081f),deckY,13.21f),b=vec3(s*shift,deckY+.13f,19.41f);
    m.quad(a,b,b+Y*.817f,a+Y*.617f,pearl);
-   m.quad(a+Y*2.52f,b+Y*.818f,b+Y*.996f,a+Y*2.869f,white);
    rail(a+Y*.6f,b+Y*.8f,steel,.445f);
    if(!lod)continue;
    rail({s*(half-.39f),deckY,-19.34f},{s*(half-.39f),deckY,-15.27f},pearl);
@@ -249,49 +248,96 @@ struct Model {
  }
  void catRoof(){
   float w=deck::sideWall(v,true),eaves=top+2.54f;
-  float front=12.92f,back=deck::afterCabin(v);
+  float front=12.27f,back=deck::afterCabin(v);
   box(0,eaves-.102f,(front+back)*.5f,2*w+.098f,.204f,front-back,pearl);
   bridge(1,9.636f,eaves,v.beam-.94f,4.758f);
   navigation(w+.12f,eaves+1.915f,11.962f);
   mast(eaves+2.101f,8.514f,3.712f);
+  // A rounded bonnet falls away from the wheelhouse. Its base and
+  // coloured belt close against the same inclined bow sheer.
+  const float tip=hkk?16.018f:15.842f,start=deck::end(v,true);
+  auto crown=[&](float z,float s){
+   float t=max(0.f,(z-front)/(tip-front));
+   float width=w+.026f-.32f*t*t;
+   return vec3(s*width,eaves-2.424f*t*(.373f+.627f*t),z);
+  };
+  auto sill=[&](float z,float s){
+   return at(crown(z,s),top-.023f-.234f*max(0.f,z-front));
+  };
+  auto belt=[&](float z,float s){
+   float t=clamp((z-start)/(tip-start),0.f,1.f);
+   float y=hkk?top+.581f-1.159f*t*t:eaves-.148f-2.398f*t*(.28f+.72f*t);
+   return at(crown(z,s),y)+X*(s*.031f);
+  };
   for(float s:sides){
-   // Curved forward shoulder beneath the pilothouse, separate from the
-   // horizontal glazing. The stripe follows each operator's colourway.
-   float skin=s*(w+.026f);
-   m.quad({skin,top,8.2f},{skin,top,front},{skin,eaves,front},{skin,eaves,8.2f},pearl);
-   m.quad({skin,eaves,front},{skin,top,front},{skin,top-.187f,16.748f},{skin,top+.015f,16.748f},pearl);
+   auto base=sill(tip,s);
+   int n=nearby?10:lod?5:1;
+   for(int j=0;j<=n;j++){
+    float a=j==0?start:mix(front,tip,(j-1.f)/n);
+    float b=mix(front,tip,float(j)/n);
+    auto ca=crown(a,s),cb=crown(b,s);
+    m.quad(sill(a,s),sill(b,s),cb,ca,pearl);
+    if(j&&s>0)m.quad(crown(a,-1),ca,cb,crown(b,-1),white);
+    if(!lod)continue;
+    float thickness=hkk?.306f:.163f;
+    m.quad(belt(a,s)-Y*thickness,belt(b,s)-Y*thickness,belt(b,s),belt(a,s),trim);
+    if(hkk){
+     auto glassTop=[&](float z){
+      float t=(z-start)/(tip-start);
+      auto c=crown(z,s)+X*(s*.033f);
+      return at(c,min(c.y-.046f,top+2.168f-t*(.44f+1.82f*t)));
+     };
+     m.quad(belt(a,s)+Y*.037f,belt(b,s)+Y*.037f,glassTop(b),glassTop(a),charcoal);
+    }
+   }
+   auto b=vec3(s*(half-1.189f),deckY+1.123f,19.41f);
+   auto a=sill(front,s);
+   m.quad(a-Y*.224f,base-Y*.224f,base,a,white);
+   m.quad(base-Y*.224f,b-Y*.157f,b,base,white);
    if(!lod)continue;
    guardLine(s*w,eaves-.033f,back,front,.101f,hkk?navy:trim);
-   for(int j=0;j<8;j++){
-    auto p=[&](int k){
-     float t=k/8.f;
-     return vec3(s*(w+.065f),eaves-.189f-2.297f*t*t,6.48f+6.46f*t);
-    };
-    float thickness=hkk?.336f:.11f;
-    m.quad(p(j)-Y*thickness,p(j+1)-Y*thickness,p(j+1),p(j),trim);
+   if(hkk){
+    float size=start-back;
+    box(s*(w+.084f),top+.421f,(start+back)*.5f,.054f,.312f,size,trim);
    }
    if(nearby){
-    m.text({s*(w+.077f),top+.66f,10.014f},s*Z,Y,.446f,hkk?"HKK 1":"SUN FERRY",
-           {0x143968,LABEL,.178f},3.413f);
+    if(!hkk)m.text({s*(w+.077f),top+.713f,10.483f},s*Z,Y,.561f,"新明珠",
+                   {0x143968,LABEL,.19f},3.343f);
+    m.text({s*(half+.014f),1.324f,10.3f},s*Z,Y,.307f,hkk?"HKKF":"SUN FERRY",
+           {0xf6f8ee,LABEL,.266f},2.5f);
     for(int i=0;i<4;i++){
      float z=-13.92f+i*.91f;
      m.rod({s*(w-.782f),top-.311f,z},{s*(w+.073f),top-.311f,z},.318f,pearl,10);
     }
+    for(int j=0;j<7;j++){
+     float y=.255f+j*.124f;
+     box(s*(half-.108f+y*.068f),y,6.42f,.036f,.029f,j%2?.1f:.161f,pearl);
+    }
+    if(full){
+     // Wind several turns of dock line around each mooring winch.
+     auto p=vec3(s*2.708f,deckY+.597f,15.954f);
+     for(int j=-4;j<=4;j++){
+      float x=(.078f*j);
+      m.rod(p+X*(x-.027f),p+X*(x+.027f),.28f,{0xb7af93,PLAIN,.119f},8);
+     }
+     m.rod(p-X*.473f,p-X*.438f,.325f,trim,10);
+     m.rod(p+X*.438f,p+X*.473f,.325f,trim,10);
+    }
    }
   }
-  m.quad({-w,eaves,front},{w,eaves,front},{w,top+.015f,16.748f},{-w,top+.015f,16.748f},white);
-  m.quad({-w,top-.18f,16.748f},{w,top-.18f,16.748f},{w,top+.015f,16.748f},{-w,top+.015f,16.748f},pearl);
+  m.quad(sill(tip,-1),sill(tip,1),crown(tip,1),crown(tip,-1),pearl);
   if(!lod)return;
   // Photovoltaic panels on the Sun Ferry class. HKK's hybrid carries
   // a smaller service array, split around the central roof ventilators.
   for(float s:sides){
-   float width=hkk?2.708f:4.004f;
+   float width=hkk?1.019f:4.004f;
    box(s*2.285f,eaves+.063f,-1.288f,width,.112f,14.774f,navy);
    if(nearby){
     for(int i=0;i<=9;i++)
      box(s*2.285f,eaves+.127f,-8.664f+1.639f*i,width,.026f,.055f,steel);
-    for(int i=-2;i<=2;i++)
-     box(s*2.285f+i*width*.25f,eaves+.127f,-1.288f,.048f,.028f,14.779f,pearl);
+    int edges=hkk?1:2;
+    for(int i=-edges;i<=edges;i++)
+     box(s*2.285f+i*width/(2*edges),eaves+.127f,-1.288f,.048f,.028f,14.779f,pearl);
    }
    if(nearby)m.tube({s*2.516f,eaves+2.13f,8.134f},{s*2.516f,eaves+2.69f,8.134f},.366f,.3f,white,12);
   }

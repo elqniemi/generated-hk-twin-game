@@ -102,7 +102,7 @@ inline bool support(const Spec&v,vec3 from,vec3 p,float&floor,float openSide=0){
  if(z<start(v,upper)+radius||z>end(v,upper)-radius)return false;
  if(x>sideWall(v,upper)-radius-.06f){
   if(upper||openSide*p.x<=0||x>.5f*v.beam+.035f||
-     abs(z-v.access)>gateHalf*abs(openSide)-radius)return false;
+     abs(z-v.access)>min(.894f,gateHalf*abs(openSide))-radius)return false;
  }
  if(x>inboard(v)-radius&&x<outboard(v)+radius){
   for(const auto&row:rows(v))if(row.upper==upper&&abs(z-row.z)<.302f+radius)return false;

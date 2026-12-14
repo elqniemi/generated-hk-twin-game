@@ -150,7 +150,7 @@ struct Cabin:Model {
     }
     box(x,top-.33f,v.access,.199f,.288f,deck::gateHalf*2.f,pearl);
     box(x-s*.093f,top-.311f,v.access,.065f,.204f,1.187f,safe);
-    m.text({x-s*.139f,top-.304f,v.access},-s*Z,Y,.153f,"EXIT",{0xfafdf4,LABEL,1.01f},1.031f);
+    m.text({x-s*.139f,top-.304f,v.access},-s*Z,Y,.153f,"出口  EXIT",{0xfafdf4,LABEL,1.01f},1.031f);
     box(x+s*.089f,top-.35f,v.access,.081f,.077f,1.641f,lamp);
     box(x-s*.109f,y+.014f,v.access,.248f,.026f,2*deck::gateHalf,{0xe9c456,PLAIN,.211f});
     if(full)for(int j=0;j<20;j++)
@@ -159,7 +159,7 @@ struct Cabin:Model {
    if(!lod)continue;
    if(upper&&star){
     box(x+s*.083f,y+.373f,0,.094f,.656f,6.42f,pine);
-    if(nearby)m.text({x+s*.149f,y+.386f,0},s*Z,Y,.446f,"STAR FERRY   HONG KONG",{0xf8f8ed,LABEL,.414f},6.12f);
+    if(nearby)m.text({x+s*.149f,y+.386f,0},s*Z,Y,.446f,"天星小輪   STAR FERRY",{0xf8f8ed,LABEL,.414f},6.12f);
    }
    if(!upper&&!star){
     // Lime chevron on the hybrid and the narrow blue boot stripe of
@@ -169,7 +169,7 @@ struct Cabin:Model {
     if(nearby){
      float z=-11.54f;
      box(x+s*.113f,y+.405f,z,.036f,.457f,4.201f,pearl);
-     m.text({x+s*.143f,y+.418f,z},s*Z,Y,.334f,hkk?"HKKF    HYBRID":"SUN FERRY",
+     m.text({x+s*.143f,y+.418f,z},s*Z,Y,.334f,hkk?"港九小輪    HKKF":"新渡輪   SUN FERRY",
             {0x143457,LABEL,.232f},3.988f);
     }
    }
@@ -200,7 +200,7 @@ struct Cabin:Model {
   rail({-t,top,low},{t,top,low});
   box(0,deckY+height*.5f,high-.041f,t*2,height,.082f,star?pine:pearl);
   box(0,deckY+1.626f,high+.011f,1.328f,.414f,.033f,star?pine:navy);
-  m.text({0,deckY+1.631f,high+.039f},-X,Y,.139f,"UPPER DECK",{0xfbfcf4,LABEL,.652f},1.184f);
+  m.text({0,deckY+1.631f,high+.039f},-X,Y,.139f,"上層  UPPER DECK",{0xfbfcf4,LABEL,.652f},1.184f);
   for(int i=1;i<=rises;i++){
    float y=rise(v,i),z=low+(i-.5f)*going;
    box(0,y-.089f,z,t*2,.18f,going+.001f,star?mahogany:charcoal);
@@ -210,7 +210,7 @@ struct Cabin:Model {
   }
   if(full){
    box(0,top-.298f,low,t*2,.206f,.088f,charcoal);
-   m.text({0,top-.298f,low-.056f},X,Y,.149f,"UPPER DECK",{0xfff9ec,LABEL,.861f},1.387f);
+   m.text({0,top-.298f,low-.056f},X,Y,.149f,"上層  UPPER DECK",{0xfff9ec,LABEL,.861f},1.387f);
    for(float s:sides)box(s*(t+.042f),top-.113f,mid,.076f,.045f,high-low,lamp);
   }
  }
@@ -359,7 +359,7 @@ struct Cabin:Model {
   m.block(p,2.003f,.442f,.106f,star?pine:charcoal);
   m.text(p+Z*(d*.061f)+Y*.067f,-X*d,Y,.155f,star?"CENTRAL   /   TST":hkk?"CENTRAL   /   PENG CHAU":"CENTRAL   /   CHEUNG CHAU",
          {0xfff8dc,LABEL,.88f},1.811f);
-  m.text(p+Z*(d*.061f)-Y*.089f,-X*d,Y,.093f,star?"STAR FERRY":hkk?"HKKF     HYBRID":"SUN FERRY     FAST",
+  m.text(p+Z*(d*.061f)-Y*.089f,-X*d,Y,.093f,star?"中環     尖沙咀":hkk?"中環     坪洲":"中環     長洲",
          {0xc8eeee,LABEL,.63f},1.691f);
  }
  void gateLeaf(){

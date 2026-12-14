@@ -11,7 +11,7 @@ struct Vessels {
  struct Model {GPU hull; vector<Light> lights;};
  struct Cache {array<Model,4> levels;GPU gate;};
  array<Cache,3> models;
- GPU gangway,people;
+ GPU gangway,handrails,people;
  array<GPU,6> wash;
  Mesh moving;
  vector<Light> lamps;
@@ -40,12 +40,25 @@ struct Vessels {
    }
    for(int i=1;i<12;i++)m.block({float(i)/12,.013f,0},.011f,.013f,1.512f,vessel::steel);
    gangway.upload(m);
+   m.clear();
+   for(float d:vessel::sides){
+    float z=d*.921f;
+    m.block({.523f,.986f,z},.911f,.063f,.059f,vessel::steel);
+    m.block({.523f,.581f,z},.908f,.044f,.042f,vessel::pearl);
+    for(float x:{.073f,.526f,.966f})
+     m.block({x,.583f,z},.024f,.789f,.055f,vessel::steel);
+   }
+   handrails.upload(m);
   }
   mat4 base=translate(frame,{sign(openSide)*(v.beam*.5f-.118f),v.deck,v.access});
   float span=2.57f*extension;
   // Preserve the winding of the reflected vessel frame on both sides.
   if(openSide<0)base=rotate(base,PI,Y);
   r.model(scale(base,{span,1,1}));r.draw(gangway);
+  float raised=smoothstep(.601f,.839f,abs(openSide));
+  if(raised>.056f){
+   r.model(scale(base,{span,raised,1}));r.draw(handrails);
+  }
  }
  void doors(Renderer&r,Cache&cache,const Spec&v,const mat4&frame,float openSide){
   if(!cache.gate.vao){

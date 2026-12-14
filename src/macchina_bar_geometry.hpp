@@ -1,5 +1,5 @@
 #pragma once
-#include "mesh.hpp"
+#include "mesh_sweep.hpp"
 #include <initializer_list>
 
 namespace macchina::bar_detail {
@@ -65,28 +65,7 @@ inline void drum(Mesh&m,vec3 a,vec3 b,float r,Paint c,int sides=12,bool bottom=f
  if(bottom)disc(m,a,-axis,r,c,sides);
 }
 
-// A single tube swept through the bends of a spout, handle or glass coil.
-// Transport the section frame between rings so elbow joints are watertight.
-inline void pipe(Mesh&m,float radius,Paint finish,const vector<vec3>&path,int sides=6){
- auto&indices=finish.m==73?m.transparent:m.idx;
- vec3 r=unit(cross(Y,path[1]-path[0]),X);
- u32 first=m.v.size();
- for(int i=0;i<int(path.size());i++){
-  vec3 tangent(0);
-  if(i)tangent+=unit(path[i]-path[i-1]);
-  if(i+1<int(path.size()))tangent+=unit(path[i+1]-path[i]);
-  tangent=unit(tangent);
-  vec3 s=unit(cross(tangent,r),Z);r=cross(s,tangent);
-  for(int j=0;j<sides;j++){
-   float t=2*PI*j/sides;
-   vec3 n=cos(t)*r+sin(t)*s;
-   m.vertex(path[i]+n*radius,n,{t*radius,float(i)*radius},finish);
-   if(!i)continue;
-   u32 a=first+(i-1)*sides+j,b=first+(i-1)*sides+(j+1)%sides;
-   indices.insert(indices.end(),{a,b,b+sides,a,b+sides,a+sides});
-  }
- }
-}
+using mesh_detail::pipe;
 
 // Rounded rectangular extrusion. The planar faces retain hard normals.
 inline void roundCase(Mesh&m,vec3 center,vec3 right,vec3 up,float w,float h,float depth,float radius,Paint finish,int steps=3){

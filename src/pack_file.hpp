@@ -43,7 +43,8 @@ public:
 #ifdef _WIN32
   mapped=mapHarbourPack(name,length);
 #else
-  std::unique_ptr<FILE,decltype(&fclose)> f(std::fopen(name.c_str(),"rb"),&fclose);
+  auto closeFile=[](FILE*f)noexcept{std::fclose(f);};
+  std::unique_ptr<FILE,decltype(closeFile)> f(std::fopen(name.c_str(),"rb"),closeFile);
   if(!f)throw std::runtime_error("Missing "+name);
 #ifdef __EMSCRIPTEN__
   if(std::fseek(f.get(),0,SEEK_END))throw std::runtime_error("Cannot seek "+name);

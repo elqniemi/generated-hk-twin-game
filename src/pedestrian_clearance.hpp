@@ -181,7 +181,8 @@ struct Canopy {
   available=min(available,min(wall-.039f,max(door,max(q.z-.128f,-q.z-.242f))));
  }
  void roof(float gap){
-  available=min(available,radius*smoothstep(-.074f,1.15f,gap));
+  // Spread the runner travel across the last full walking stride.
+  available=min(available,radius*clamp(gap/1.82f,0.f,1.f));
  }
  void deck(const walkway::Strip&s){
   if(abs(p.x-s.a.x)>abs(s.b.x-s.a.x)+s.half+abs(s.bias)+1.4f||

@@ -184,7 +184,7 @@ struct Cycle {
   Pose world;
   for(int j=0;j<Bones;j++)world[j]=scale*pose[j];
   anatomy::Umbrella canopy;
-  if(clip==Rain&&space)canopy.fit(world[20],p,max(look.width,look.depth),*space);
+  if(clip==Rain&&space)canopy.fit(world[20],p,scale,max(look.width,look.depth),*space);
   // Three rest-space coordinates survive skinning without another vertex
   // attribute. The unused emission channel stores z centred in a 2 m
   // interval. Its index identifies the cut and fabric.

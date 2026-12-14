@@ -428,8 +428,8 @@ void rainClearance(const Crowd&crowd){
  Mesh m;
  for(int k:{0,1})for(int lod:{0,1,2})for(int i:{0,6,9,16,23,27,31,34}){
   auto&rig=crowd.people[k];
-  for(int j=0;j<20;j++){
-   float angle=(j-10)*.0785f;
+  for(int j=0;j<24;j++){
+   float angle=2*PI*j/24.f;
    auto axis=vec3(sin(angle),0,cos(angle));
    float t=i*.14159f+j*.059f;
    anatomy::CanopySpace target=[&](vec3 p,vec3 rim,float width){

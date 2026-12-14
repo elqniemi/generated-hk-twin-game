@@ -181,12 +181,34 @@ void wardrobe(const Crowd&crowd){
      require(a.pos==c.pos,"closure changed wearer");
     }
    }
-   auto start=open.v.size()-rig.mesh[lod][Cycle::Umbrella].samples.size();
+   auto&cloth=rig.mesh[lod][Cycle::Umbrella].samples;
+   auto start=open.v.size()-cloth.size();
+   // Interpolate the centres of the two grip rings. The shaft may
+   // rotate in the hand, but the centre of the palm must not move.
+   auto wrist=[&](const Mesh&m){
+    vec3 lo(0),hi(0);
+    int left=0,right=0;
+    for(size_t j=0;j<cloth.size();j++){
+     float y=cloth[j].p.y;
+     if(abs(y+.091f)<.001f){lo+=m.v[start+j].pos;left++;}
+     if(abs(y-.078f)<.001f){hi+=m.v[start+j].pos;right++;}
+    }
+    require(left>1&&right>1,"umbrella handle missing");
+    return mix(lo/float(left),hi/float(right),.091f/.169f);
+   };
+   require(distance(wrist(open),wrist(closed))<.0003f,"umbrella pivot left the handle");
+   vec3 face(0);
+   int samples=0;
+   for(size_t j=0;j<body.size();j++)if(body[j].slot==Cycle::Skin&&body[j].a==4){
+    face+=closed.v[j].pos;samples++;
+   }
+   require(samples>0,"head missing");
+   face/=float(samples);
    float width=0,fold=0;
    for(size_t i=start;i<open.v.size();i++){
     auto&a=open.v[i];auto&c=closed.v[i];
-    if(a.uv.y<.147f)require(distance(a.pos,c.pos)<.011f,"canopy pivot left the handle");
     if((a.color>>24)!=Cycle::Canopy)continue;
+    require(distance(face,c.pos)>.139f,"folded cloth struck the carrier's face");
     for(size_t j=start;j<i;j++){
      if((open.v[j].color>>24)!=Cycle::Canopy)continue;
      width=max(width,dist(a.pos,open.v[j].pos));

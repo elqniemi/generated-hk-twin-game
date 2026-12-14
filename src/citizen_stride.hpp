@@ -10,7 +10,7 @@ using CanopySpace=std::function<float(vec3 carrier,vec3 rim,float radius)>;
 struct Umbrella {
  static constexpr float rimHeight=.694f,radius=.568f;
  float open=1.f,fold=0.f;
- void fit(mat4x3&shaft,vec3 p,float width,const CanopySpace&space){
+ void fit(mat4x3&shaft,vec3 p,const mat3&frame,float width,const CanopySpace&space){
   vec3 rim=p+shaft[3]+shaft[1]*rimHeight;
   width*=radius;
   float target=space(p,rim,width);
@@ -18,13 +18,22 @@ struct Umbrella {
   // Reserve its lateral sweep before applying the spoke deformation.
   float sweep=.395f*length(horiz(shaft[1]))/width;
   open=clamp(target-sweep*(1.f-smoothstep(.246f,.556f,target)),.042f,1.f);
-  fold=1.f-smoothstep(.082f,.361f,open);
-  if(open<.26f){
-   // Draw the closed umbrella back towards the carrier, rotating at
-   // the hand. This also keeps passing ferrules separated.
-   auto axis=unit(cross(shaft[1],-horiz(shaft[3])),X);
-   float angle=.102f*(1.f-smoothstep(.043f,.26f,open));
-   pivot(shaft,shaft[3],mat3(rotate(mat4(1),angle,axis)));
+  fold=1.f-smoothstep(.046f,.267f,open);
+  if(open<.49f){
+   // Move the canopy to the hand's side as it closes. Keep the runner
+   // beside the face on a line from the grip towards the upper arm.
+   vec3 side=unit(frame[0])*.272f+unit(frame[2])*.181f;
+   vec3 carry=unit(Y+(side-horiz(shaft[3]))/.65f);
+   auto before=unit(shaft[1]);
+   auto axis=cross(before,carry);
+   float angle=float(atan2(length(axis),dot(before,carry)))*(1.f-smoothstep(.13f,.49f,open));
+   pivot(shaft,shaft[3],mat3(rotate(mat4(1),angle,unit(axis,X))));
+   if(open>.042f){
+    // A passing elbow can still move a partially folded panel towards
+    // the neighbour. Limit the width at its new height once more.
+    vec3 carried=p+shaft[3]+shaft[1]*(rimHeight-.394f*fold);
+    open=clamp(space(p,carried,width)-.013f,.042f,open);
+   }
   }
  }
  void shape(vec3&pos,vec3&normal)const{

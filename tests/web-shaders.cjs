@@ -7,7 +7,7 @@ const data=join(__dirname,'..','data')
 const shader=file=>readFileSync(join(data,file),'utf8')+'\n'
 const version='#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;precision highp sampler3D;precision highp sampler2DShadow;\n'
 const programs=readdirSync(join(data,'shaders')).filter(s=>s.endsWith('.frag')).map(name=>{
- const vs=/^(lite|world|cafe|cafe_depth)\./.test(name)?'world.vert':/^(rain|ui|solar)\./.test(name)?name.replace('.frag','.vert'):'full.vert'
+ const vs=/^(lite|world|ozone|cafe|cafe_depth)\./.test(name)?'world.vert':/^(rain|ui|solar)\./.test(name)?name.replace('.frag','.vert'):'full.vert'
  let extra='const float cameraFar=12800.;\n'
  if(!['ui.frag','solar.frag'].includes(name))extra+=shader('shaders/common.glsl')
  if(name==='lite.frag')extra+='#define TRAIL_LITE\n'

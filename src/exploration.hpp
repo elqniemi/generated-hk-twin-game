@@ -42,6 +42,7 @@ struct Explore{
  int lens=0;
  bool walking=false;
  bool automaticDoors=true;
+ int lobbyWeather=5;
  float view=66,bob=1;
  bool reload=true;
  int navigationLayer=-100;
@@ -82,13 +83,28 @@ struct Explore{
   // Parked vehicles stay on their street during a train ride or fast travel.
   // Calling the car elsewhere moves this same instance.
   if(!keepVehicle&&!drive.parked){drive.clear();roadflow::clearPlayer();}
-  selectedDoor={};
+  selectedDoor={};city.ozoneBar.guest={};
   gondola={};skyline.wheel.inside=-1;guest={};crossing={};rooms.reset();guide={};ui.journey={};rail.riding=-1;rail.express=false;
   chosen={};arrival=-1;player.flying=false;reload=true;
  }
  void home(){
   reset();player.place(db.floorPoint({549.8f,0,-104}),3.f);
   player.pitch=.089f;rail.clock=r.time=68.38f;publishTraffic();
+ }
+ bool lowerLift()const{
+  return player.mode==-1&&!player.flying&&dist(player.p,ozone::origin)<68.f&&distance(player.p,ozone::street())<3.12f;
+ }
+ void visitOzone(bool street=false,bool transfer=false){
+  city.ozoneBar.guest.rise(player);
+  reset();
+  if(street){
+   player.place(ozone::street(),ozone::streetYaw());
+   if(transfer){r.weather=lobbyWeather;player.yaw+=PI;}
+  }else{
+   lobbyWeather=r.weather;r.weather=0;
+   player.place(ozone::arrival(),ozone::yaw());player.pitch=-.042f;
+  }
+  if(transfer){sound.tone=1;ui.notify(street?"ICC    /    West Kowloon":"Ozone    /    The Ritz-Carlton    ·    Level 118");}
  }
  void visitPlace(int index){visitPlace(places.at(index));}
  void visitPlace(const Place&t){
@@ -148,6 +164,7 @@ struct Explore{
  bool visitBuilding(bool outside,bool allowStreetRoom=true){
   auto&dir=ui.directory;auto*row=dir.current();if(!row)return false;
   auto&v=*row;
+  if(v.id==ozone::tower){visitOzone(outside);return true;}
   auto blocks=db.blocks.load(v.tile);
   if(v.part>=blocks.size()||blocks[v.part].id!=v.id)return false;
   auto&f=blocks[v.part];
@@ -303,6 +320,10 @@ struct Explore{
   coach({},0.f);boardGuide();
  }
  void sit(){
+  if(ozone::inside(player.p)&&!player.flying){
+   if(!city.ozoneBar.guest.sit(player))ui.notify("Stand beside an empty stool or sofa");
+   return;
+  }
   if(surfaceRide.ship()){
    if(!surfaceRide.seat(player))ui.notify("Stand beside an empty seat on the passenger deck");
    return;
@@ -490,6 +511,7 @@ struct Explore{
   sound.tone=1;
  }
  bool takeCar(bool recover=false){
+  if(ozone::inside(player.p)){ui.notify("Take the lift to street level first");return false;}
   if(surfaceActive()){ui.notify("Leave the service before calling your car");return false;}
   discover();
   if(!profile.discovered){ui.notify("Visit the racing car inside Macchina in Wan Chai");return false;}
@@ -517,6 +539,17 @@ struct Explore{
   if(surfaceRide.active){leaveSurface();return;}
   if(surfaceDriver.active){if(!surfaceDriver.toggleDoors())ui.notify("Stop at a route stop before opening the doors");return;}
   if(drive.active){park();return;}
+  if(player.mode==-1&&!player.flying&&!riding()&&!rooms.active()&&!gondola.aboard()){
+   if(lowerLift()){visitOzone(false,true);return;}
+   if(ozone::inside(player.p)){
+    if(ozone::atLift(player.p))visitOzone(true,true);
+    else{
+     auto message=city.ozoneBar.guest.use(player,r.time);
+     if(!message.empty())ui.notify(message);
+    }
+    return;
+   }
+  }
   if(exhibit()||(!player.flying&&!riding()&&!rooms.active()&&player.mode<0&&drive.near(player.p))){takeCar();return;}
   if(gondola.aboard()){gondola.leave(player,r,rail);publishTraffic();reload=true;return;}
   if(!rooms.active()&&!riding()&&WheelRide::atGate(player)){
@@ -552,7 +585,7 @@ struct Explore{
  void drone(){
   if(surfaceActive()){ui.notify("Leave the vehicle before flying");return;}
   if(drive.active){ui.notify("Park with E before flying");return;}
-  guest.rise(player);
+  guest.rise(player);city.ozoneBar.guest.rise(player);
   if(gondola.aboard()){ui.notify("E    Return to the pier before flying");return;}
   if(rooms.active()||(!player.flying&&city.stores.inside(player.p))){ui.notify("Leave the building to fly");return;}
   if(riding()){ui.notify("Leave the train to fly");return;}
@@ -708,7 +741,8 @@ struct Explore{
   if(drive.active){drive.tick(city,player,in,dt,r.time,presets[r.weather].rain);publishTraffic();return;}
   if(drive.parked)publishTraffic();
   if(gondola.aboard()){gondola.follow(player,r.time);return;}
-  if(guest.seated)guest.tick(player,in,dt);
+  if(city.ozoneBar.guest.seated)city.ozoneBar.guest.tick(player,in,dt);
+  else if(guest.seated)guest.tick(player,in,dt);
   else if(crossing.active()||walkThrough(in)){
    crossing.advance(player,dt);
    if(!crossing.active()&&riding())coach({},0);
@@ -772,6 +806,11 @@ struct Explore{
    auto&line=surfaceRide.line();
    sub=string(surface::mode(line.kind))+"    /    "+line.code+"    ·    "+integer(int(surfaceRide.state.speed*3.6f+.5f))+" km/h";
    prompt=surfaceRide.prompt();
+  }else if(!drive.active&&!player.flying&&!rooms.active()&&!riding()&&ozone::inside(player.p)){
+   sub=string("Ozone    /    Level 118    ·    ")+(ozone::terrace(player.p)?"Terrace":"The Ritz-Carlton");
+   prompt=ozone::atLift(player.p)?"E    Take lift to West Kowloon":city.ozoneBar.guest.prompt(player,r.time);
+  }else if(!drive.active&&!riding()&&!rooms.active()&&lowerLift()){
+   prompt="E    Take lift to Ozone    ·    Level 118";
   }else if(drive.active){
    sub=string("McLaren    /    ")+(drive.view==0?"Chase":drive.view==1?"Cockpit":"Nose");
    if(abs(drive.speed)<2.f)prompt=tunnelDriving()?"C   Camera     R   Recover     No parking in tunnel":"Space   Handbrake     C   Camera     R   Recover     E   Park";

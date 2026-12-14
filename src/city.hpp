@@ -193,6 +193,7 @@ struct City{
  GPU debrisGPU;
  road_tunnels::Scene tunnels;
  macchina::Gallery gallery;FairCourt fair;NightLighting night;
+ ozone::Venue ozoneBar;
  ConcourseMask stationMask;
  retail::Street stores;
  map<Key,std::unique_ptr<Tile>> tiles;
@@ -518,6 +519,7 @@ struct City{
    for(auto&m:stations)groups(m->street);
    glActiveTexture(GL_TEXTURE11);
    for(auto&[i,s]:skyline.landmarks)if(distance(c.eye,clamp(c.eye,s.lo,s.hi))<468){
+    if(s.building==ozone::tower&&ozone::inside(c.eye))continue;
     s.ensure(skyline.models,focusOf(c.eye),quality);
     add(s.lo,s.hi,s.mesh);
    }

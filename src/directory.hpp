@@ -1,6 +1,7 @@
 #pragma once
 #include <optional>
 #include "interiors.hpp"
+#include "ozone_plan.hpp"
 
 // One row per footprint, including parts that share a BuildingID. Tile and
 // ordinal are the identity. The search index is built only when requested.
@@ -116,6 +117,12 @@ struct Directory {
      auto names=normal(v.title);
      if(!v.words.empty())names+="\n"+v.words;
      v.words=std::move(names);
+    }
+    if(f.id==ozone::tower){
+     // Keep the original footprint, serial number and bilingual aliases.
+     v.words+="\nOZONE\nICC\nINTERNATIONALCOMMERCECENTRE\nINTERNATIONALCOMMERCECENTER\nRITZCARLTON\nTHERITZCARLTONHONGKONG\n環球貿易廣場\n香港麗思卡爾頓酒店\n";
+     v.title="環球貿易廣場|Ozone · ICC";
+     v.address="西九龍|The Ritz-Carlton, Hong Kong";
     }
     if(f.id==macchina::block&&dist(v.p,macchina::origin)<55.f){
      Row cafe=v;cafe.cafe=true;cafe.title="中怡大廈  ·  4 號舖|Macchina";

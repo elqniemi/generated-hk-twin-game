@@ -497,14 +497,14 @@ struct Interface:Canvas{
   float base=y+hh-196;
   string title=v.name(),zh="";
   auto pos=v.title.find('|');if(pos!=string::npos)zh=v.title.substr(0,pos);
-  string type=v.cafe?"Café":indoor::useName(v.use);
+  string type=v.id==ozone::tower?"Sky bar":v.cafe?"Café":indoor::useName(v.use);
   text(left+20,base,25,title,paper,cw-194);
   text(left+cw-20,base,15,type,amber,145,1);
   string addr=indoor::english(v.address);
   if(addr==title)addr="";
   text(left+20,base+30,16,zh+(zh.empty()||addr.empty()?"":"   /   ")+addr,muted,cw-44);
   text(left+20,base+61,15,"Building "+to_string(v.id)+"   ·   #"+to_string(d.results[d.selection].idx+1),paper,cw*.50f);
-  string plan=v.cafe?"Photo reconstruction":v.rooms?integer(v.rooms)+" mapped rooms":"Generated rooms";
+  string plan=v.id==ozone::tower?"Level 118 · Terrace":v.cafe?"Photo reconstruction":v.rooms?integer(v.rooms)+" mapped rooms":"Generated rooms";
   text(left+cw-20,base+61,15,plan,v.cafe||v.rooms?mint:muted,cw*.44f,1);
   const auto&station=db.stations.at(db.nearest(v.p));
   auto*match=d.selected();

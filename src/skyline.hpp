@@ -9,6 +9,7 @@
 #include "skyline_sites.hpp"
 #include "skyline_lights.hpp"
 #include "facade_districts.hpp"
+#include "ozone_plan.hpp"
 
 // A photographic shell can end on the roof of another part, or on a pier
 // deck. The survey coordinates stay unchanged. These few lower courses and
@@ -385,6 +386,7 @@ struct Skyline {
   order.reserve(landmarks.size());
   for(auto&entry:landmarks){
    auto&s=entry.second;
+   if(s.building==ozone::tower&&ozone::inside(eye))continue;
    if(pass!=Pass::Full&&(pass==Pass::Nearby)!=nearby(s,anchor))continue;
    float d=distance(clamp(eye,s.lo,s.hi),eye),range=s.range(r.quality);
    if(d>range+200){if(s.lod>=0)s.release();continue;}

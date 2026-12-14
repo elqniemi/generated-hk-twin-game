@@ -468,7 +468,7 @@ struct Build:Layout{
   for(float y:{.48f,.64f})m.bar(p+Y*y,q+Y*y,.114f,.172f,finish);
   m.bar(p+Y*.58f,q+Y*.58f,.149f,.077f,chrome);
  }
- void rail(const Shape&f,vector<Obstruction>*limits){
+ void rail(const Shape&f,vector<Obstruction>*limits=nullptr){
   panels(f,[&](vec3 p,vec3 q,vec3 axis,bool last){
    panel(p,q,axis,f,last);
    if(limits)limits->push_back({p,q,f.layer==Planter?.165f:.055f,f.layer==Planter?.65f:.95f});
@@ -498,7 +498,7 @@ struct Build:Layout{
   for(int j=-4;j<=4;j++)cap(.061f*j,0,.011f,.21f,.035f,{0x656764,METAL});
   cap(0,0,.292f,.015f,.038f,{0x555758,METAL});
  }
- void planting(const Mark&f,vector<Obstruction>*limits){
+ void planting(const Mark&f,vector<Obstruction>*limits=nullptr){
   auto p=seat(f.p);
   auto&m=fixtures.get(p,22);
   float height=clamp(f.type*.25f,1.72f,28.f);

@@ -41,6 +41,9 @@ struct Contact {
 void shingle(){
  for(auto&walk:ferry::pier::approaches()){
   check(harbourWater::Shingle::protectedLanding(walk.stop.berth,1.f),"shingle in docked hull");
+  check(harbourWater::Shingle::protectedLanding(walk.stop.berth+walk.stop.axis*41.7f,.01f),"shingle in berth approach");
+  check(harbourWater::Shingle::protectedLanding(walk.lo-X*6.9f-Z*6.9f,.01f)&&
+        harbourWater::Shingle::protectedLanding(walk.hi+X*6.9f+Z*6.9f,.01f),"shingle at a landing corner");
   for(auto p:walk.line)check(harbourWater::Shingle::protectedLanding(p,1.f),"shingle in ferry walk");
  }
  for(vec3 root:{vec3(818,0,2862),vec3(-14100,0,12220),vec3(-13100,0,3820),vec3(-12483,0,3293)}){

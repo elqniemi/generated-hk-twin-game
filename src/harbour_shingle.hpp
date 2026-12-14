@@ -19,14 +19,10 @@ struct Shingle {
  static bool protectedLanding(vec3 p,float radius){
   for(auto&walk:ferry::pier::approaches()){
    auto&stop=walk.stop;
-   vec3 d=horiz(p-stop.berth);
-   if(len2(d)>sq(115.f+radius))continue;
-   auto&ship=ferry::spec(walk.crossing);
-   if(abs(dot(d,stop.axis))<.5f*ship.length+15.f+radius&&
-      abs(dot(d,out(stop.axis)))<.5f*ship.beam+15.f+radius)return true;
-   if(dist(p,stop.shore)<8.f+radius)return true;
-   for(size_t j=1;j<walk.line.size();j++)
-    if(dist(p,foot(p,walk.line[j-1],walk.line[j]))<3.4f+radius)return true;
+   if(len2(horiz(p-stop.berth))<=sq(42.f+radius))return true;
+   float gap=7.f+radius;
+   if(p.x>=walk.lo.x-gap&&p.x<=walk.hi.x+gap&&
+      p.z>=walk.lo.z-gap&&p.z<=walk.hi.z+gap)return true;
   }
   return false;
  }
@@ -48,10 +44,12 @@ struct Shingle {
  // Keep a rounded shoulder and a flatter fracture face on the larger
  // pieces. Every footprint is sampled before any triangles are emitted.
  void stone(Mesh&m,vec3 p,vec3 n,float radius,float height,u32 id){
-  if(remaining<32||!shore.wet(p))return;
+  bool large=radius>.142f,compact=large&&quality==0;
+  int sides=compact?5:large?6:4;
+  u32 stride=large&&!compact?3:2;
+  int faces=int(2*stride-1)*sides;
+  if(remaining<faces||!shore.wet(p))return;
   RNG rng(id);
-  bool large=radius>.142f;
-  int sides=large?6:4;
   float width=radius*rng.range(.63f,.93f);
   vec3 r=out(n),tint=mix(vec3(.386f,.441f,.422f),vec3(.895f,.812f,.691f),rng.f());
   vec3 foot[6],normal[6];
@@ -66,18 +64,20 @@ struct Shingle {
   };
   auto cap=u32(m.v.size());
   point(p+Y*height,Y,1.f);
-  u32 stride=large?3:2;
   for(int j=0;j<sides;j++){
    auto q=foot[j],d=normal[j];
    point(p+q*.91f-Y*.276f,unit(d-Y*.24f),.51f);
-   point(p+q+Y*(height*rng.range(.02f,.37f)),unit(d+Y*.23f),.717f);
-   if(large)point(p+q*rng.range(.54f,.79f)+Y*(height*rng.range(.68f,.95f)),unit(d*.62f+Y),.931f);
+   // Fast retains the footprint and drops the middle ring, with a
+   // raised shoulder to keep the silhouette rounded at low tide.
+   if(compact)point(p+q*.846f+Y*(height*rng.range(.422f,.717f)),unit(d+Y*.634f),.849f);
+   else point(p+q+Y*(height*rng.range(.02f,.37f)),unit(d+Y*.23f),.717f);
+   if(stride==3)point(p+q*rng.range(.54f,.79f)+Y*(height*rng.range(.68f,.95f)),unit(d*.62f+Y),.931f);
    u32 a=cap+1+j*stride,b=cap+1+((j+1)%sides)*stride;
    for(u32 h=0;h+1<stride;h++)
     m.idx.insert(m.idx.end(),{a+h,b+h,b+h+1,a+h,b+h+1,a+h+1});
    m.idx.insert(m.idx.end(),{a+stride-1,b+stride-1,cap});
   }
-  remaining-=int(2*stride-1)*sides;
+  remaining-=faces;
  }
  int divisions(float len)const{return max(1,int(ceil(len/(quality==0?.79f:.467f))));}
  void reach(Groups&details,Edge a,Edge b){
@@ -104,19 +104,19 @@ struct Shingle {
    float lift=clamp(dot(n,curve),-.146f,.32f);
    float grade=smoothstep(.18f,.61f,mix(a.slope,b.slope,t));
    float scatter=.56f*grain(p,.416f)+.29f*grain(p,1.625f)+.15f*grain(p,3.43f);
-   float width=max(.164f,.12f+(.442f+.91f*grade)*scatter+lift);
+   float width=max(.164f,.12f+(.412f+1.036f*grade)*scatter+lift);
    float h=-.018f+(.074f+.17f*grade)*smoothstep(.187f,.783f,scatter);
    auto base=u32(m.v.size());
-   if(!shore.wet(p+n*.025f)||!shore.wet(p+n*width)){prior=0;continue;}
+   if(!shore.wet(p+n*.009f)||!shore.wet(p+n*width)){prior=0;continue;}
    auto vertex=[&](float x,float y,float tilt,float light){
     auto q=p+n*x+Y*y;
     // Reuse the intertidal terrain finish across the join. The extra
     // shoulder has its own normals but shares the same world grain.
     m.vertex(q,unit(n*tilt+Y),flat(q)*.28f,{vec3(light),GRASS,-1.f});
    };
-   vertex(.012f,-.051f,mix(a.slope,b.slope,t),.63f);
-   vertex(width*.213f,h,.164f,.961f);
-   vertex(width*.567f,h*.571f,.53f,.78f);
+   vertex(.009f,-.018f,-.482f,.63f);
+   vertex(width*.105f+.013f,h,.061f,.981f);
+   vertex(width*.539f,h*.607f,.48f,.78f);
    vertex(width,-.166f,1.13f,.61f);
    if(prior){
     for(u32 i=0;i<3;i++){
@@ -155,7 +155,7 @@ struct Shingle {
    spans+=divisions(dist(edge(m.v[j],m.v[j+1]).p,edge(m.v[j+2],m.v[j+3]).p));
   if(!spans)return;
   remaining=(quality==0?4100:quality==1?9100:19700)-spans*6;
-  density=clamp(remaining/(spans*(quality==0?28.f:quality==1?38.f:47.f)),0.f,1.f);
+  density=clamp(remaining/(spans*(quality==0?19.f:quality==1?38.f:47.f)),0.f,1.f);
   for(size_t j=start;j+3<m.v.size();j+=4){
    if(m.v[j].emit!=-5.f)continue;
    reach(details,edge(m.v[j],m.v[j+1]),edge(m.v[j+2],m.v[j+3]));

@@ -341,7 +341,7 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
  albedo=mix(wall,pane,glass);
  // Keep the window's own light separate from the exterior sunshine.
  vec3 fixture=lamp*lit*(.067+.628*photo*photo+.088*roll);
- radiance=fixture*(1.-day)*glass*(1.-blind*.46);
+ radiance+=fixture*(1.-day)*glass*(1.-blind*.46);
  emit=.026+glass*.034;
  rough=mix(.82,.48,glass);
  // Use the physical casement's grille crop on upper-storey window units.
@@ -371,9 +371,11 @@ void facadeFlats(sampler2D atlas, vec2 st, vec3 n, vec3 v, inout vec3 albedo, in
 // thin bright fins must not flicker or grow thick at skyline distances.
 float facadeStrip(float x,float period,float width,float pixel){
  float d=abs(mod(x+.5*period,period)-.5*period);
- pixel=max(pixel,.0005);
- float cover=clamp(min(min(width,pixel),.5*(pixel+width)-d)/pixel,0.,1.);
- return mix(cover,width/period,smoothstep(period*.55,period*1.15,pixel));
+ pixel=clamp(pixel,.0005,period);
+ float halfSpan=.5*(pixel+width);
+ // At the seam a broad strip can cover the pixel from both sides.
+ float cover=clamp(halfSpan-d,0.,min(width,pixel))+max(halfSpan+d-period,0.);
+ return mix(cover/pixel,width/period,smoothstep(period*.67,period,pixel));
 }
 vec3 towerAccent(float pattern){
  if(pattern<.5)return vec3(1.,.796,.553);
@@ -436,6 +438,94 @@ void towerScreen(vec2 st,vec2 fw,vec3 glass,float band,inout vec3 surface,inout 
  }
 }
 
+// Ray in storey units behind a curtain wall. The near workplane, storage
+// wall and light grid stay put as the viewer crosses a window mullion.
+// Clip every silhouette at the first floor slab or suspended ceiling.
+void officeInterior(vec2 st,vec2 ray,vec2 px,float floorKey,float band,
+                    inout float wall,inout float lamp,inout vec3 signal){
+ float y=fract(st.y),bottom=1.-.33*band;
+ vec2 front=vec2(st.x,y);
+ float stop=abs((ray.y>0.?bottom:0.)-y)/max(.001,abs(ray.y));
+ float depth=min(1.34,stop);
+ vec2 hit=front+ray*depth;
+ float aa=clamp(.004+.67*max(px.x,px.y),.004,.073);
+ float slab=1.-smoothstep(1.31-aa,1.31+aa,stop);
+ if(slab>.002){
+  if(ray.y<0.){
+   // Grazing rays cover many more ceiling tiles than panes. Integrate
+   // the projected pixel along the ray before drawing a narrow LED.
+   float dz=px.y/max(.002,abs(ray.y));
+   vec2 footprint=vec2(px.x+abs(ray.x)*dz,dz)*vec2(1.27,3.19);
+   vec2 panel=vec2(hit.x*1.27,depth*3.19);
+   float grid=max(facadeStrip(panel.x,1.,.017,footprint.x),
+                  facadeStrip(panel.y,1.,.023,footprint.y));
+   float slot=facadeStrip(panel.x-.5,1.,.734,footprint.x)*facadeStrip(panel.y-.5,1.,.302,footprint.y);
+   float led=facadeStrip(panel.x-.5,1.,.696,footprint.x)*facadeStrip(panel.y-.5,1.,.238,footprint.y);
+   float run=facadeStrip(panel.x+floor(floorKey*4.)-2.,3.,2.,footprint.x);
+   float off=smoothstep(.031,.094,depth);
+   lamp=led*run*off*(1.38-.473*depth)*slab;
+   wall=mix(wall,.61-.198*depth-.196*grid-.263*slot*run*off,slab);
+  }else wall=mix(wall,.117+.027*floorKey,slab);
+ }else{
+  // Closed doors, glass partitions and a soft wash from the ceiling.
+  vec2 door=vec2(fract(hit.x*.29+floorKey)-.5,hit.y-.612);
+  float frame=trimBox(door,vec2(.126,.355),aa);
+  float leaf=trimBox(door,vec2(.111,.337),aa);
+  float handle=trimBox(door-vec2(.078,.029),vec2(.009,.051),aa);
+  float inset=trimBox(door+vec2(.0,.143),vec2(.083,.159),aa);
+  float rail=facadeStrip(hit.x,.789,.021,px.x);
+  wall*=.817+.39*(1.-hit.y)-.691*frame+.367*leaf-.208*rail+.151*inset-.417*handle;
+  wall+=.071*exp(-abs(hit.y-.171)*4.);
+ }
+ float dz=.43+.19*floorKey;
+ if(stop<dz||y>bottom)return;
+ vec2 point=front+ray*dz;
+ float desk=bottom-.222;
+ float x=point.x*.724+floorKey;
+ vec2 q=vec2(fract(x)-.5,point.y-desk);
+ float plan=facadeCircuit(vec2(floor(x*.333),floor(st.y)),713u);
+ float member=facadeCircuit(vec2(floor(x),floor(st.y)),733u);
+ float silhouette=0.;
+ if(plan<.589){
+  // Paired workstations with end panels, chair backs and desk-mounted
+  // displays. A cool patch behind the bezel marks an active screen.
+  float left=step(.5,member);
+  vec2 screen=q-vec2(mix(-.178,.138,left),-.139);
+  float monitor=trimBox(screen,vec2(.161,.071),aa);
+  float neck=trimBox(screen-vec2(0.,.103),vec2(.017,.046),aa);
+  float top=trimBox(q,vec2(.412,.016),aa);
+  float legs=trimBox(vec2(abs(q.x)-.383,q.y-.116),vec2(.016,.111),aa);
+  vec2 chair=q-vec2(mix(.213,-.181,left),-.039);
+  float back=trimBox(chair,vec2(.094,.117),aa);
+  float spine=trimBox(chair-vec2(0.,.179),vec2(.02,.079),aa);
+  float endPanel=trimBox(q-vec2(-.443,.019),vec2(.031,.236),aa);
+  float furniture=max(max(top,legs),max(max(neck,monitor),max(back,spine)));
+  silhouette=max(furniture*.813,endPanel*.61);
+  float activeScreen=trimBox(screen,vec2(.149,.061),aa)*step(.733,member);
+  signal=vec3(.021,.068,.129)*activeScreen*(.68+.21*step(.024,screen.y));
+ }else if(plan<.823){
+  // A meeting room has a continuous table, inset plinth and chairs.
+  float top=1.-smoothstep(.012-aa,.012+aa,abs(q.y));
+  float base=trimBox(q-vec2(.0,.118),vec2(.052,.126),aa);
+  vec2 chair=vec2(abs(q.x)-.254,q.y+.013);
+  float back=trimBox(chair,vec2(.097,.154),aa);
+  float neck=trimBox(chair-vec2(.0,.196),vec2(.021,.071),aa);
+  silhouette=max(max(top*.801,base*.579),max(neck,back)*.661);
+ }else{
+  // Vary the height of lockable files. Bronze handles, dark reveals
+  // and a recessed foot distinguish these from the windows in front.
+  float height=.314+.27*floor(member*2.);
+  vec2 locker=vec2(q.x,point.y-bottom+.5*height);
+  float casework=trimBox(locker,vec2(.475,height*.5),aa);
+  float joint=facadeStrip(q.x,.237,.013,px.x);
+  float pulls=facadeStrip(q.x+.059,.237,.027,px.x);
+  pulls*=1.-smoothstep(.041-aa,.041+aa,abs(locker.y));
+  silhouette=casework*(.514+.19*member+.163*joint+.143*pulls);
+ }
+ wall*=1.-silhouette;
+ lamp*=1.-silhouette;
+}
+
 void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 v,
                  float dist, inout vec3 albedo, inout float emit, inout float rough,
                  inout vec3 radiance){
@@ -474,7 +564,7 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
   if(room){
    vec2 ray=vec2(-dot(v,vec3(n.z,0.,-n.x)),v.y)/max(.055,incidence);
    vec2 span=vec2(float(tag&63),float((tag>>6)&63))*.1;
-   radiance=roomRadiance(atlas,st,ray,max(vec2(.1),span),float(tag>>12),environment,fres);
+   radiance+=roomRadiance(atlas,st,ray,max(vec2(.1),span),float(tag>>12),environment,fres);
    emit=0.;
    albedo=vec3(.055,.078,.092);
   }else albedo=mix(albedo,environment,.121+.38*fres);
@@ -495,15 +585,8 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  float blind=1.-smoothstep(-fw.y,fw.y,p.y-suite*.59*step(.38,roll));
  float slat=.88+.093*cos(235.*st.y)*(1.-smoothstep(.002,.024,fw.y));
  float sill=smoothstep(1.-spandrel-fw.y,1.-spandrel+fw.y,p.y);
- // Project the eye ray to a suspended ceiling. Receding light panels and
- // office partitions shift inside the mullions as the player walks past.
- float ceiling=p.y*incidence/max(.06,-v.y);
- float lateral=dot(v,vec3(n.z,0.,-n.x))/incidence;
- float roomX=st.x-lateral*min(ceiling,1.)*1.81;
- float gridLine=abs(fract(ceiling*2.7+.072)-.5);
- float lamp=(1.-smoothstep(.07,.16+fw.y,gridLine))*(1.-smoothstep(.4,.51+fw.x,abs(fract(roomX*.5)-.5)));
- lamp*=smoothstep(.06,.27,-v.y)*(1.-smoothstep(.41,1.02,ceiling))*(1.-smoothstep(.027,.11,fw.y));
- float post=smoothstep(.39,.5+fw.x,abs(fract(roomX*.32)-.5));
+ float post=facadeStrip(st.x+.46,3.,.147,fw.x);
+ float lamp=0.;
  float warm=facadeCircuit(group,27u);
  vec3 light=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
  float reveal=smoothstep(.018,.19+fw.y,p.y)*(1.-smoothstep(.68,.918+fw.y,p.y));
@@ -512,26 +595,25 @@ void facadeGlass(sampler2D atlas, int mat, vec2 st, vec3 position, vec3 n, vec3 
  vec3 mirror=environment*environment*(.134+.225*day+.491*fres);
  mirror*=.713+coating*.693;
  float transom=smoothstep(.31,.43+fw.y,abs(p.x-.5))*.14;
- float wall=.21+.38*reveal-.19*post-.21*transom+.17*roll;
- // Desks, low partitions and workstation silhouettes are deeper than the
- // blind. They pass behind the glass grid with a different parallax speed.
- float resolve=1.-smoothstep(.063,.19,max(fw.x,fw.y));
- if(resolve>.002){
-  vec2 back=vec2(st.x-lateral*1.48,p.y+v.y/max(.22,incidence)*.704);
-  vec2 desk=vec2(fract(back.x*.73+floorKey)-.5,back.y-.69);
-  float monitor=trimBox(desk+vec2(.072,.139),vec2(.137,.069),.016+fw.x);
-  float table=trimBox(desk,vec2(.387,.034),.012+fw.y);
-  float divider=trimBox(desk-vec2(.391,-.123),vec2(.033,.514),.008+fw.x);
-  wall*=1.-resolve*max(divider*.64,max(monitor*.81,table*.6));
+ float wall=max(.043,.21+.38*reveal-.19*post-.21*transom+.17*roll);
+ vec3 signal=vec3(0.);
+ float resolve=1.-smoothstep(.059,.201,max(fw.x,fw.y));
+ if(resolve>.002&&st.y>=256.){
+  float ambient=wall;
+  vec2 ray=vec2(-2.16*dot(v,vec3(n.z,0.,-n.x)),v.y)/max(.047,incidence);
+  officeInterior(st,ray,fw,floorKey,spandrel,wall,lamp,signal);
+  wall=mix(ambient,wall,resolve);
  }
- vec3 insideRoom=light*lit*(wall*(.35+.339*floorKey)+lamp*1.67)*(.94-.83*day);
+ vec3 insideRoom=light*lit*(wall*(.35+.339*floorKey)+lamp*resolve)*(.94-.83*day);
+ insideRoom+=signal*resolve*(.117+.883*lit)*(1.-day);
  insideRoom*=mix(1.,slat*.46,blind)*(1.-fres*.69);
  vec3 base=coating*(.421+.174*roll);
  base=mix(base,mix(tint,light,.59*lit)*slat,blind*.41);
  base=mix(base,tint*.55,sill);
  albedo=mix(tint*.365,base,pane);
- radiance=pane*(insideRoom*(1.-sill)+mirror*(1.-sill*.65)*(1.-.286*blind));
- if(st.y>=256.)towerScreen(st,max(fwidth(st),vec2(.0001)),tint,spandrel,albedo,radiance);
+ vec3 glazing=pane*(insideRoom*(1.-sill)+mirror*(1.-sill*.65)*(1.-.286*blind));
+ if(st.y>=256.)towerScreen(st,max(fwidth(st),vec2(.0001)),tint,spandrel,albedo,glazing);
+ radiance+=glazing;
  emit=.036;
 }
 

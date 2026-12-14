@@ -116,6 +116,25 @@ def masks(areas, nodes, ways):
     mask |= np.where(mask>0, np.where(paths_and_blocks,8,reserved), 0).astype('uint8')
     return mask,transport
 
+# Preserve actual surface observations separately from the route class.
+# The same reference can be a contour walk geometrically and have a
+# specific stone, asphalt or concrete finish. See nature_data.hpp.
+PATH_FINISHES = {
+    'concrete': 1, 'concrete:lanes': 1, 'concrete:plates': 2,
+    'paving_stones': 3, 'paving_stones:30': 3, 'stone': 4, 'rock': 4,
+    'sett': 5, 'cobblestone': 5, 'unhewn_cobblestone': 5,
+    'asphalt': 6, 'earth': 7, 'dirt': 7, 'ground': 7, 'mud': 7,
+    'compacted': 7, 'sand': 7, 'gravel': 8, 'fine_gravel': 8,
+    'pebblestone': 8, 'shingle': 8, 'wood': 9, 'wooden': 9,
+}
+
+def path_finishes(ways):
+    # Split the sorted ID and finish columns so the compact lookup is
+    # directly searchable without allocating a hash node per path.
+    items = sorted((idx, PATH_FINISHES[t['surface']]) for idx,_,t in ways
+                   if t.get('highway') in TRAILS and t.get('surface') in PATH_FINISHES)
+    return np.asarray([idx for idx,_ in items],dtype='<u4').tobytes()+bytes(v for _,v in items)
+
 def compile_map():
     areas,nodes,ways = observations()
     mask,transport = masks(areas,nodes,ways)
@@ -247,9 +266,31 @@ def compile_map():
     cover = sorted({idx for idx,_,tag in areas if idx in parks and LAND.get(tag)})
     tiles[-32768,-32765] = np.asarray(cover,dtype='<u4').tobytes()
     tiles[-32768,-32768] = b''.join(struct.pack('<IB',idx,kind) for idx,kind in sorted(main.items()))
+    tiles[-32768,-32764] = path_finishes(ways)
     print('Steps, beacons, rocks, posts, signs',counts,flush=True)
     pack('data/nature.hk.tmp',tiles)
     Path('data/nature.hk.tmp').replace('data/nature.hk')
 
+def update_finishes():
+    # Keep every terrain and route record of an existing release intact.
+    # A full rebuild would also apply any local changes to the input DEM.
+    import zlib
+    source = Path('data/nature.hk').read_bytes()
+    tiles = {}
+    for j in range(struct.unpack_from('<I',source)[0]):
+        x,z,start,size,raw = struct.unpack_from('<hhIII',source,4+16*j)
+        tile = zlib.decompress(source[start:start+size])
+        if len(tile)!=raw:
+            raise ValueError(f'Corrupt nature tile {(x,z)}')
+        tiles[x,z] = tile
+    tiles[-32768,-32764] = path_finishes(observations()[2])
+    pack('data/nature.hk',tiles)
+
 if __name__ == '__main__':
-    compile_map()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--finishes', action='store_true', help='Refresh only mapped path finishes')
+    if parser.parse_args().finishes:
+        update_finishes()
+    else:
+        compile_map()

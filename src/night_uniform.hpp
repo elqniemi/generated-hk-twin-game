@@ -145,7 +145,7 @@ inline void tailor(Mesh&m,size_t start){
 struct Portrait {
  int w=0,h=0,channels=0;
  std::unique_ptr<stbi_uc,decltype(&stbi_image_free)> pixels{
-  stbi_load("raw/one-frame/plates/clerk.png",&w,&h,&channels,3),stbi_image_free};
+  stbi_load("art/film/clerk.jpg",&w,&h,&channels,3),stbi_image_free};
  vec3 pixel(vec2 uv)const{
   vec2 p=clamp(uv*vec2(w-1,h-1),vec2(0),vec2(w-2,h-2));
   auto sample=[&](int i,int j){

@@ -144,6 +144,11 @@ inline vector<Feature> load(Key k){
  auto ways=db.streets.load(k);
  vector<Feature> result;result.reserve(ways.size());
  auto append=[&](Feature&f){
+  // These two layer-2 footways duplicate the surveyed upper links
+  // between Pier 7 and the clock arcade. Their inferred 6.1 m deck
+  // cut through the promenade at head height. Keep the 3DPN flights,
+  // ramps and covered bridge instead, including their measured levels.
+  if((f.id==1481059303u||f.id==1481059305u)&&f.k==2&&f.sub==8&&(f.flags&32))return;
   if(auto p=plan(f);p&&p->replace)f.p=p->path;
   if(!f.p.empty())result.push_back(std::move(f));
  };

@@ -35,6 +35,7 @@ void contacts(){
   auto ways=highways::load(tile);quays::Strip bank;bank.load(tile);bank.filter(ways);
   for(auto&f:ways){
    if(f.k!=2||(f.flags&96)!=32)continue;
+   require(f.id!=1481059303u&&f.id!=1481059305u,"duplicate deck at Central Ferry Pier");
    bool loaded=false;
    bearings::survey().each({f.id,f.b,bearings::Road},[&](const bearings::Pier&post){
     if(!loaded){m.clear();Surface::road(m,f,0);loaded=true;}

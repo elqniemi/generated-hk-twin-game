@@ -17,6 +17,11 @@ GALLERY = ROOT/'web'/'walks'
 OUTPUT = ROOT/'dist'/'Harbour-Walks.html'
 NATIVE = ROOT/'src'/'scene_list.inc'
 
+# Played in screen order. The local film player uses these same scene
+# identifiers and time offsets for its chapter buttons and guide links.
+FILM_STOPS = dict(minibus=0, seven=5, street=28, nathan=33, tram=43, flight=49,
+                  island=56, arcade=63, gate=72, sailing=80, star=86, wake=115)
+
 # id, district filter, name, Traditional Chinese, subtitle, launcher query, directions.
 SCENES = [
     ('harbour','Harbour','Victoria Harbour','維多利亞港','Blue hour',
@@ -204,6 +209,9 @@ def render(hosted=False):
         pictures.append(f'<script>installPhoto({i},"{image}")</script>')
         cards.append(item)
     template = (ROOT/'web/walks.html').read_text(encoding='utf-8')
+    reel = ','.join(f"{key}:'{t//60}:{t%60:02d}'" for key,t in FILM_STOPS.items())
+    template = template.replace('@style@',(ROOT/'web/guide.css').read_text(encoding='utf-8'))
+    template = template.replace('@reel@','{'+reel+'}')
     if hosted:
         template = template.replace(' Keep this guide beside <b>Harbour.html</b> for offline play.', '')
     template = template.replace('@launcher@','./' if hosted else 'Harbour.html')

@@ -18,6 +18,32 @@ inline bool onBoard(){return shot==Shot::Portrait||shot==Shot::Reverse;}
 
 inline void camera(Camera&,const mat4&);
 
+// A reflection travels across the spectacles as the clerk looks up. Work
+// in the till display's local axes. The luminous rows are below the focus
+// plane of the camera, so integrate them as soft bands at the size of the
+// physical screen and scanner in shop_counter.hpp.
+inline vec4 counterLight(vec3 p,vec3 ray){
+ if(ray.z<=.01f)return {};
+ vec2 s=vec2(p-ray*(p.z/ray.z));
+ auto edge=[](float d,float extent,float spread){
+  return 1.f-smoothstep(extent-spread,extent+spread,abs(d));
+ };
+ float screen=edge(s.x,.166f,.016f)*edge(s.y,.1055f,.014f);
+ float row=edge(s.y-.029f,.008f,.016f)*edge(s.x,.144f,.023f)+
+           edge(s.y+.027f,.012f,.02f)*edge(s.x,.127f,.031f);
+ float top=edge(s.y-.081f,.018f,.015f);
+ float rule=edge(s.y-.059f,.003f,.013f);
+ vec3 panel=mix(vec3(.18f,.61f,.59f),vec3(.76f,.99f,.861f),clamp(row+.35f*top,0.f,1.f));
+ panel=mix(panel,vec3(.92f,.473f,.178f),.68f*rule);
+ if(screen>.001f)return {panel,screen*(.076f+.16f*row+.041f*top+.053f*rule)};
+ if(ray.y<-.01f){
+  auto q=p-ray*((p.y+.22f)/ray.y);
+  float band=edge(q.x-.36f,.0855f,.021f)*edge(q.z-.077f,.006f,.015f);
+  if(band>.001f)return {.98f,.344f,.157f,.192f*band};
+ }
+ return {};
+}
+
 // Follow the three pictures from left to right with the irises. The face
 // is skinned normally. Only the lids, cheeks and small muscles around the
 // lips move relative to the head during the recognition shot.
@@ -88,9 +114,13 @@ inline void glance(const recognition::Actor&actor,const retail::FixtureMesh&coun
  recognition::fringe(m,actor.wisps,cam,worldHead);
  // Fit low-iron prescription lenses to the rims. The register and
  // backstock light reflect across them at different grazing angles.
+ const auto screen=counter.at(counter.tillX(),1.211f,counter.front-.406f);
  for(float side:{-1.f,1.f}){
-  constexpr int facets=64,rings=16;
+  constexpr int facets=160,rings=52;
+  const u32 stride=1+facets*rings;
   u32 center=u32(m.v.size());
+  vector<vec4> reflections;
+  reflections.reserve(stride);
   for(int ring=0;ring<=rings;ring++)for(int k=0;k<(ring?facets:1);k++){
    float a=2*PI*k/facets,radius=float(ring)/rings;
    float u=radius*sign(cos(a))*pow(abs(cos(a)),.67f);
@@ -100,13 +130,26 @@ inline void glance(const recognition::Actor&actor,const retail::FixtureMesh&coun
    vec3 normal=unit(axes*vec3(6.244f*x+.126f*u,.182f*v,1.f));
    auto world=counter.attendant()+basis*(head*vec4(p,1));
    auto ray=reflect(unit(world-cam.eye),normal);
+   reflections.push_back(counterLight(transpose(basis)*(world-screen),transpose(basis)*ray));
    float reflection=.63f*exp(-sq((ray.y+.34f)/.067f))+.89f*exp(-sq((ray.y-.267f)/.029f));
    auto tint=vec3(.096f,.16f,.143f)+vec3(.68f,.83f,.77f)*reflection;
    m.vertex(world,normal,{u,v},{tint,47,1.f});
   }
-  for(int k=0;k<facets;k++)for(int ring=0;ring<rings;ring++){
-   u32 a=center+1+ring*facets+k,b=center+1+ring*facets+(k+1)%facets;
-   if(!ring)m.transparent.insert(m.transparent.end(),{center,a,b});
+  // Use the ordinary soft decal falloff to blend a second, weak specular
+  // image. Unlike the public glass material, this has no water or sky.
+  m.v.reserve(m.v.size()+stride);
+  for(u32 j=0;j<stride;j++){
+   auto q=reflections[j];
+   // Invert the smoothstep used by the radial decal, whose peak is .52.
+   float t=.5f-sin(asin(1.f-2.f*clamp(q.w/.52f,0.f,1.f))/3.f);
+   auto v=m.v[center+j];
+   v.uv={.5f,.5f+.5f*sqrt(.93f*(1.f-t))};
+   v.emit=0.f;v.color=Paint(vec3(q),SHADOW).pack();
+   m.v.push_back(v);
+  }
+  for(u32 base:{center,center+stride})for(int k=0;k<facets;k++)for(int ring=0;ring<rings;ring++){
+   u32 a=base+1+ring*facets+k,b=base+1+ring*facets+(k+1)%facets;
+   if(!ring)m.transparent.insert(m.transparent.end(),{base,a,b});
    else m.transparent.insert(m.transparent.end(),{a-facets,a,b,b,b-facets,a-facets});
   }
  }

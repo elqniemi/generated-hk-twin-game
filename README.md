@@ -12,6 +12,8 @@ Take the [Star Ferry](docs/surface_transit.md#ferries) with **Y → 5**, choose 
 
 Open **Harbour-Walks.html** beside the offline browser game. Start over Victoria Harbour at blue hour, ride the upper deck on Nathan Road or walk from the cool streetlights to Lan Kwai Fong. In a native build, use `--scenes` to list the same 33 starts or try `--scene uphill`. The [lighting and performance notes](docs/realism.md) explain the quality settings and measured limits.
 
+For the offline collection, extract **Harbour-Collection.zip** into one folder. Open **One-Frame-Ahead.html** to watch the original two-minute film or the separate gameplay walk. **Explore this scene** takes you to the matching location in the guide. The Film tab selects warm 35 mm. Open **Star-Ferry-Comparison.html** to compare Fast, High and Ultra as the ferry leaves Central.
+
 ![Twenty views captured from the game](data/places.jpg)
 
 Press **P** to visit the four places featured in the [30-second promo](docs/promo.md). Look up at the screens in [Lan Kwai Fong](docs/lkf.md), cross the forecourt at [Times Square](docs/times_square.md), follow the lanterns down [Temple Street](docs/temple_street.md) or head up to the courts at [Choi Hung Estate](docs/choi_hung.md).
@@ -39,6 +41,7 @@ Extract the entire Windows package, then open `Harbour.exe` inside the extracted
 
 - Move with the left stick and swipe the scene with your other thumb to look. Push past the rim to sprint and farther to boost. Tap **Jump** or hold **Slide** while sprinting.
 - The gold button changes as you approach doors, train platforms and the McLaren at Macchina. Tap **…** for walking pace, camera modes, drone flight, floor controls and transit.
+- Aboard a ferry, tap **Rail**, **Wake** or **Deck** to move between views. Tap **Speed up** to advance the timetable. On a rainy bus or tram, **… → Focus rain** moves focus to the drops on High and Ultra.
 - In the car, steer with the stick, hold **Gas** to accelerate and hold **Brake** through a stop to reverse. Tap the camera icon to change view. In drone mode, hold **Rise** or **Down** and tap **Land** to return.
 - Tap the folded map or train icon to search in English or Chinese. Drag to pan, pinch to zoom, then use **Guide** for directions or **Go** for fast travel. The back arrow returns to the previous screen.
 
@@ -156,6 +159,8 @@ For other buildings, approach the façade. Face it and press E. Exit via the mar
 A place selects an atmosphere and a camera position. For exact coordinates, use `--ground X Z YAW PITCH` or `--at X Y Z YAW PITCH`. The game uses metres east, up and south relative to the Hong Kong 1980 grid at 835000 E, 820000 N. Angles are in radians. A seed fixes the generated details for a given data snapshot. Use the same view, time, weather and quality for a visual comparison. Rendering can vary across drivers.
 
 On a high-density display, try **Esc → Auto 30** or append `?quality=3&scale=auto` to the browser address. **Scale** selects a fixed resolution while keeping the detail of the chosen preset. The map and interface remain at the full game window resolution. Use Fast if the scene is still slow.
+
+[One Frame Ahead](docs/one_frame.md) documents the 720p24 story, stereo score and local player. The [gameplay walk](docs/walks.md#record-the-walk) covers the street, shop, stairs, escalator, ferry and Ozone at 1080p30. The [departure comparison](docs/realism.md#reproduce-the-checks) uses 18 matched captures. Once those files and the browser edition are in `dist`, run `python3 tools/package-collection.py` to build the complete local archive.
 
 See [camera, temporal sampling and recording](docs/rendering.md) for still and stereo movie commands. The [five-minute film guide](docs/film.md) reproduces the 1080p24 showcase from control tracks and an original score.
 

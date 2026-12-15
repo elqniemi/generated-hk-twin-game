@@ -114,10 +114,6 @@ void webFrame(void*p){
   if(width>0&&height>0&&(width!=game.r.sw||height!=game.r.sh))glfwSetWindowSize(game.win,width,height);
   if(EM_ASM_INT({const p=Module['lockReleased'];Module['lockReleased']=0;return p|0;})&&game.ui.panel==PLAY)
    game.panel(MENU);
-  // The launcher yields for an animation frame after start(). That wait
-  // belongs to loading. Even 100 ms moves the Nathan Road bus over a metre
-  // before the passenger gets to see the requested point on the route.
-  if(!game.frame)game.last=glfwGetTime();
   game.render();
   static int previousService=-1;
   int moving=game.player.mode==-3&&hillside::underfoot(game.player.p)?game.player.conveyor.number:0;

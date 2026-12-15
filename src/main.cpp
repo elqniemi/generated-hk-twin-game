@@ -935,6 +935,12 @@ struct Harbour: Explore {
  }
  void render(){
   double now=glfwGetTime();float delta=clamp(float(now-last),0.f,.18f);last=now;
+#ifdef __EMSCRIPTEN__
+  // Both the animation frame after start() and the browser's first
+  // compilation of this function belong to loading. A pair of adjacent
+  // clock reads can still be several physics steps apart at this point.
+  if(!frame)delta=0;
+#endif
   fpsFrames++;
   if(now-lastFPS>.55){ui.fps=fpsFrames/(now-lastFPS);fpsFrames=0;lastFPS=now;}
   int w,h,ww,hh;glfwGetFramebufferSize(win,&w,&h);glfwGetWindowSize(win,&ww,&hh);

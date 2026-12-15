@@ -73,6 +73,7 @@ With Playwright Core on the Node module path and `CHROMIUM` pointing to an insta
 
 ```sh
 node tests/web-shaders.cjs
+node tests/web-first-frame.cjs dist/Harbour.html
 node tests/web-departure.cjs dist/Star-Ferry-Comparison.html
 node tests/web-ferry-frames.cjs dist/Harbour.html raw/check-ferry
 node tests/web-walks.cjs dist/Harbour-Walks.html raw/check-walks
@@ -81,5 +82,7 @@ node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings both
 node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings touch
 node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings bus
 ```
+
+The first-frame check boards the number 2 on Nathan Road three times. It samples the camera position and simulation time sent to WebGL with the real clock, a zero-delay launch and a delayed launch. The last case adds 150 ms between launcher frames and a 42 ms pause during the first draw. Both can occur before a passenger sees the street. All three views must start at exactly the same point. Once the first frame is presented, the simulation resumes at 120 physics steps per second of game time.
 
 The development host used Mesa llvmpipe for the native captures and software WebGL in Chromium. They exercise the shader paths, camera, inputs, scene loading and image output. They cannot establish a frame rate on a particular discrete GPU or a phone's thermal limits.

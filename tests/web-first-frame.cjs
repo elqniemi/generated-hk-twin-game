@@ -1,5 +1,5 @@
-// The last animation-frame yield before first presentation must not move
-// the passenger. Compare the actual WebGL uniforms after two loading gaps.
+// Neither the last animation-frame yield nor lazy compilation of the first
+// draw can move the passenger. Compare the actual WebGL uniforms.
 // node tests/web-first-frame.cjs dist/Harbour.html
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
@@ -35,21 +35,25 @@ async function arrival(browser,delay){
    }
    const alive=Module.graphicsAlive,show=Module.showGame
    // Only the two launcher callbacks use a controlled clock. The same
-   // Wasm code still places, simulates and draws the bus in both runs.
-   Module.graphicsAlive=function(step){
+   // Wasm code still places, simulates and draws the bus in every run.
+   if(delay!==null)Module.graphicsAlive=function(step){
     if(step===stages.length-2){
      const t=performance.now()
      Object.defineProperty(performance,'now',{configurable:true,value:()=>t})
     }
     if(step===stages.length-1){
      const t=performance.now()+delay
-     Object.defineProperty(performance,'now',{configurable:true,value:()=>t})
+     // Even two consecutive clock reads can straddle cold compilation.
+     // Bound the extra time so clocks inside later setup stay realistic.
+     let reads=0
+     const now=()=>t+(delay>0&&reads++>0?42:0)
+     Object.defineProperty(performance,'now',{configurable:true,value:now})
      shot.adjusted=true
     }
     return alive.call(this,step)
    }
    Module.showGame=function(){
-    delete performance.now
+    if(delay!==null)delete performance.now
     show.call(this)
     window.firstView={...shot,service:document.body.dataset.service,error:Module.ctx.getError()}
    }
@@ -58,20 +62,22 @@ async function arrival(browser,delay){
   await page.waitForFunction(()=>window.firstView||window.failed)
   const result=await page.evaluate(()=>window.firstView)
   assert.deepEqual(errors,[])
-  assert.equal(result?.adjusted,true)
+  if(delay!==null)assert.equal(result?.adjusted,true)
   assert.equal(result?.service,'bus-2-2')
   assert.equal(result?.error,0)
   assert.ok(Number.isFinite(result.time)&&result.eye?.length===3&&result.eye.every(Number.isFinite))
-  console.log(delay+' ms at launch',result.time,result.eye)
-  return result
+  console.log(delay===null?'Real clock':delay+' ms at launch',result.time,result.eye)
+  return {time:result.time,eye:result.eye}
  }finally{await page.close()}
 }
 async function test(){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
   args:['--enable-unsafe-swiftshader','--disable-dev-shm-usage','--enable-webgl']})
  try{
+  const live=await arrival(browser,null)
   const a=await arrival(browser,0),b=await arrival(browser,150)
   assert.deepEqual(b,a,'The bus advanced while the launcher was still open')
+  assert.deepEqual(live,a,'The first real-time frame moved during startup')
  }finally{await browser.close()}
 }
 test().catch(error=>{console.error(error);process.exitCode=1})

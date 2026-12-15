@@ -138,6 +138,20 @@ struct Passenger {
   auto tint=colour(l.kind);
   bool stopped=state.stop>=0;
   auto&next=l.stops[j];
+  if(c.touch&&ship()){
+   // Clear the top-right touch controls and the district label. Keep
+   // timing and the vessel name together when the viewport rotates.
+   x=252;y=c.h>c.w?322.f:102.f;
+   c.round(x,y,390,80,8,ink,.91f);
+   c.text(x+15,y+22,19,next.name,paper,233);
+   c.text(x+375,y+22,16,(stopped?"Departs in ":"")+duration(state.remaining),paper,120,1);
+   c.text(x+15,y+49,16,vessel().name,tint,307);
+   if(express)c.text(x+375,y+49,17,"×"+to_string(int(round(rate()))),amber,54,1);
+   c.rect(x+15,y+65,360,3,0x40525e);
+   c.rect(x+15,y+65,360*state.s/l.length,3,tint);
+   c.dot({x+15+360*state.s/l.length,y+66.5f},4.6f,tint);
+   return;
+  }
   c.round(x,y,321,131,9,ink,.94f);
   c.text(x+17,y+20,13,l.code+"    →    "+direction(l),tint,245);
   if(express)c.text(x+302,y+20,14,"×"+to_string(int(round(rate()))),amber,42,1);

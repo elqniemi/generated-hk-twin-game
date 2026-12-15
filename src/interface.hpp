@@ -552,7 +552,7 @@ struct Interface:Canvas{
   text(x,y+usable/1.59f+89,15,"Arrow keys to select    /    Enter to visit    /    Esc to return",muted);
   text(x+usable,y+usable/1.59f+89,15,"Seed  "+to_string(seed),amber,185,1);
  }
- void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,cameraMode::Filter filter,bool operatorView=false,bool passenger=false,string escalator={}){
+ void menu(int quality,int weather,bool mutedAudio,int viewMode,float fov,float bob,bool drone,float ratio,bool autoScale,bool automaticDoors,cameraMode::Filter filter,bool operatorView=false,bool passenger=false,string escalator={},bool ferry=false){
   rect(0,0,w,h,0x06121c,.76f);
   float x=w*.5f-391,y=h*.5f-294;
   round(x,y,782,588,13,0x101e29,.98f);rect(x+27,y+87,728,1,0x405057);
@@ -560,7 +560,7 @@ struct Interface:Canvas{
   if(button(x+356,y+25,106,40,"Transit   Y"))action=OPENSURFACE;
   if(button(x+474,y+25,141,40,driving?"Park the car":"City map"))action=driving?CALLCAR:OPENATLAS;
   if(button(x+627,y+25,127,40,"Resume",true))action=RESUME;
-  text(x+28,y+119,16,operatorView?"DRIVING A SERVICE":passenger?"ON BOARD":driving?"McLAREN":"EXPLORATION",amber);
+  text(x+28,y+119,16,operatorView?"DRIVING A SERVICE":ferry?"ON THE FERRY":passenger?"ON BOARD":driving?"McLAREN":"EXPLORATION",amber);
   static vector<pair<string,string>> keys={{"WASD / Mouse","Move / Look"},{"1 / Shift / Q","Walk toggle / Sprint / Boost"},{"Space","Jump"},{"Ctrl or C","Crouch or slide at speed"},{"E","Doors, boarding and lifts"},{"M / K / P / L","Map / MTR / Places / Shops"},{"I / G / J","Floor plan / Guide / Cancel"},{"Z / O","Minimap zoom / Orientation"},{"T","Wait for service / Speed up ride"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone / Camera mode"},{"[   ]   or wheel","Adjust FOV"},{"X / PgUp / PgDn","Sit or stand / Change floor"},{"R / U","Return to street / Call car"}};
   static vector<pair<string,string>> carKeys={{"W / S","Throttle / Brake or reverse"},{"A / D","Steer left / right"},{"Space","Handbrake"},{"C","Chase / Cockpit / Nose"},{"Mouse","Look around"},{"E / U","Park and exit"},{"R","Recover on a clear lane"},{"M / K","City map / Rail network"},{"J","End route"},{"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"H / F3","Hide HUD / Performance"},{"F / B","Drone (park first) / Lens"},{"[   ]   or wheel","Adjust FOV"},{"N","Toggle sound"}};
   static const vector<pair<string,string>> operatorKeys={
@@ -576,8 +576,16 @@ struct Interface:Canvas{
    {"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},{"N","Toggle sound"},
    {"H / F3","Hide HUD / Performance"},{"B","Camera mode"},
    {"2","Land transit / Rain focus"}};
+  static const vector<pair<string,string>> ferryKeys={
+   {"WASD / Mouse","Move on deck / Look"},{"1 / Shift","Walk toggle / Sprint"},
+   {"C","Deck / Rail / Wake"},{"X","Sit or stand on deck"},
+   {"T","Speed up / Normal speed"},{"E at a pier","Disembark"},
+   {"Y","Transit directions"},{"M / K","City map / Rail network"},
+   {"Z / O","Minimap zoom / Orientation"},{"V","Cycle weather"},
+   {"N","Toggle sound"},{"H / F3","Hide HUD / Performance"},
+   {"B","Camera mode"},{"[   ]   or wheel","Adjust FOV"}};
   int row=0;
-  auto&instructions=operatorView?operatorKeys:passenger?passengerKeys:driving?carKeys:keys;
+  auto&instructions=operatorView?operatorKeys:ferry?ferryKeys:passenger?passengerKeys:driving?carKeys:keys;
   for(auto&[key,action]:instructions){
    float v=y+149+row++*22;text(x+29,v,15,key,paper,138);text(x+174,v,15,action,muted,203);
   }

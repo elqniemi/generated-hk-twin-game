@@ -83,10 +83,17 @@ if(touchMode){
  $('padTray').onclick=e=>{if(e.target===$('padTray'))tray(false)};
  Module.touchHud=(state,prompt)=>{
   const wasDriving=drive,wasFlying=flying;
+  const ferry=!!(state&128),view=(state>>8)&3;
+  const hideStick=ferry&&(view!==0||!!(state&2048));
   drive=!!(state&1);flying=!!(state&2);
-  if(wasDriving!==drive||wasFlying!==flying)reset();
+  if(wasDriving!==drive||wasFlying!==flying||stick.hidden!==hideStick||(root.dataset.mode==='ferry')!==ferry)reset();
   root.classList.toggle('car',drive);
-  root.dataset.mode=drive?'drive':flying?'drone':state&4?'train':state&8?'indoor':'walk';
+  root.dataset.mode=ferry?'ferry':drive?'drive':flying?'drone':state&4?'train':state&8?'indoor':'walk';
+  stick.hidden=hideStick;
+  $('jump').hidden=$('duck').hidden=ferry;
+  $('sailView').hidden=$('sailSpeed').hidden=!ferry;
+  $('sailView').textContent=['Rail','Wake','Deck'][view];
+  $('sailSpeed').textContent=state&1024?'1× speed':'Speed up';
   $('jump').textContent=drive?'Gas':flying?'Rise':'Jump';
   $('duck').textContent=drive?'Brake':flying?'Down':'Slide';
   $('padSeat').textContent=state&64?'Change line':'Sit / stand';
@@ -94,8 +101,9 @@ if(touchMode){
   $('padCar').textContent=state&16?'Leave vehicle':state&32?'Get off':drive?'Park car':'Call car';
   $('park').textContent=state&16?'Doors':'Park';
   $('drift').textContent=state&16?'Hold':'Drift';
-  $('padReset').textContent=drive?'Recover':state&8?'Leave':'Return';
+  $('padReset').textContent=drive?'Recover':state&32?'Transit':state&8?'Leave':'Return';
   const match=prompt.match(/^([EGTX])\s{2,}(.+?)(?:\s+·\s+|$)/);
+  $('use').hidden=ferry&&(!match||!['E','X'].includes(match[1]));
   const title=flying?'Land':match?match[2].replace(/\s+/g,' '):'Use';
   $('use').dataset.key=flying?'F':match?match[1]:'E';
   $('use').textContent=title.length>24?title.slice(0,22)+'…':title;

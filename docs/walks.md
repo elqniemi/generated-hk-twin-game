@@ -53,7 +53,7 @@ Move with **WASD** and look with the mouse. **1** switches between the original 
 
 ## Waterfront and island crossings
 
-Use **Y → 5** from the street. Select **STAR**, **CC** or **PC** with the arrows and reverse direction with **R**. **E** visits the pier. Follow the gates and press **T** to wait for the vessel, then **E** to board. **Enter** in the planner starts on deck. Walk in from the gangway and press **X** near an empty seat. **C** cycles the deck, rail and external view. **T** accelerates long crossings and the simulation slows near the berth. Times are simulated. See the [vessels](ferry_vessels.md) and [geography](ferry_geography.md).
+Use **Y → 5** from the street. Select **STAR**, **CC** or **PC** with the arrows and reverse direction with **R**. **E** visits the pier. Follow the gates and press **T** to wait for the vessel, then **E** to board. **Enter** in the planner starts on deck. Walk in from the gangway and press **X** near an empty seat. **C** cycles the deck, rail and external view. **T** accelerates long crossings and the simulation slows near the berth. On touch, **Rail**, **Wake** and **Deck** cycle through the views. **Speed up** and **1× speed** switch the pace of the crossing. The joystick returns when you stand up on deck. Times are simulated. See the [vessels](ferry_vessels.md) and [geography](ferry_geography.md).
 
 | Scene | Route |
 |---|---|

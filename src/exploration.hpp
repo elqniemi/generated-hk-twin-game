@@ -887,6 +887,8 @@ struct Explore{
    static int previous=-1;
    static string hint;
    int state=(drive.active||surfaceDriver.active?1:player.flying?2:0)|(riding()||surfaceRide.active?4:0)|(rooms.active()?8:0)|(surfaceDriver.active?16:0)|(surfaceRide.active?32:0)|(pickup.valid()&&surface::alternatives(player.p,pickup).size()>1?64:0);
+   // The ferry replaces both hold buttons with view and crossing controls.
+   if(surfaceRide.ship())state|=128|(surfaceRide.view<<8)|(surfaceRide.express?1024:0)|(surfaceRide.deck.seated?2048:0);
    if(previous!=state||prompt!=hint){
     previous=state;hint=prompt;
     EM_ASM({Module['touchHud']($0,UTF8ToString($1));},state,prompt.c_str());
@@ -904,7 +906,7 @@ struct Explore{
    r.openAtlas();ui.action=ui.atlas.draw(ui,rail,player.yaw,ui.now,ui.directory,drive.active,&r);
   }else if(ui.panel==FLOORPLAN){
    ui.action=ui.indoorMap.draw(ui,rail,player.yaw,ui.now);
-  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,r.optics.filters[lens],surfaceDriver.active,surfaceRide.active,escalator.label());
+  }else if(ui.panel==MENU)ui.menu(r.quality,r.weather,!sound.enabled,lens,view,bob,player.flying,r.ratio,scaling.automatic,automaticDoors,r.optics.filters[lens],surfaceDriver.active,surfaceRide.active,escalator.label(),surfaceRide.ship());
   else ui.hud(city,player,r,guide,prompt,sub,rooms,entering()?arrival:-1);
   if(ui.panel==PLAY&&!ui.hidden){
    if(drive.active)ui.dash(drive);

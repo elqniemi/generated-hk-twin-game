@@ -887,8 +887,10 @@ struct Explore{
    static int previous=-1;
    static string hint;
    int state=(drive.active||surfaceDriver.active?1:player.flying?2:0)|(riding()||surfaceRide.active?4:0)|(rooms.active()?8:0)|(surfaceDriver.active?16:0)|(surfaceRide.active?32:0)|(pickup.valid()&&surface::alternatives(player.p,pickup).size()>1?64:0);
-   // The ferry replaces both hold buttons with view and crossing controls.
-   if(surfaceRide.ship())state|=128|(surfaceRide.view<<8)|(surfaceRide.express?1024:0)|(surfaceRide.deck.seated?2048:0);
+   // Passenger views replace jump and slide with camera and speed. Only
+   // the ferry has a walkable deck and seats that disable the stick.
+   if(surfaceRide.active)state|=(surfaceRide.ship()?128:0)|(surfaceRide.view<<8)|(surfaceRide.express?1024:0)|
+                               (surfaceRide.deck.seated?2048:0)|(ui.hidden?4096:0);
    if(previous!=state||prompt!=hint){
     previous=state;hint=prompt;
     EM_ASM({Module['touchHud']($0,UTF8ToString($1));},state,prompt.c_str());

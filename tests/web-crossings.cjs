@@ -1,6 +1,6 @@
 // Use the packaged game exactly as a keyboard player would. Check the ICC
 // street transfer, bar service and the three ferry choices in the Y planner.
-// node tests/web-crossings.cjs dist/Harbour.html shots/crossings [lounge|sailing|touch|both]
+// node tests/web-crossings.cjs dist/Harbour.html shots/crossings [lounge|sailing|touch|bus|both]
 const {chromium}=require('playwright-core')
 const {resolve,join}=require('node:path')
 const {pathToFileURL}=require('node:url')
@@ -10,8 +10,8 @@ const file=resolve(process.argv[2]||'dist/Harbour.html')
 const folder=resolve(process.argv[3]||'shots/crossings')
 const mode=process.argv[4]||'both'
 async function test(){
- assert.ok(['lounge','sailing','touch','both'].includes(mode))
- const touch=mode==='touch',sailing=mode==='sailing'||touch
+ assert.ok(['lounge','sailing','touch','bus','both'].includes(mode))
+ const bus=mode==='bus',touch=mode==='touch'||bus,sailing=mode==='sailing'||mode==='touch'
  mkdirSync(folder,{recursive:true})
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined,
   args:['--enable-unsafe-swiftshader','--disable-dev-shm-usage','--enable-webgl','--js-flags=--max_old_space_size=4096']})
@@ -48,9 +48,21 @@ async function test(){
    await page.keyboard.press(key)
    await wait(field,expected)
   }
-  const query=sailing?'surface=ferry-star-1&mode=ride&surface-time=227&weather=0':
+  async function checkReadout(){
+   await page.waitForSelector('#rideInfo')
+   const card=await page.locator('#rideInfo').boundingBox()
+   const buttons=await page.locator('#padTop').boundingBox()
+   assert.ok(card.y>=buttons.y+buttons.height)
+   assert.ok(card.width>=210&&card.x+card.width<=page.viewportSize().width)
+   assert.equal(await page.evaluate(()=>innerWidth),page.viewportSize().width)
+   assert.ok(await page.evaluate(()=>Math.abs(visualViewport.scale-1)<.01))
+   assert.match(await page.textContent('#rideTime'),/\d\d:\d\d/)
+   assert.ok(await page.textContent('#rideNext'))
+  }
+  const query=bus?'surface=bus-2-2&mode=ride&surface-time=450&yaw=-.258&pitch=-.119&fov=49&weather=5':
+    sailing?'surface=ferry-star-1&mode=ride&surface-time=227&weather=0':
     'at=-448.213,490,1746.342,-.066108,-.264&weather=0'
-  const preset=touch?'?quality=0&scale=.58':'?quality=2&scale=.65'
+  const preset=touch&&!bus?'?quality=0&scale=.58':'?quality=2&scale=.65'
   await page.goto(pathToFileURL(file).href+preset+'&mute&'+query,{waitUntil:'domcontentloaded'})
   await wait('state','ready')
   if(sailing){
@@ -61,8 +73,23 @@ async function test(){
   if(touch)await page.tap('#start')
   else await page.click('#start')
   await wait('state','playing')
-  if(!touch)await wait('hdr','on')
-  if(!sailing){
+  if(!touch||bus)await wait('hdr','on')
+  if(bus){
+   await wait('service','bus-2-2');await wait('focus','street')
+   await checkReadout()
+   for(const id of ['stick','duck','jump'])assert.equal(await page.isVisible('#'+id),false)
+   assert.equal(await page.textContent('#rideView'),'Side')
+   assert.ok(await page.isVisible('#use'))
+   await page.tap('#padMore');await page.tap('#padFocus');await wait('focus','glass')
+   await snap('glass')
+   for(const label of ['Chase','Front','Side']){
+    await page.tap('#rideView')
+    await page.waitForFunction(label=>document.querySelector('#rideView').textContent===label,label)
+    await wait('focus',label==='Front'?'off':'glass')
+   }
+   await page.tap('#padMore');await page.tap('#padFocus');await wait('focus','street')
+   await snap('street')
+  }else if(!sailing){
    await wait('ozone','lounge')
    await press('x','seated','yes')
    await press('e','order','preparing')
@@ -83,27 +110,32 @@ async function test(){
    await snap('planner')
    await press('Enter','panel','play')
   }
-  if(mode!=='lounge'){
+  if(sailing||mode==='both'){
    await wait('service','ferry-star-1')
    await wait('ferry','deck');await snap('board')
    if(touch){
-    await page.waitForSelector('#touchUI[data-mode="ferry"] #sailSpeed')
+    await page.waitForSelector('#touchUI[data-mode="ferry"] #rideSpeed')
+    await checkReadout()
+    assert.equal(await page.textContent('#rideNext'),'Tsim Sha Tsui')
+    assert.match(await page.textContent('#rideLine'),/Star Ferry/)
     for(const id of ['duck','jump','padFocus'])assert.equal(await page.isVisible('#'+id),false)
     assert.ok(await page.isVisible('#stick'))
-    assert.equal(await page.textContent('#sailView'),'Rail')
-    await page.tap('#sailSpeed');await wait('speed','12')
-    assert.equal(await page.textContent('#sailSpeed'),'1× speed')
-    await page.tap('#sailSpeed');await wait('speed','1')
-    assert.equal(await page.textContent('#sailSpeed'),'Speed up')
+    assert.equal(await page.textContent('#rideView'),'Rail')
+    await page.tap('#rideSpeed');await wait('speed','12')
+    assert.equal(await page.textContent('#rideRate'),'×12')
+    assert.equal(await page.textContent('#rideSpeed'),'1× speed')
+    await page.tap('#rideSpeed');await wait('speed','1')
+    assert.equal(await page.textContent('#rideSpeed'),'Speed up')
     for(const [name,next] of [['rail','Wake'],['exterior','Deck'],['deck','Rail']]){
-     await page.tap('#sailView');await wait('ferry',name)
+     await page.tap('#rideView');await wait('ferry',name)
      assert.equal(await page.isVisible('#stick'),name==='deck')
-     assert.equal(await page.textContent('#sailView'),next)
+     assert.equal(await page.textContent('#rideView'),next)
      await snap(name)
     }
     await page.setViewportSize({width:390,height:844})
     await page.waitForSelector('#touchUI.tall')
-    await page.tap('#sailView');await wait('ferry','rail')
+    await page.tap('#rideView');await wait('ferry','rail')
+    await checkReadout()
     await snap('portrait')
    }else{
     await press('1','pace','walk')

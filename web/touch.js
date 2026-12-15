@@ -81,19 +81,27 @@ if(touchMode){
  $('padMore').onclick=()=>tray(true);
  $('padClose').onclick=()=>tray(false);
  $('padTray').onclick=e=>{if(e.target===$('padTray'))tray(false)};
+ Module.touchRide=(next,line,time,speed,progress)=>{
+  $('rideNext').textContent=next;
+  $('rideLine').textContent=line;
+  $('rideTime').textContent=time;
+  $('rideRate').textContent=speed?'×'+speed:'';
+  $('rideTrack').firstElementChild.style.transform='scaleX('+progress/300+')';
+ };
  Module.touchHud=(state,prompt)=>{
   const wasDriving=drive,wasFlying=flying;
-  const ferry=!!(state&128),view=(state>>8)&3;
-  const hideStick=ferry&&(view!==0||!!(state&2048));
+  const passenger=!!(state&32),ferry=!!(state&128),view=(state>>8)&3;
+  const hideStick=passenger&&(!ferry||view!==0||!!(state&2048));
   drive=!!(state&1);flying=!!(state&2);
   if(wasDriving!==drive||wasFlying!==flying||stick.hidden!==hideStick||(root.dataset.mode==='ferry')!==ferry)reset();
   root.classList.toggle('car',drive);
   root.dataset.mode=ferry?'ferry':drive?'drive':flying?'drone':state&4?'train':state&8?'indoor':'walk';
   stick.hidden=hideStick;
-  $('jump').hidden=$('duck').hidden=ferry;
-  $('sailView').hidden=$('sailSpeed').hidden=!ferry;
-  $('sailView').textContent=['Rail','Wake','Deck'][view];
-  $('sailSpeed').textContent=state&1024?'1× speed':'Speed up';
+  $('jump').hidden=$('duck').hidden=passenger;
+  $('rideView').hidden=$('rideSpeed').hidden=!passenger;
+  $('rideInfo').hidden=!passenger||!!(state&4096);
+  $('rideView').textContent=(ferry?['Rail','Wake','Deck']:['Side','Chase','Front'])[view];
+  $('rideSpeed').textContent=state&1024?'1× speed':'Speed up';
   $('jump').textContent=drive?'Gas':flying?'Rise':'Jump';
   $('duck').textContent=drive?'Brake':flying?'Down':'Slide';
   $('padSeat').textContent=state&64?'Change line':'Sit / stand';

@@ -236,6 +236,11 @@ function launch(){
  const scene=scenes[current],lens=$('lens').value
  $('play').href=launcher+'?'+scene.query+(lens?'&lens='+lens:'')
 }
+function remember(){
+ const section=tabs.find(tab=>tab.getAttribute('aria-pressed')==='true').textContent
+ const hash=(mode==='film'?'#film/':'#')+scenes[current].id
+ history.replaceState({section,lenses},'',hash)
+}
 function choose(index,focus=false,mark=true){
  current=index
  const scene=scenes[index]
@@ -251,7 +256,7 @@ function choose(index,focus=false,mark=true){
   if(p+active.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=p+active.offsetHeight-list.clientHeight
  }
  launch()
- if(mark)history.replaceState(null,'','#'+scene.id)
+ if(mark)remember()
 }
 function filter(section,index=current,mark=false){
  for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.textContent===section))
@@ -288,7 +293,7 @@ function move(by,focus=false){
 for(const button of tabs)button.addEventListener('click',()=>filter(button.textContent,-1,true))
 $('next').onclick=()=>move(1)
 $('prev').onclick=()=>move(-1)
-$('lens').onchange=()=>{lenses[mode]=$('lens').value;launch()}
+$('lens').onchange=()=>{lenses[mode]=$('lens').value;launch();remember()}
 $('tools').onclick=()=>$('help').showModal()
 $('close').onclick=()=>$('help').close()
 $('help').addEventListener('click',event=>{
@@ -305,7 +310,19 @@ document.addEventListener('keydown',e=>{
   move(arrows[e.key],e.target.classList.contains('item'))
  }
 })
-const restore=()=>filter('All',scenes.findIndex(s=>s.id===location.hash.slice(1)))
+function restore(){
+ // A shared Film link suggests 35 mm. Back and reload can also recover
+ // the visitor's manual lens override, scoped to this history entry.
+ const hash=location.hash.slice(1),film=hash==='film'||hash.startsWith('film/')
+ const index=scenes.findIndex(s=>s.id===(film?hash.slice(5):hash))
+ const saved=history.state
+ for(const name of Object.keys(lenses)){
+  const choice=saved?.lenses?.[name]
+  if(Array.from($('lens').options).some(o=>o.value===choice))lenses[name]=choice
+ }
+ const section=saved?.section
+ filter(film?'Film':section&&section===scenes[index]?.section?section:'All',index)
+}
 addEventListener('hashchange',restore)
 restore()
 function installPhoto(i,url){

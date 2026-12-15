@@ -4,6 +4,8 @@ Open **Harbour-Walks.html** next to **Harbour.html** in the extracted browser ed
 
 The names in the first column below work as hashes on the guide, for example `Harbour-Walks.html#uphill`. They also work with the native `--scene` option. Add overrides after the name. The in-game **P** list is separate.
 
+Open `Harbour-Walks.html#film` to start the film route. A link such as `Harbour-Walks.html#film/nathan` opens the upper deck with warm 35 mm selected. If you choose a different lens, returning with Back or reloading the same tab keeps that choice. Sharing the link still suggests 35 mm to the next visitor.
+
 | Edition | Start above the harbour | Start on the upper deck | Start below the signs |
 |---|---|---|---|
 | Linux archive | `./Play --scene harbour` | `./Play --scene nathan --film80` | `./Play --scene uphill` |

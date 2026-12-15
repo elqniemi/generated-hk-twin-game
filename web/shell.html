@@ -109,7 +109,7 @@ document.body.dataset.touch=touchMode?'1':'0';
 const resume=safe&&['play','places'].includes(query.get('resume'))?query.get('resume'):'';
 let stage='Launcher',gpu='',retryAddress='';
 const stages=['Reading the city and rail network','Preparing signs and shaders','Preparing materials',
- 'Preparing surface detail','Furnishing buildings','Loading terrain','Compiling the world shader',
+ 'Preparing surface detail','Furnishing buildings','Loading terrain','Preparing street materials',
  'Preparing lighting','Generating the neighbourhood','Drawing the first frame'];
 if(resume){
  const url=new URL(location.href);url.searchParams.delete('resume');
@@ -498,6 +498,35 @@ var Module={
   document.body.dataset.panel=['play','rail','menu','places','finder','map','floor','transit'][id]||String(id);
   if(touchMode)Module.touchPanel(id);
   syncCapture(playing);
+ },
+ // The large world program can block texture uploads on Direct3D even
+ // when the browser supports non-blocking link status queries.
+ materialMode:function(parallel){
+  const mode=query.get('shaders');
+  if(mode==='quick')return 2;
+  const windows=/^win/i.test(navigator.userAgentData?.platform||navigator.platform||'')||
+    /Windows NT/i.test(navigator.userAgent)||/Direct3D|D3D11|D3D12/i.test(gpu);
+  if(!windows)return 0;
+  // Reloading during a stuck driver job gets one clean start. Use
+  // per-tab storage only. Brave may also disallow storage altogether.
+  try{
+   const age=Date.now()-Number(sessionStorage.getItem('harbour.materialStart'));
+   sessionStorage.removeItem('harbour.materialStart');
+   if(mode!=='full'&&age>=0&&age<600000)return 2;
+  }catch(_){}
+  if(!parallel&&mode==='full')return 0;
+  return parallel?1:2;
+ },
+ materialAttempt:function(){
+  try{sessionStorage.setItem('harbour.materialStart',String(Date.now()))}catch(_){}
+ },
+ materialState:function(id){
+  document.body.dataset.material=['core','warming','lite','full'][id];
+  // Include lazy first-draw compilation in the recovery window.
+  if(id>=2)requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   if(document.body.dataset.material==='warming')return;
+   try{sessionStorage.removeItem('harbour.materialStart')}catch(_){}
+  }));
  },
  graphicsLevel:function(){return $('quality').value},
  setQuality:function(level){

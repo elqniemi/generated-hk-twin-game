@@ -70,8 +70,7 @@ EM_JS(void, queueAudio, (float* pcm,int count), {
 void webFrame(void*p){
  auto&game=*static_cast<Harbour*>(p);
  static int step=0;
- static double loading=0,linkDeadline=0;
- static GLenum completion=0;
+ static double loading=0;
  // Yield between uploads so the browser can present progress, dispatch
  // context loss and drain GL commands before the next batch of resources.
  if(!EM_ASM_INT({return Module['graphicsAlive']($0)?1:0;},step)){
@@ -79,10 +78,6 @@ void webFrame(void*p){
  }
  try{
   if(step==0){
-   completion=EM_ASM_INT({
-    const ext=Module.ctx.getExtension('KHR_parallel_shader_compile');
-    return ext?ext.COMPLETION_STATUS_KHR:0;
-   });
    // Discover the adapter on the existing context before material and
    // shadow allocations. The launcher's explicit choices always win.
    game.options.quality=EM_ASM_INT({return Number(Module['graphicsLevel']());});
@@ -90,15 +85,7 @@ void webFrame(void*p){
    loading=glfwGetTime();game.prepare();++step;return;
   }
   if(step<=Renderer::setupSteps){
-   // A synchronous LINK_STATUS query here can block the Windows browser
-   // for several seconds. Poll only the extension's non-blocking status.
-   // If the extension stalls, fall back to the normal validation path.
-   if(step==Renderer::materialStep+1&&completion&&glfwGetTime()<linkDeadline){
-    GLint ready=0;glGetProgramiv(game.r.world.id,completion,&ready);
-    if(!ready)return;
-   }
    game.r.setup(step-1);
-   if(step==1)linkDeadline=glfwGetTime()+20;
    ++step;return;
   }
   if(step==Renderer::setupSteps+1){

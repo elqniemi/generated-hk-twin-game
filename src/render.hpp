@@ -26,6 +26,12 @@ struct Shader{
   auto append=[&](const char*name){source+=slurp(string("data/")+name);};
   append("shaders/common.glsl");
   bool street=file=="world.frag"||file=="lite.frag";
+  if(file=="core.frag"){
+   source+="#define TRAIL_LITE\n";
+   for(auto name:{"shaders/atmosphere.glsl","shaders/city_surfaces.glsl","station_mask.glsl",
+                  "shaders/harbour_signs.glsl","shaders/citizens.glsl","shaders/waves.glsl"})append(name);
+   return;
+  }
   if(street||file=="sky.frag"||file=="distant.frag"||file=="ozone.frag"||file=="post.frag")
    append("shaders/atmosphere.glsl");
   if(street||file=="post.frag")append("shaders/waves.glsl");
@@ -78,6 +84,9 @@ struct Shader{
  }
  void init(const string&vs,const string&fs){submit(vs,fs);check(fs);}
 };
+#ifdef __EMSCRIPTEN__
+#include "web_materials.hpp"
+#endif
 #include "district.hpp"
 #include "illumination.hpp"
 #include "irradiance.hpp"
@@ -138,7 +147,12 @@ struct Renderer{
   if(vessel&&rate!=1.f)addSeconds(advance,advanceError,double(dt)*(rate-1));
  }
  float visualTime()const{return float(double(time)-advance+timeError-advanceError);}
- Shader world,spare,sky,post,ui,precipitation;
+ Shader world,sky,post,ui,precipitation;
+#ifdef __EMSCRIPTEN__
+ WebMaterials materials;
+#else
+ Shader spare;
+#endif
  bool streetRain=false,covered=false;
  vec3 rainFront{0,0,1};
  bool fast=false,hdr=false,skyPending=false;
@@ -322,9 +336,13 @@ struct Renderer{
    capabilities();glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxTexture);
    if(maxTexture<2048)throw std::runtime_error("The graphics device cannot allocate 2048 px textures");
    fast=quality==0;
-   // Start the expensive program early, while the CPU decodes images.
-   // Fast never compiles or links the High/Ultra material program.
+   // Submit the first program while the CPU decodes images. Fast
+   // never compiles or links the High/Ultra material program.
+#ifdef __EMSCRIPTEN__
+   materials.start(fast);
+#else
    world.submit("world.vert",materialShader());
+#endif
    glGenVertexArrays(1,&blank);glBindVertexArray(blank);
    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
    glGenTextures(16,tex);loadTexture(2,"letters.png",1);
@@ -332,7 +350,12 @@ struct Renderer{
   }
   if(step<=4){textures(step);return;}
   if(step==materialStep){
-   world.check(materialShader());configureMaterial();
+#ifdef __EMSCRIPTEN__
+   materials.update(world,fast,true);
+#else
+   world.check(materialShader());
+#endif
+   configureMaterial();
    return;
   }
   clearLampField();
@@ -377,8 +400,12 @@ struct Renderer{
  void fullscreen(){glBindVertexArray(blank);glDrawArrays(GL_TRIANGLES,0,3);}
  void begin(){
   if(fast!=(quality==0)){
-   std::swap(world,spare);fast=quality==0;
+   fast=quality==0;
+#ifndef __EMSCRIPTEN__
+   std::swap(world,spare);
    if(!world.id)world.init("world.vert",materialShader());
+   configureMaterial();
+#endif
    if(TextureBudget::browser){
     if(fast){
      temporal.release();sunlight.allocate(4);district.allocate(-1);
@@ -393,8 +420,13 @@ struct Renderer{
      ui.use();ui.set("atlasMap",8);
     }
    }
-   configureMaterial();
   }
+#ifdef __EMSCRIPTEN__
+  if(materials.update(world,fast)){
+   configureMaterial();
+   temporal.reset();
+  }
+#endif
   filterMaterials();
   if(profile){prevStamp=0;lastTriangles=triangles=0;}
   mark("start");

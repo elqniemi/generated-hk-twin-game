@@ -37,7 +37,7 @@ async function check(){
   // Compare the actual material programs. Common declarations, water and
   // lighting helpers can change size independently of the selected preset.
   const fragment=name=>readFileSync(resolve(__dirname,'..','data','shaders',name+'.frag'),'utf8').trim()
-  await page.addInitScript(({lite,full})=>{
+  await page.addInitScript(({core,lite,full})=>{
    const p=new URLSearchParams(location.search)
    // Exercise Windows preset selection independently of the test host OS.
    Object.defineProperty(navigator,'platform',{value:'Win32'})
@@ -77,7 +77,7 @@ async function check(){
     return parameter.apply(this,arguments)
    }
    gl.shaderSource=function(shader,source){
-    testShaders.push({lite:source.includes(lite),full:source.includes(full),
+    testShaders.push({core:source.includes(core),lite:source.includes(lite),full:source.includes(full),
       ferry:source.includes('vec3 starFinish('),characters:source.length})
     return compile.apply(this,arguments)
    }
@@ -90,7 +90,7 @@ async function check(){
     }
     return result
    }
-  },{lite:fragment('lite'),full:fragment('world')})
+  },{core:fragment('core'),lite:fragment('lite'),full:fragment('world')})
   const state=async v=>{
    await page.waitForFunction(v=>document.body?.dataset.state===v||window.failed,v)
    const result=await page.evaluate(()=>[document.body.dataset.state,document.getElementById('activity')?.textContent])
@@ -117,8 +117,11 @@ async function check(){
   assert.equal(await page.evaluate(()=>testContexts.size),1)
   assert.equal(await page.evaluate(()=>Module.ctx.isContextLost()),false)
   assert.ok(await page.evaluate(()=>Module.canvas.width<=1024))
+  const parallel=await page.evaluate(()=>!!Module.ctx.getExtension('KHR_parallel_shader_compile'))
+  await page.waitForFunction(mode=>document.body.dataset.material===mode,parallel?'lite':'core')
   const passes=await page.evaluate(()=>testShaders)
-  assert.ok(passes.some(s=>s.lite),'Fast did not compile the reduced material shader')
+  assert.ok(passes.some(s=>s.core),'Missing Windows startup program')
+  assert.equal(passes.some(s=>s.lite),parallel,'Fast may only upgrade asynchronously on Windows')
   assert.ok(!passes.some(s=>s.full),'Fast compiled the full material shader')
   assert.ok(passes.every(s=>s.lite===s.ferry),'Ferry materials leaked into an unrelated shader')
   assert.equal(await page.evaluate(()=>earlyStatusReads),0,'Startup waited for individual shader stages')
@@ -151,6 +154,8 @@ async function check(){
   await page.waitForURL(url=>url.searchParams.get('safe')==='1',{waitUntil:'domcontentloaded'})
   await state('playing')
   assert.equal(await page.evaluate(()=>document.body.dataset.station),'CEN')
+  assert.equal(await page.evaluate(()=>document.body.dataset.material),'core')
+  assert.equal(await page.evaluate(()=>testShaders.some(s=>s.full||s.lite)),false)
   await shot('low-memory')
   await page.goto(input+'?blocked',{waitUntil:'domcontentloaded'})
   await state('failed')

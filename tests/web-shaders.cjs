@@ -7,10 +7,12 @@ const data=join(__dirname,'..','data')
 const shader=file=>readFileSync(join(data,file),'utf8')+'\n'
 const version='#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;precision highp sampler3D;precision highp sampler2DShadow;\n'
 const programs=readdirSync(join(data,'shaders')).filter(s=>s.endsWith('.frag')).map(name=>{
- const vs=/^(lite|world|ozone|cafe|cafe_depth)\./.test(name)?'world.vert':/^(rain|ui|solar)\./.test(name)?name.replace('.frag','.vert'):'full.vert'
+ const vs=/^(core|lite|world|ozone|cafe|cafe_depth)\./.test(name)?'world.vert':/^(rain|ui|solar)\./.test(name)?name.replace('.frag','.vert'):'full.vert'
  let extra='const float cameraFar=12800.;\n'
  const street=name==='lite.frag'||name==='world.frag'
  if(!['ui.frag','solar.frag','rain.frag','cafe_depth.frag','bloom.frag','meter.frag'].includes(name))extra+=shader('shaders/common.glsl')
+ if(name==='core.frag')extra+='#define TRAIL_LITE\n'+['shaders/atmosphere.glsl','shaders/city_surfaces.glsl',
+  'station_mask.glsl','shaders/harbour_signs.glsl','shaders/citizens.glsl','shaders/waves.glsl'].map(shader).join('')
  if(street||['sky.frag','distant.frag','ozone.frag','post.frag'].includes(name))extra+=shader('shaders/atmosphere.glsl')
  if(street||name==='post.frag')extra+=shader('shaders/waves.glsl')
  if(street){

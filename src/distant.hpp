@@ -4,7 +4,7 @@
 // lens and origin of that image live on a world grid. Returning from a
 // different direction never reuses a view from an arbitrary previous pose.
 struct Distant{
- GLuint target=0,colour=0,depth=0;
+ GLuint target=0,colour=0,depth=0,material=0;
  int width=0,height=0,sky=-1;
  vec3 anchor{1e6},sight{},tile{};
  u32 signature=0;
@@ -56,9 +56,9 @@ struct Distant{
   // presentation resolution or enlarging an already large buffer.
   float density=clamp(min(1130.f/max(1,r.w),1.f/r.ratio),1.f,1.31f);
   int w=max(128,int(round(r.w*density))),h=max(96,int(round(r.h*density)));
-  if(!target||w!=width||h!=height||angle!=newAngle||aspect!=ratio||nearPlane!=c.nearPlane||sight!=newDirection||
+  if(!target||material!=r.world.id||w!=width||h!=height||angle!=newAngle||aspect!=ratio||nearPlane!=c.nearPlane||sight!=newDirection||
      signature!=seed||sky!=r.weather||anchor!=newAnchor||tile!=horizonTile){
-   signature=seed;sky=r.weather;angle=newAngle;aspect=ratio;tile=horizonTile;nearPlane=c.nearPlane;
+   material=r.world.id;signature=seed;sky=r.weather;angle=newAngle;aspect=ratio;tile=horizonTile;nearPlane=c.nearPlane;
    sight=newDirection;anchor=newAnchor;
    allocate(w,h);
    auto saved=c;

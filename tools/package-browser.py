@@ -27,6 +27,11 @@ the scene to resume mouse control and sound. To start in compatibility
 mode directly, add ?safe=1 after Harbour.html in the address bar. If
 graphics stop again, open Graphics details and choose Copy details.
 
+On Windows you can move while detailed materials load. If the driver
+stalls, reload the tab or add ?shaders=quick after Harbour.html. This
+keeps simpler materials for the session. Windows browsers without
+parallel shader linking use those materials by default.
+
 Select Fast on a slower device. Start in Mong Kok or choose a starting
 place. Move with WASD, look with the mouse, press 1 to switch between
 jogging and walking, sprint with Shift, super sprint

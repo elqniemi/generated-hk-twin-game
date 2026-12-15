@@ -17,6 +17,25 @@ void validate(const Mesh&m){
  for(auto j:m.idx)check(j<m.v.size(),"invalid actor index");
 }
 void recognitionModel(const Crowd&extras,const Cycle&rig){
+ // The crop is open along the hairline. A missed shared midpoint
+ // would leave a second seam with its own floating strip of fringe.
+ auto boundary=[](const Cycle::Piece&hair){
+  map<pair<u16,u16>,int> uses;
+  for(size_t i=0;i<hair.indices.size();i+=3)for(int j=0;j<3;j++){
+   auto a=hair.indices[i+j],b=hair.indices[i+(j+1)%3];
+   check(a!=b&&a<hair.samples.size()&&b<hair.samples.size(),"invalid crop edge");
+   check(++uses[{min(a,b),max(a,b)}]<=2,"overlapping crop triangles");
+  }
+  return std::count_if(uses.begin(),uses.end(),[](auto&edge){return edge.second==1;});
+ };
+ auto crop=extras.people[0].mesh[0][Cycle::Crop];
+ auto open=boundary(crop);
+ check(open>0,"missing hairline");
+ for(int k=0;k<2;k++){
+  recognition::smoothCrop(crop);
+  open*=2;
+  check(boundary(crop)==open,"subdivision split the scalp seam");
+ }
  auto&close=recognition::actor(extras);
  auto&mesh=close.crowd.people[0].mesh[0];
  check(!close.wisps.empty(),"missing hair coverage");

@@ -35,10 +35,22 @@ struct Face {
     // Retain the photographed pore and brow contrast across bilinear
     // sampling, while the actual shop lamps still provide the key light.
     auto uv=Portrait::map(p);
+    // The source photograph has a long curl over one temple. Blend
+    // adjacent bare forehead into that patch under the shorter crop.
+    float patch=smoothstep(.031f,.044f,y)*smoothstep(.038f,.052f,p.x);
+    auto photo=[&](vec2 q){
+     auto c=source.pixel(q);
+     if(patch>0.f)c=mix(c,source.pixel(q+vec2(.063f,.024f)),patch);
+     return c;
+    };
     vec2 dx(3.47f/source.w,0),dy(0,3.47f/source.h);
-    vec3 base=source.pixel(uv);
-    auto surround=.25f*(source.pixel(uv+dx)+source.pixel(uv-dx)+source.pixel(uv+dy)+source.pixel(uv-dy));
-    auto albedo=(base+.93f*clamp(base-surround,vec3(-21),vec3(21)))*balance;
+    vec3 base=photo(uv);
+    auto surround=.25f*(photo(uv+dx)+photo(uv-dx)+photo(uv+dy)+photo(uv-dy));
+    float brow=exp(-sq((x-.0315f)/.032f)-sq((y-.017f)/.011f));
+    float forehead=smoothstep(.021f,.031f,y);
+    float gain=.93f+.29f*brow+.29f*forehead;
+    auto albedo=(base+gain*clamp(base-surround,vec3(-21),vec3(21)))*balance;
+    albedo+=vec3(23,18,14)*brow*(1.f-smoothstep(69.f,129.f,base.y));
     c=mix(c,clamp(albedo,vec3(15),vec3(247)),coverage);
    }
    return Paint(clamp(c*tint/255.f,vec3(0),vec3(1)),Cycle::Flesh).pack();
@@ -65,7 +77,8 @@ struct Face {
    float y=p.y-1.6565f,x=abs(p.x);
    float brow=exp(-sq((x-.0315f)/.031f)-sq((y-.017f)/.013f));
    float mouth=exp(-sq(x/.027f)-sq((y+.078f)/.012f));
-   float step=.00091f-.000511f*max(brow,mouth)+.00084f*smoothstep(.054f,.069f,x);
+   float detail=max(max(.00054f*brow,.000511f*mouth),.000227f*smoothstep(.021f,.033f,y));
+   float step=.00091f-detail+.00084f*smoothstep(.054f,.069f,x);
    return len2((position[i]-position[j])*vec3(1,1,.25f))/sq(step);
   };
   auto refine=[&](auto&self,u32 a,u32 b,u32 c,int depth)->void{
@@ -138,6 +151,49 @@ inline void fringe(Mesh&m,const vector<Wisp>&wisps,const Camera&cam,const mat4x3
  }
 }
 
+// Round the low-poly crown and both sideburns with Loop subdivision.
+// Preserve the open scalp contour so there is a continuous line of
+// roots across the forehead when the actor lifts his head.
+inline void smoothCrop(Piece&hair){
+ // At most one midpoint for every edge of the source triangles.
+ if(hair.samples.size()+hair.indices.size()>65535)return;
+ auto old=hair.samples;
+ vector<u16> indices;indices.swap(hair.indices);
+ struct Neighbours {int count=0;vec3 sum{},rim{};};
+ struct Edge {u16 mid=0;int uses=0;vec3 sum{};};
+ vector<Neighbours> around(old.size());
+ map<pair<u16,u16>,Edge> edges;
+ auto split=[&](u16 a,u16 b,u16 c){
+  auto&edge=edges[{min(a,b),max(a,b)}];
+  if(!edge.uses){
+   auto v=old[a];
+   v.p=.5f*(v.p+old[b].p);v.n=unit(v.n+old[b].n);v.c=.5f*(v.c+old[b].c);
+   edge.mid=u16(hair.samples.size());hair.samples.push_back(v);
+   around[a].count++;around[a].sum+=old[b].p;
+   around[b].count++;around[b].sum+=old[a].p;
+  }
+  ++edge.uses;edge.sum+=old[c].p;
+  return edge.mid;
+ };
+ hair.indices.reserve(indices.size()*4);
+ for(size_t i=0;i<indices.size();i+=3){
+  auto a=indices[i],b=indices[i+1],c=indices[i+2];
+  auto h=split(a,b,c),j=split(b,c,a),k=split(c,a,b);
+  hair.indices.insert(hair.indices.end(),{a,h,k,h,b,j,k,j,c,h,j,k});
+ }
+ for(auto&[ends,e]:edges){
+  auto [a,b]=ends;
+  auto&p=hair.samples[e.mid].p;
+  if(e.uses==1){around[a].rim+=old[b].p;around[b].rim+=old[a].p;}
+  else p=.75f*p+.125f*e.sum;
+ }
+ for(size_t i=0;i<old.size();i++){
+  auto&n=around[i];auto&p=hair.samples[i].p;
+  if(len2(n.rim)>0.f)p=.75f*p+.125f*n.rim;
+  else if(n.count)p=mix(p,n.sum/float(n.count),n.count==3?.5625f:.375f);
+ }
+}
+
 // The close-up uses a short, loose part. Attachment and flow are defined
 // in bind space, so even stray fibres keep their roots through the nod.
 inline void groom(Piece&hair,vector<Wisp>&wisps){
@@ -151,14 +207,48 @@ inline void groom(Piece&hair,vector<Wisp>&wisps){
   v.p.z+=brow*.0044f;
   v.c*=vec3(.399f,.431f,.443f);
  }
- auto lock=[&](vec3 root,vec3 n,vec3 d,vec3 curve,vec3 tint,float width){
-  // Locks that cross the temples also narrow against bare skin.
-  // Route them through the same filter as individual fringe hairs.
-  auto tip=root+d;
-  float temple=smoothstep(.038f,.065f,abs(tip.x));
-  if(tip.z>.102f&&abs(tip.x)>.023f&&tip.y<1.7265f-.023f*temple){
-   wisps.push_back({root,d,curve,tint,width*.45f});return;
+ smoothCrop(hair);smoothCrop(hair);
+ RNG curl(employee+12873);
+ for(auto&v:hair.samples){
+  auto p=v.p;
+  float side=smoothstep(.058f,.07f,abs(p.x))*(1.f-smoothstep(1.634f,1.688f,p.y));
+  float wave=.00132f*sin(p.x*97.f+p.z*81.f)+.00074f*sin(p.x*341.f+p.y*263.f);
+  v.p.y+=.0081f*side+wave*smoothstep(.071f,.121f,p.z);
+  v.c*=vec3(1.f)+side*vec3(2.97f,3.54f,3.78f);
+  vec3 variation;for(int j=0;j<3;j++)variation[j]=curl.range(-.203f,.203f);
+  v.n=unit(v.n+variation);
+ }
+ struct Seam {u16 a,b,inside;};
+ map<pair<u16,u16>,pair<int,u16>> seam;
+ for(size_t i=0;i<hair.indices.size();i+=3){
+  auto ix=hair.indices.data()+i;
+  for(int k=0;k<3;k++){
+   u16 a=ix[k],b=ix[(k+1)%3];
+   auto&e=seam[{min(a,b),max(a,b)}];e.first++;e.second=ix[(k+2)%3];
   }
+ }
+ vector<Seam> rim;
+ for(auto&[edge,faces]:seam)if(faces.first==1)rim.push_back({edge.first,edge.second,faces.second});
+ auto edgeDistanceSquared=[&](vec3 p){
+  float best=sq(.021f);
+  if(p.y>1.753f||p.z<.051f)return best;
+  for(auto edge:rim){
+   auto a=hair.samples[edge.a].p,ab=hair.samples[edge.b].p-a;
+   float t=clamp(dot(p-a,ab)/max(len2(ab),1.e-9f),0.f,1.f);
+   best=min(best,len2(p-a-t*ab));
+  }
+  return best;
+ };
+ // Show some scalp through the clipped temples. The individual
+ // hairs regain their colour as they descend towards the ears.
+ for(auto&v:hair.samples){
+  float side=smoothstep(.043f,.068f,abs(v.p.x));
+  float exposed=1.f-smoothstep(.001f,.004f+.009f*side,sqrt(edgeDistanceSquared(v.p)));
+  v.c=mix(v.c,vec3(476,449,436),(.16f+.79f*side)*exposed);
+ }
+ auto lock=[&](vec3 root,vec3 n,vec3 d,vec3 curve,vec3 tint,float width){
+  // Keep the larger, opaque locks away from the visible hairline.
+  if(edgeDistanceSquared(root+d)<sq(.011f)||edgeDistanceSquared(root)<sq(.011f))return;
   if(hair.samples.size()+10>65535)return;
   auto axis=unit(cross(n,d),X);
   u16 start=u16(hair.samples.size());
@@ -177,56 +267,71 @@ inline void groom(Piece&hair,vector<Wisp>&wisps){
   }
  };
  const auto count=hair.indices.size();
- map<pair<u16,u16>,int> edges;
  for(size_t i=0;i<count;i+=3){
   auto ix=hair.indices.data()+i;
-  for(int k=0;k<3;k++){
-   u16 a=ix[k],b=ix[(k+1)%3];edges[{min(a,b),max(a,b)}]++;
-  }
   auto a=hair.samples[ix[0]],b=hair.samples[ix[1]],c=hair.samples[ix[2]];
   float area=length(cross(b.p-a.p,c.p-a.p))*.5f;
-  int roots=min(64,int(area*41600.f+rng.f()));
+  // The key light is reflected by many close, narrow locks over the
+  // front of the crown. Concentrate limited 16-bit vertex space there.
+  float forward=smoothstep(.018f,.082f,a.p.z)*smoothstep(1.69f,1.746f,a.p.y);
+  float density=mix(29300.f,107000.f,forward);
+  int roots=min(64,int(area*density+rng.f()));
   for(int j=0;j<roots;j++){
    float u=sqrt(rng.f()),v=u*rng.f();
    auto p=a.p*(1-u)+b.p*(u-v)+c.p*v;
    vec3 n=unit(a.n*(1-u)+b.n*(u-v)+c.n*v);
    float crest=smoothstep(1.684f,1.745f,p.y);
-   float wave=.413f*sin(p.x*117.f+p.z*68.f)+.311f*cos(p.y*210.f+p.x*187.f);
-   auto flow=mix(vec3(.091f,-1,-.38f),vec3(.93f+wave,.24f+wave,-.829f),crest);
+   float wave=.54f*sin(p.x*117.f+p.z*68.f)+.311f*cos(p.y*210.f+p.x*187.f);
+   auto flow=mix(vec3(.091f,-1,-.38f),vec3(.43f+.96f*wave,.19f+.97f*wave,-.981f),crest);
    flow.x+=rng.range(-.42f,.42f);
    auto d=unit(flow-dot(flow,n)*n,Z);
+   // The top has a loose part, with changing directions over short
+   // distances. Break up broad parallel highlights between the tufts.
+   float turn=.46f*sin(p.x*371.f+p.z*177.f)+.35f*cos(p.y*281.f-p.z*463.f);
+   float swing=crest*(turn+curl.range(-.69f,.69f));
+   d=unit(d*cos(swing)+cross(n,d)*sin(swing));
    auto across=unit(cross(n,d),X);
-   auto size=rng.range(.007f,.019f)*(1.f+crest*.49f);
-   float arc=rng.range(.00089f,.00364f);
-   if(rng.yes(.076f))arc*=1.83f;
+   auto size=rng.range(.005f,.0156f)*(1.f-.179f*crest);
+   float arc=rng.range(.00057f,.00263f);
+   if(rng.yes(.076f))arc*=1.76f;
    auto bend=arc*n+across*rng.range(-.0021f,.0021f);
    vec3 tone=(a.c+b.c+c.c)*rng.range(.237f,.61f);
-   lock(p-n*.00041f,n,d*size,bend,tone,rng.range(.00021f,.00069f));
+   lock(p-n*.00041f,n,d*size,bend,tone,rng.range(.00024f,.00085f));
    if(crest>.44f&&rng.yes(.57f))lock(p+n*.0001f,n,d*(size*.87f)+across*.0017f,bend*.77f,
                                      tone*.87f,rng.range(.000134f,.000346f));
   }
  }
- // The wisps follow the open edge of the actual scalp mesh.
- for(auto&[edge,uses]:edges)if(uses==1){
-  auto a=hair.samples[edge.first],b=hair.samples[edge.second];
-  if(min(a.p.z,b.p.z)<.101f||min(a.p.y,b.p.y)<1.675f)continue;
-  int bunches=int(distance(a.p,b.p)/.00176f);
-  for(int k=0;k<bunches;k++){
-   auto t=(float(k)+rng.f())/bunches;
-   auto p=mix(a.p,b.p,t);
-   float wave=sin(p.x*153.f+p.y*61.f);
-   auto n=unit(vec3(8.15f*p.x,.42f,1.f));
-   float h=rng.range(.0037f,.0123f)*(.87f+.228f*wave);
-   float sweep=.279f+.393f*wave+rng.range(-.41f,.34f);
-   int fibres=4+rng.i(5);
-   for(int j=0;j<fibres;j++){
-    float l=h*rng.range(.57f,1.31f);
-    vec3 start=p+Y*.002f+X*rng.range(-.0028f,.0028f);
-    vec3 tip=vec3(sweep+rng.range(-.41f,.41f),-1.f,.488f)*l;
-    float curl=l*(-.211f+.154f*wave+rng.range(-.13f,.19f));
-    vec3 bend=X*curl+n*rng.range(.00037f,.00181f);
-    auto tint=a.c*rng.range(.81f,1.72f);
-    wisps.push_back({start,tip,bend,tint,rng.range(.000078f,.000195f)});
+ // Give each small patch its own direction. Grow into the open side of
+ // the seam, curving back towards the skin at different lengths.
+ for(auto edge:rim){
+  auto a=hair.samples[edge.a],b=hair.samples[edge.b];
+  if(max(a.p.z,b.p.z)<.06f)continue;
+  int patches=max(1,int(distance(a.p,b.p)/.00057f));
+  auto along=unit(b.p-a.p);if(along.x<0.f)along=-along;
+  for(int k=0;k<patches;k++){
+   float t=(float(k)+rng.f())/patches;
+   auto p=mix(a.p,b.p,t),n=unit(mix(a.n,b.n,t));
+   auto out=unit(cross(along,n),-Y);
+   if(dot(out,hair.samples[edge.inside].p-p)>0.f)out=-out;
+   float front=smoothstep(.095f,.133f,p.z);
+   float swing=.74f*sin(p.x*219.f+p.y*91.f)+.237f*cos(p.z*432.f+p.x*133.f);
+   float sweep=swing+rng.range(-.51f,.54f);
+   float wave=.65f*sin(p.x*173.f+p.y*82.f)+.37f*cos(p.z*189.f+p.y*207.f);
+   float h=rng.range(.0024f,.0062f)*(.833f+.18f*front+.38f*wave);
+   float side=smoothstep(.047f,.066f,abs(p.x));
+   int fibres=2+rng.i(4)+int(1.41f*wave+2.17f*side);
+   for(int f=0;f<fibres;f++){
+    float inward=rng.range(.0017f,.0047f)+.0053f*side;
+    float reach=h*rng.range(.43f,1.34f)*(1.f-.18f*side);
+    float shift=rng.range(-.00167f,.00167f);
+    auto root=p-out*inward+along*shift+n*.00048f;
+    float drift=sweep+rng.range(-.38f,.38f);
+    drift=mix(drift,-sign(along.y)*.87f,side*.54f);
+    auto d=out*(inward+reach)+along*(drift*(inward+.74f*reach))+n*reach*.294f;
+    float curl=rng.range(-.0021f,.0021f)-swing*.00148f;
+    auto bend=along*curl+n*rng.range(.00037f,.00189f);
+    auto tone=vec3(rng.range(51.f,128.f)+54.f*side);
+    wisps.push_back({root,d,bend,tone,rng.range(.000084f,.000204f)*(1.f-.31f*side)});
    }
   }
  }
@@ -301,11 +406,18 @@ inline const Actor& actor(const Crowd&extras){
 
 inline void detail(Mesh&m,const Cycle&rig,size_t first,size_t index){
  static const Face face(rig.mesh[0][Cycle::Body]);
- // Let the actual fibres carry highlights, keeping the crowd material's
- // repeating 4 mm groove below the close lens's resolving limit.
+ // Warp the crowd material's 4 mm grooves across the part. At the
+ // clipped temples, filter them out entirely and let each wisp carry
+ // its own highlight. The depth coordinate is stored in the cloth key.
  for(size_t j=first;j<m.v.size();j++){
   auto&v=m.v[j];
-  if((v.color>>24)==Cycle::Locks)v.uv.x=11.4f*v.uv.x+6.32f*v.uv.y;
+  if((v.color>>24)==Cycle::Locks){
+   float x=v.uv.x,y=v.uv.y,z=v.emit-round(v.emit);
+   float crest=smoothstep(1.711f,1.744f,y)*(1.f-smoothstep(.04f,.068f,abs(x)));
+   float flow=7.6f*x+1.39f*y+.024f*sin(x*137.f+z*85.f)+.019f*sin(y*181.f-x*98.f);
+   float side=37.f*x+19.f*(y-1.715f)+1.39f*1.715f;
+   v.uv.x=mix(side,flow,crest);
+  }
  }
  face.pose(m,first,index);
 }

@@ -137,7 +137,10 @@ class Glass:
         height=cv.GaussianBlur(field,(3,3),.62)
         sx = cv.Sobel(height,cv.CV_32F,1,0,scale=.13)
         sy = cv.Sobel(height,cv.CV_32F,0,1,scale=.13)
-        gain = self.size[1]*.171/(.81+cv.magnitude(sx,sy))
+        # A fused magnitude kernel can round the same gradient differently
+        # as buffer alignment changes. At a remap boundary this selects a
+        # different sample. Round the two products before summing them.
+        gain = self.size[1]*.171/(.81+np.sqrt(sx*sx+sy*sy))
         ref = cv.remap(sharp, self.x-sx*gain,self.y-sy*gain,
                        cv.INTER_LINEAR,borderMode=cv.BORDER_REFLECT_101)
         caprim = np.clip(.46*sx-.96*sy,0,1)**3

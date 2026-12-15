@@ -123,15 +123,18 @@ void journey(Explore&g,int index){
  std::cout<<"    dock to dock "<<ticks*dt+5<<" s at accelerated speed, return pickup "<<l.pier(1).name<<"\n";
 }
 
-// Begin on the same pavement as --scene gate. Use the player's acceleration,
-// braking and collision response through the turnstile and both ramp bends.
+// Begin on the same pavement as --scene gate at Central Pier 7 and at the
+// street landing at the other five piers. Use real acceleration and braking.
 // In particular, pressing E as soon as the prompt appears must not skip the
 // last eight metres of the approach.
-void onFoot(Explore&g){
- auto&walk=ferry::pier::approaches()[4];auto&pier=walk.stop;
+void onFoot(Explore&g,const ferry::pier::Approach&walk){
+ auto&pier=walk.stop;
  auto&w=g.player;auto&ride=g.surfaceRide;
  g.city.tiles.clear();pedestrianTiles(g.city,pier.shore);pedestrianTiles(g.city,pier.gate);
- auto start=db.floorPoint({-377.4f,0,3577.28f});start.y=ferry::pierFloor(start,start.y);
+ auto start=walk.landing.back()[2];
+ if(pier.building==1103121430){
+  start=db.floorPoint({-377.4f,0,3577.28f});start.y=ferry::pierFloor(start,start.y);
+ }
  auto path=walk.line;path.front()=pier.gate;std::reverse(path.begin(),path.end());
  for(bool slow:{false,true})for(bool assisted:{false,true}){
   g.reset();g.walking=slow;g.r.time=g.rail.clock=17.f;g.r.weather=0;
@@ -142,23 +145,24 @@ void onFoot(Explore&g){
   auto step=[&](float input){
    vec3 prev=w.p;g.tick({input},dt);
    float delta=distance(prev,w.p);peak=max(peak,delta);metres+=delta;
-   require(delta<.05f,"jump on the Pier 7 approach");
+   require(delta<.05f,"jump approaching "+pier.name);
    gate.update(walk.ticket,w.p+w.eyeH*Y,g.r.visualTime());
    if(dist(w.p,walk.ticket.p)<.38f){
-    require(gate.open>.98f,"closed ticket gate on approach");
+    require(gate.open>.98f,"closed ticket gate at "+pier.name);
     passed=true;
    }
   };
   for(auto target:path){
    int ticks=0;
    while(dist(target,w.p)>.163f&&!(assisted&&g.surfaceStop().valid())){
-    require(++ticks<4200,"blocked Pier 7 approach");
+    require(++ticks<4200,"blocked approach at "+pier.name);
     w.yaw=yawOf(target-w.p);step(1);
    }
   }
-  require(passed&&g.surfaceStop().valid()&&distance(w.p,pier.gate)<2.57f,"early gangway prompt");
+  require(passed&&g.surfaceStop().valid()&&distance(w.p,pier.gate)<2.57f,"early gangway prompt at "+pier.name);
   auto call=g.surfaceStop();
-  require(call.line().id=="ferry-star-1","wrong ship at Central");
+  require(call.line().kind==surface::Kind::Ferry&&call.line().pier(0).building==pier.building,
+          "wrong ship at "+pier.name);
   if(!call.open(g.r.time))g.wait();
   for(int j=0;j<960&&!call.open(g.r.time);j++)step(0);
   require(call.open(g.r.time),"missed ship after walk");
@@ -171,7 +175,7 @@ void onFoot(Explore&g){
    vec3 from=w.p;g.interact();
    require(w.p==from,"instant move on the boarding key");
   }else{
-   w.yaw=yawOf(pier.boardingPoint(ferry::spec(2))-pier.gate);
+   w.yaw=yawOf(pier.boardingPoint(ferry::spec(walk.crossing))-pier.gate);
    for(int j=0;j<280&&!ride.active;j++)step(1);
   }
   require(ride.ship(),"not on board");
@@ -180,13 +184,13 @@ void onFoot(Explore&g){
   vec3 from=w.p;g.interact();
   require(w.p==from&&!ride.active,"instant jump back to pier");
   cross();
-  require(distance(w.p,pier.gate)<.003f,"missed Pier 7 on return");
+  require(distance(w.p,pier.gate)<.003f,"missed return to "+pier.name);
   // The door is still drawn open here, but the ship is about to leave.
   g.rail.clock=g.r.time=call.line().tripAt(0,g.r.time)+call.platform().departure-1.6f;
   require(!call.open(g.r.time),"too late to start a crossing");
   from=w.p;g.interact();
   require(w.p==from&&!ride.active,"late boarding jumped onto the departing vessel");
-  std::cout<<"Pier 7 "<<(slow?"walk":"jog")<<(assisted?" assisted":" walk-on")
+  std::cout<<pier.name<<" "<<(slow?"walk":"jog")<<(assisted?" assisted":" walk-on")
            <<" and back "<<metres<<" m, largest step "<<peak<<" m\n";
  }
 }
@@ -200,6 +204,6 @@ int main(){
    course(surface::routes[i]);journey(*game,i);count++;
   }
   require(count==6,"missing ferry direction");
-  onFoot(*game);
+  for(auto&walk:ferry::pier::approaches())onFoot(*game,walk);
  }catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}
 }

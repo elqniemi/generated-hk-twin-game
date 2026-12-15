@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-// Conservative XZ footprints for mapDetail() in shaders/common.glsl.
+// Conservative XZ footprints for mapDetail() in shaders/city_surfaces.glsl.
 // A turn or change in FOV never causes a new page to be loaded.
 namespace photos {
 constexpr int size=4096,rows=512,bands=size/rows,apron=16;

@@ -1,0 +1,144 @@
+// The same cell address is used by a fitted lower sash and the single
+// elevation quad. A neighbour's light shouldn't jump when a mesh streams in.
+float facadeCircuit(vec2 cell,uint salt){
+ uvec2 c=uvec2(max(cell,vec2(0.)));
+ uint a=(c.x*0x9e3779b9u)^(c.y*0x94d049bbu)^uint(floor(seed*100.+.5))^salt;
+ a^=a>>16u;a*=0x7feb352du;a^=a>>15u;a*=0x846ca68bu;a^=a>>16u;
+ return float(a>>8u)*(1./16777216.);
+}
+float flatCircuit(vec2 cell, out float roll, out float suite){
+ roll=facadeCircuit(cell,0u);
+ suite=facadeCircuit(floor(cell*vec2(.5,1.)),31u);
+ return smoothstep(.57,.76,suite*.7+roll*.3);
+}
+vec3 flatLamp(float suite,float roll){
+ vec3 warm=mix(vec3(1.,.452,.163),vec3(1.,.817,.463),roll);
+ return mix(warm,vec3(.62,.85,1.),smoothstep(.795,.924,suite));
+}
+float officeCircuit(vec2 cell,float greenByte,out float roll,out float suite,
+                    out float floorKey,out vec3 lamp){
+ vec2 group=floor(cell/vec2(3.,1.));
+ roll=facadeCircuit(cell,0u);
+ suite=facadeCircuit(group,99u);
+ floorKey=facadeCircuit(vec2(greenByte,cell.y),73u);
+ float warm=facadeCircuit(group,27u);
+ lamp=mix(vec3(1.,.618,.279),vec3(.631,.827,1.),smoothstep(.23,.69,warm));
+ return smoothstep(.57,.74,suite*.599+floorKey*.316+roll*.085);
+}
+
+// Area of a repeated narrow strip under the pixel. Once a period is
+// subpixel, the visible fraction tends to its exact mean. In particular
+// thin bright fins must not flicker or grow thick at skyline distances.
+float facadeStrip(float x,float period,float width,float pixel){
+ float d=abs(mod(x+.5*period,period)-.5*period);
+ pixel=clamp(pixel,.0005,period);
+ float halfSpan=.5*(pixel+width);
+ // At the seam a broad strip can cover the pixel from both sides.
+ float cover=clamp(halfSpan-d,0.,min(width,pixel))+max(halfSpan+d-period,0.);
+ return mix(cover/pixel,width/period,smoothstep(period*.67,period,pixel));
+}
+
+// LED billboards share normalized artwork coordinates, even across a fold.
+// Horizontal offsets of 2 select a quieter wash, 4 the light-box grid and
+// 6 the curtain of small gold lamps. Filter fine details into their mean
+// luminance as they recede below a pixel, to avoid flicker in moving shots.
+vec3 ledDisplay(vec2 st,vec3 ink,float intensity,float range){
+ vec2 p=vec2(mod(st.x+.5,2.)-.5,st.y);
+ float t=time*1.14;
+ vec3 panel;
+ if(st.x>5.5){
+  vec2 grid=p*vec2(71.,23.);
+  float strand=hash(vec2(floor(grid.x),4.));
+  grid.y+=strand*7.;
+  vec2 cell=floor(grid);
+  vec2 a=fract(grid)-.5;
+  float fade=smoothstep(.25,1.08,max(fwidth(grid.x),fwidth(grid.y)));
+  float power=.63+.37*sin(61.*hash(cell)+t*1.76);
+  float spot=exp(-dot(a,a)*52.);
+  float wire=1.-smoothstep(.017,.079,abs(a.x));
+  float glow=mix(.18*wire+power*spot*1.71,.105,fade);
+  panel=ink*(.085+glow*(.68+strand*.67))+.032;
+ }else if(st.x>3.5){
+  vec2 grid=p*vec2(17.,21.);
+  vec2 pixel=floor(grid),q=abs(fract(grid)-.5);
+  float mask=1.-smoothstep(.314,.377,max(q.x,q.y));
+  float fade=smoothstep(.28,1.2,max(fwidth(grid.x),fwidth(grid.y)));
+  float band=sin(dot(pixel,vec2(.397,.228))+t*.93+1.6*sin(pixel.y*.17-t*.54));
+  float level=smoothstep(-.78,.42,band+.15*hash(pixel));
+  vec3 shell=vec3(.082,.083,.105)*(.42+.74*hash(pixel));
+  panel=shell+mix(mask,.48,fade)*ink*(.082+level);
+ }else{
+  vec2 q=p-.5;
+  float x=q.x+.24*sin(t*.71);
+  float h=q.y+.286*sin(4.3*x-t*.8)+.141*sin(5.5*q.x+t*.63);
+  float arc=exp(-h*h*11.);
+  float line=exp(-abs(h-.087)*39.);
+  float edge=smoothstep(.36,.97,sin(39.*h+t*2.7));
+  vec3 glow=mix(ink,ink.brg,.36+.28*sin(3.2*p.x+t*.38));
+  panel=st.x>1.5 ? ink*(.56+.21*arc+.114*sin(t*.81+p.x*4.+p.y))
+                  : mix(ink*.118,glow,arc)+ink*(.094+.19*edge*arc)+.56*line;
+  float filterWidth=fwidth(p.y)*224.;
+  panel*=1.-.094*(1.-smoothstep(.1,.48,filterWidth))*(.5+.5*cos(p.y*1407.4));
+ }
+ return mix(panel*intensity*(1.-day*.17),airColor(),1.-exp(-range*.00053));
+}
+
+// A sparse set of 2025 LandsD orthophotos uses a fixed world grid.
+// Keep explicit gradients independent of the page slot and apron. The
+// derivatives of fract(tile) alone would create very coarse seams at joins.
+uniform sampler2DArray district;
+uniform sampler2DArray basin;
+uniform int hasBasin;
+uniform int hasDistrict;
+uniform vec2 region;
+int districtSlot(vec2 c){return int(dot(mod(c,3.),vec2(1.,3.))+.5);}
+bool hasPage(vec2 c){return (hasDistrict&(1<<districtSlot(c)))!=0;}
+vec3 mapDetail(vec2 p,vec3 fallback){
+ if(hasDistrict==0)return fallback;
+ vec2 grid=(p+vec2(5000.,13000.))/vec2(3750.,3000.);
+ vec2 cell=floor(grid);
+ vec2 delta=abs(region-cell);
+ vec2 pixel=grid*vec2(1500.,1200.)/vec2(1536.,1236.);
+ vec2 dx=dFdx(pixel),dy=dFdy(pixel);
+ if(max(delta.x,delta.y)>1.||!hasPage(cell))return fallback;
+ // Fade only at a missing neighbour. Retain the full source image
+ // across populated edges. Test the diagonal for re-entrant corners.
+ vec2 q=fract(grid);
+ vec2 limit=min(q,1.-q)*vec2(3750,3000);
+ float edge=148.;
+ if(min(limit.x,limit.y)<edge){
+  vec2 s=step(vec2(.5),q)*2.-1.;
+  if(limit.x<148.&&!hasPage(cell+vec2(s.x,0)))edge=limit.x;
+  if(limit.y<148.&&!hasPage(cell+vec2(0,s.y)))edge=min(edge,limit.y);
+  if(max(limit.x,limit.y)<148.&&!hasPage(cell+s))edge=min(edge,length(limit));
+ }
+ float fade=smoothstep(0.,148.,edge)*(1.-smoothstep(2200.,2840.,length(p-eye.xz)));
+ if(fade<.0001)return fallback;
+ float slot=float(districtSlot(cell));
+ vec2 uv=(fract(grid)*vec2(1500,1200)+18.)/vec2(1536.,1236.);
+ vec3 observed=textureGrad(district,vec3(uv,slot),dx,dy).rgb;
+ if(hasBasin!=0){
+  float south=step(3104.,p.y);
+  vec2 rel=p-mix(vec2(-362.,2088.),vec2(-944.,3096.),south);
+  vec2 shore=min(rel,vec2(2048.,1024.)-rel);
+  float inset=min(shore.x,shore.y);
+  float weight=smoothstep(9.,61.,inset)*(1.-smoothstep(1240.,2120.,length(p-eye.xz)));
+  if(weight>.0001){
+   vec3 u=vec3(rel/2048.+vec2(0.,south*.5),0.);
+   vec2 deriv=vec2(3750.,3000.)*vec2(1536.,1236.)/vec2(1500.,1200.)/2048.;
+   observed=mix(observed,textureGrad(basin,u,dx*deriv,dy*deriv).rgb,weight);
+  }
+ }
+ // Match luminance and chromaticity to the outer 20 m ortho mosaic.
+ return mix(fallback,observed*vec3(1.16,1.19,1.204)+vec3(.056,.069,.045),fade);
+}
+
+// True orthophotos carry the roof colour and the large-scale pattern of
+// rooftop plant. Use a restrained contribution so shadows, vegetation and
+// adjoining façades in coarse imagery don't turn the whole roof dark.
+vec3 roofOrtho(vec2 p,vec3 finish,sampler2D source){
+ vec2 loc=(p+vec2(35000.,28000.))/vec2(64000.,48000.);
+ vec3 photo=mapDetail(p,texture(source,loc).rgb);
+ vec3 neutral=clamp(photo*vec3(1.12,1.01,1.)-vec3(.06,.099,.125),.09,.86);
+ return mix(finish,neutral,.56);
+}

@@ -4,6 +4,10 @@
 #include "draw_distance.hpp"
 struct Shader{
  GLuint id=0;
+ // Keep the stage handles until link status is available. Querying
+ // COMPILE_STATUS here would synchronise the browser with the compiler
+ // before it could start the texture transfers.
+ GLuint pending[2]{};
  unordered_map<string,int> locations;
  int loc(const string&name){
   auto i=locations.find(name);if(i!=locations.end())return i->second;
@@ -16,6 +20,25 @@ struct Shader{
  void set(string n,vec3 v){glUniform3fv(loc(n),1,value_ptr(v));}
  void set(string n,const mat4&m){glUniformMatrix4fv(loc(n),1,GL_FALSE,value_ptr(m));}
  void list(string n,const vector<vec4>&v){if(!v.empty())glUniform4fv(loc(n),v.size(),value_ptr(v[0]));}
+ static void libraries(string&source,const string&file){
+  if(file=="ui.frag"||file=="solar.frag"||file=="rain.frag"||
+     file=="cafe_depth.frag"||file=="bloom.frag"||file=="meter.frag")return;
+  auto append=[&](const char*name){source+=slurp(string("data/")+name);};
+  append("shaders/common.glsl");
+  bool street=file=="world.frag"||file=="lite.frag";
+  if(street||file=="sky.frag"||file=="distant.frag"||file=="ozone.frag"||file=="post.frag")
+   append("shaders/atmosphere.glsl");
+  if(street||file=="post.frag")append("shaders/waves.glsl");
+  if(street){
+   append("shaders/city_surfaces.glsl");append("shaders/shore.glsl");
+   if(file=="lite.frag")source+="#define TRAIL_LITE\n";
+   for(auto name:{"trails.glsl","nature.glsl","fitout.glsl","station_mask.glsl",
+                  "shaders/harbour_signs.glsl","shaders/city_lights.glsl","shaders/ferry.glsl"})append(name);
+  }
+  if(street||file=="cafe.frag"||file=="ozone.frag")append("shaders/citizens.glsl");
+  if(file=="world.frag")append("facade.glsl");
+  if(file=="post.frag")append("shaders/street_mist.glsl");
+ }
  void submit(const string&vs,const string&fs){
   id=glCreateProgram();
   for(auto file:{vs,fs}){
@@ -24,26 +47,34 @@ struct Shader{
 #else
    string source="#version 330 core\n";
 #endif
-   if(sight::master&&file==fs)source+="#define FILM_MASTER\n";
-   if(file==fs)source+="const float cameraFar="+std::to_string(sight::farPlane)+";\n";
-   if(file==fs&&fs!="ui.frag"&&fs!="solar.frag")source+=slurp("data/shaders/common.glsl");
-   if(file=="lite.frag")source+="#define TRAIL_LITE\n";
-   if(file=="world.frag"||file=="lite.frag")source+=slurp("data/trails.glsl")+slurp("data/nature.glsl")+slurp("data/fitout.glsl")+slurp("data/station_mask.glsl")+slurp("data/shaders/harbour_signs.glsl")+slurp("data/shaders/city_lights.glsl")+slurp("data/shaders/ferry.glsl");
-   if(file=="world.frag"||file=="lite.frag"||file=="cafe.frag"||file=="ozone.frag")source+=slurp("data/shaders/citizens.glsl");
-   if(file=="world.frag")source+=slurp("data/facade.glsl");
-   if(file=="post.frag")source+=slurp("data/shaders/street_mist.glsl");
+   if(file==fs){
+    if(sight::master)source+="#define FILM_MASTER\n";
+    source+="const float cameraFar="+std::to_string(sight::farPlane)+";\n";
+    libraries(source,file);
+   }
    source+=slurp("data/shaders/"+file);auto ptr=source.c_str();
-   GLuint s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
+   auto&s=pending[file==vs?0:1];
+   s=glCreateShader(file==vs?GL_VERTEX_SHADER:GL_FRAGMENT_SHADER);
    glShaderSource(s,1,&ptr,nullptr);glCompileShader(s);
-   GLint ok=0;glGetShaderiv(s,GL_COMPILE_STATUS,&ok);char log[4096]={};
-   if(!ok){glGetShaderInfoLog(s,sizeof log,nullptr,log);throw std::runtime_error("Shader compilation failed in "+file+" "+log);}
-   glAttachShader(id,s);glDeleteShader(s);
+   glAttachShader(id,s);
   }
   glLinkProgram(id);
  }
  void check(const string&fs){
   int ok=0;glGetProgramiv(id,GL_LINK_STATUS,&ok);
-  if(!ok){char log[4096]={};glGetProgramInfoLog(id,sizeof log,nullptr,log);throw std::runtime_error("Shader link failed in "+fs+" "+log);}
+  string reason;
+  for(int i=0;i<2;++i)if(auto s=pending[i]){
+   if(!ok){
+    char log[4096]={};glGetShaderInfoLog(s,sizeof log,nullptr,log);
+    if(log[0])reason+=string(i?"\nFragment: ":"\nVertex: ")+log;
+   }
+   glDetachShader(id,s);glDeleteShader(s);pending[i]=0;
+  }
+  if(!ok){
+   char log[4096]={};glGetProgramInfoLog(id,sizeof log,nullptr,log);
+   glDeleteProgram(id);id=0;
+   throw std::runtime_error("Shader link failed in "+fs+" "+log+reason);
+  }
  }
  void init(const string&vs,const string&fs){submit(vs,fs);check(fs);}
 };

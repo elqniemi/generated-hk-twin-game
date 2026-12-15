@@ -9,9 +9,15 @@ const version='#version 300 es\nprecision highp float;precision highp int;precis
 const programs=readdirSync(join(data,'shaders')).filter(s=>s.endsWith('.frag')).map(name=>{
  const vs=/^(lite|world|ozone|cafe|cafe_depth)\./.test(name)?'world.vert':/^(rain|ui|solar)\./.test(name)?name.replace('.frag','.vert'):'full.vert'
  let extra='const float cameraFar=12800.;\n'
- if(!['ui.frag','solar.frag'].includes(name))extra+=shader('shaders/common.glsl')
- if(name==='lite.frag')extra+='#define TRAIL_LITE\n'
- if(['lite.frag','world.frag'].includes(name))extra+=['trails.glsl','nature.glsl','fitout.glsl','station_mask.glsl','shaders/harbour_signs.glsl','shaders/city_lights.glsl','shaders/ferry.glsl'].map(shader).join('')
+ const street=name==='lite.frag'||name==='world.frag'
+ if(!['ui.frag','solar.frag','rain.frag','cafe_depth.frag','bloom.frag','meter.frag'].includes(name))extra+=shader('shaders/common.glsl')
+ if(street||['sky.frag','distant.frag','ozone.frag','post.frag'].includes(name))extra+=shader('shaders/atmosphere.glsl')
+ if(street||name==='post.frag')extra+=shader('shaders/waves.glsl')
+ if(street){
+  extra+=shader('shaders/city_surfaces.glsl')+shader('shaders/shore.glsl')
+  if(name==='lite.frag')extra+='#define TRAIL_LITE\n'
+  extra+=['trails.glsl','nature.glsl','fitout.glsl','station_mask.glsl','shaders/harbour_signs.glsl','shaders/city_lights.glsl','shaders/ferry.glsl'].map(shader).join('')
+ }
  if(['lite.frag','world.frag','cafe.frag','ozone.frag'].includes(name))extra+=shader('shaders/citizens.glsl')
  if(name==='world.frag')extra+=shader('facade.glsl')
  if(name==='post.frag')extra+=shader('shaders/street_mist.glsl')
@@ -21,7 +27,7 @@ const programs=readdirSync(join(data,'shaders')).filter(s=>s.endsWith('.frag')).
 // clock cannot be confused with the motion of the viewer, foam or rain.
 const board={name:'sign-test',vs:version+shader('shaders/full.vert'),
  fs:version+'const float cameraFar=12800.;\n'+shader('shaders/common.glsl')+
-  shader('shaders/harbour_signs.glsl')+`
+  shader('shaders/atmosphere.glsl')+shader('shaders/harbour_signs.glsl')+`
 in vec2 tc;out vec4 frag;
 uniform sampler2D sheet;
 uniform float mark;

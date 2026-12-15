@@ -1,3 +1,48 @@
+// Condensed water on the front element. Beads form, merge into a short
+// run under gravity, then empty. Simulate on the finished camera image
+// so dirt on the lens never becomes part of a moving wall's history.
+uniform float wetLens;
+vec3 beadLayer(vec2 p,float frequency,float offset){
+ vec2 location=p*frequency+offset;
+ vec2 cell=floor(location);
+ float id=hash(cell+offset*.13);
+ if(id>.41)return vec3(0.);
+ float tick=time*(.095+id*.47)+hash(cell+.511);
+ float age=fract(tick);
+ vec2 sampleID=cell+floor(tick)*vec2(.543,1.237);
+ float a=hash(sampleID+2.7),b=hash(sampleID+6.1);
+ float flow=smoothstep(.454+.21*a,.965,age);
+ vec2 centre=vec2(.225+.55*a,.385+.364*b);
+ centre+=vec2(.026*sin(flow*7.+a*6.),-.198-.15*a)*flow;
+ float size=(.036+.095*id+.037*b)*smoothstep(.0,.082,age)*(1.-smoothstep(.822,.997,age));
+ vec2 delta=fract(location)-centre;
+ delta.y*=.9-.24*flow;
+ delta.x*=1.+delta.y*1.6;
+ float r=dot(delta,delta)/max(size*size,.000001);
+ if(r>2.56)return vec3(0.);
+ float fill=(1.-smoothstep(.13,2.41,r))*smoothstep(.008,.039,size);
+ return vec3(delta/max(size,.012)*fill,fill);
+}
+vec3 onLens(sampler2D img,vec2 screen,vec2 dimensions,vec3 base,float coating){
+ if(wetLens<.012)return base;
+ vec2 aspect=vec2(dimensions.x/dimensions.y,1.);
+ vec2 p=(screen-.5)*aspect;
+ // Keep the focus of the picture readable. Stray beads near the
+ // perimeter refract the lamps into small, defocused discs of light.
+ float mask=smoothstep(.106,.397,length(p))*wetLens*coating;
+ if(mask<.012)return base;
+ vec3 lensDrop=beadLayer(p,6.53,7.23)+beadLayer(p,13.2,21.3)*.74;
+ if(lensDrop.z<.003)return base;
+ vec2 bend=lensDrop.xy/aspect;
+ vec2 c=screen-.061*bend;
+ vec2 px=vec2(.0031)/aspect;
+ vec3 picked=(textureLod(img,c+px,0.).rgb+textureLod(img,c-px,0.).rgb+
+              textureLod(img,c+vec2(px.x,-px.y),0.).rgb+textureLod(img,c+vec2(-px.x,px.y),0.).rgb)*.25;
+ float rim=clamp(dot(lensDrop.xy,vec2(.42,-1.73)),0.,1.);
+ vec3 pooled=picked*(.82+.38*rim)+(.13*picked+.038)*rim;
+ return mix(base,pooled,clamp(.65*mask*lensDrop.z,0.,.86));
+}
+
 in vec2 tc;
 out vec4 frag;
 uniform sampler2D source,depthTex;

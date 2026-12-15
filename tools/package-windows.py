@@ -100,6 +100,7 @@ def verify(path):
         vehicles.hk luminaires.hk harbour_marks.png lamps.jpg storeys.txt landmarks.txt
         nature.jpg land.jpg shops.jpg windows.jpg posters.jpg packaging.jpg relief.jpg places.jpg
         trails.glsl nature.glsl fitout.glsl station_mask.glsl facade.glsl shaders/common.glsl
+        shaders/atmosphere.glsl shaders/waves.glsl shaders/city_surfaces.glsl shaders/shore.glsl
         shaders/world.vert shaders/world.frag shaders/ozone.frag shaders/full.vert shaders/lite.frag
         shaders/sky.frag shaders/post.frag shaders/ui.vert shaders/ui.frag shaders/optics.frag shaders/bloom.frag shaders/meter.frag shaders/street_mist.glsl shaders/harbour_signs.glsl shaders/city_lights.glsl shaders/ferry.glsl shaders/citizens.glsl
         shaders/cafe.frag shaders/cafe_depth.frag shaders/distant.frag shaders/present.frag

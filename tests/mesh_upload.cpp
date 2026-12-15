@@ -111,7 +111,24 @@ void graphics(){
   require(glIsBuffer(other.indexBuffer()),"shared buffer prematurely deleted");
   PacketList::enabled=true;
   Camera c;c.update(1);c.focal=32;c.halfViewport=vec2(32);
-  Shader shadow;shadow.init("solar.vert","solar.frag");shadow.use();
+  // Keep the stage objects alive while the driver links asynchronously.
+  // Release both on success and on a real compiler failure.
+  Shader shadow;
+  shadow.submit("solar.vert","ui.vert"); // gl_Position is illegal in the fragment stage
+  auto failed=shadow.id,vertex=shadow.pending[0],fragment=shadow.pending[1];
+  bool diagnosed=false;
+  try{shadow.check("ui.vert");}catch(const std::runtime_error&e){
+   diagnosed=string(e.what()).find("ui.vert")!=string::npos;
+  }
+  require(diagnosed&&!shadow.id&&!glIsProgram(failed)&&!glIsShader(vertex)&&!glIsShader(fragment),
+          "failed shader left a program or lost the diagnostic");
+  shadow.submit("solar.vert","solar.frag");
+  vertex=shadow.pending[0];fragment=shadow.pending[1];
+  require(glIsShader(vertex)&&glIsShader(fragment),"stage handles released before link");
+  shadow.check("solar.frag");
+  GLint attached=0;glGetProgramiv(shadow.id,GL_ATTACHED_SHADERS,&attached);
+  require(!attached&&!glIsShader(vertex)&&!glIsShader(fragment),"linked shader retained stages");
+  shadow.use();
   shadow.set("lightVP",c.vp);int instance=shadow.loc("instanced");
   for(int j=0;j<2;j++){
    m.clear();

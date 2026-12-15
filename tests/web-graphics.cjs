@@ -2,7 +2,7 @@
 // Run against the packaged game without the tunnel, network or GPU telemetry.
 const {chromium,firefox}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {mkdirSync}=require('node:fs')
+const {mkdirSync,readFileSync}=require('node:fs')
 const {join,resolve}=require('node:path')
 const {pathToFileURL}=require('node:url')
 const input=pathToFileURL(resolve(process.argv[2]||'dist/Harbour.html')).href
@@ -34,7 +34,10 @@ async function check(){
    if(message.includes('WebGL 2 is unavailable.'))return
    if(e.type()==='error'||/WebGL.*(INVALID|out of memory)|GLSL|Error: |link failed/i.test(message))errors.push(message)
   })
-  await page.addInitScript(()=>{
+  // Compare the actual material programs. Common declarations, water and
+  // lighting helpers can change size independently of the selected preset.
+  const fragment=name=>readFileSync(resolve(__dirname,'..','data','shaders',name+'.frag'),'utf8').trim()
+  await page.addInitScript(({lite,full})=>{
    const p=new URLSearchParams(location.search)
    // Exercise Windows preset selection independently of the test host OS.
    Object.defineProperty(navigator,'platform',{value:'Win32'})
@@ -67,8 +70,15 @@ async function check(){
     }
    }
    window.testShaders=[]
+   window.earlyStatusReads=0
+   const parameter=gl.getShaderParameter
+   gl.getShaderParameter=function(s,key){
+    if(key===this.COMPILE_STATUS)earlyStatusReads++
+    return parameter.apply(this,arguments)
+   }
    gl.shaderSource=function(shader,source){
-    testShaders.push(source.length)
+    testShaders.push({lite:source.includes(lite),full:source.includes(full),
+      ferry:source.includes('vec3 starFinish('),characters:source.length})
     return compile.apply(this,arguments)
    }
    let fault=p.has('reset')&&!p.has('safe')
@@ -80,7 +90,7 @@ async function check(){
     }
     return result
    }
-  })
+  },{lite:fragment('lite'),full:fragment('world')})
   const state=async v=>{
    await page.waitForFunction(v=>document.body?.dataset.state===v||window.failed,v)
    const result=await page.evaluate(()=>[document.body.dataset.state,document.getElementById('activity')?.textContent])
@@ -107,7 +117,12 @@ async function check(){
   assert.equal(await page.evaluate(()=>testContexts.size),1)
   assert.equal(await page.evaluate(()=>Module.ctx.isContextLost()),false)
   assert.ok(await page.evaluate(()=>Module.canvas.width<=1024))
-  assert.ok(await page.evaluate(()=>Math.max(...testShaders)<30000),'Fast compiled the full material shader')
+  const passes=await page.evaluate(()=>testShaders)
+  assert.ok(passes.some(s=>s.lite),'Fast did not compile the reduced material shader')
+  assert.ok(!passes.some(s=>s.full),'Fast compiled the full material shader')
+  assert.ok(passes.every(s=>s.lite===s.ferry),'Ferry materials leaked into an unrelated shader')
+  assert.equal(await page.evaluate(()=>earlyStatusReads),0,'Startup waited for individual shader stages')
+  console.log('Fast shader source characters',passes.reduce((sum,s)=>sum+s.characters,0))
   const attrs=await page.evaluate(()=>Module.ctx.getContextAttributes())
   for(const key of ['antialias','depth','stencil'])assert.equal(attrs[key],false,key)
   await page.locator('#canvas').click()

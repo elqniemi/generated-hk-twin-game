@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06131c">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/svg+xml" href="@icon@">
+<title>One Frame Ahead · Harbour 香港</title>
+<style>
+@style@
+[hidden]{display:none!important}
+nav{justify-content:flex-start;gap:1.55em}
+.item.film{grid-template-columns:34% minmax(0,1fr) 3.14em;gap:.8em}
+.number{text-align:right!important;white-space:nowrap}
+.item img{aspect-ratio:16/9}
+#screen{display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:0;background:#030a10;overflow:auto}
+#screen>div{flex:none;padding:var(--pad);display:flex;align-items:center;gap:1em}
+#heading{justify-content:space-between}
+#heading a{color:var(--muted);display:flex;align-items:center;gap:.62em;font-size:.98em}
+#heading a:hover{color:white}
+#heading svg{width:1.2em;height:1.2em}
+#heading h1{font:italic 400 clamp(29px,3.55vw,65px)/1.07 Georgia,"Times New Roman",serif;letter-spacing:-.03em}
+video{display:block;width:100%;height:auto;min-height:130px;aspect-ratio:16/9;object-fit:contain;background:black;accent-color:var(--amber)}
+#screen .details{flex-wrap:wrap}
+.details>div{flex:1;min-width:9em}
+#place{font-size:clamp(19px,1.8vw,40px);line-height:1.18}
+#zh{display:inline-block;font-size:.77em;margin-left:.5em}
+#note{margin:.22em 0 0;color:var(--muted);font-size:.98em}
+.lens{padding:0}
+.lens select{font-size:1.06em;width:8.8em;padding-left:.9em}
+#play{font-size:1em;justify-content:center;gap:.7em}
+#problem{color:#ffe0a2;margin:0;padding:var(--pad)}
+#problem a{text-decoration:underline}
+@media(min-width:781px) and (max-width:1080px){
+ #screen>div{gap:.7em}
+ #play{padding:0 .78em}
+ .lens select{width:8.8em}
+ #screen .details>div{flex-basis:100%}
+}
+@media(max-width:780px){
+ main{grid-template-rows:auto minmax(250px,1fr);height:max(100dvh,calc(56.25vw + 455px))}
+ #screen{grid-row:1;justify-content:flex-start}
+ #screen>div{padding:14px var(--pad);gap:12px}
+ #screen .details{display:grid;grid-template-columns:auto 1fr;gap:12px}
+ .details>div{grid-column:1/-1}
+ #play{padding:0 12px}
+ #heading h1{font-size:clamp(23px,6.6vw,32px)}
+ #heading a{font-size:13px}
+ .lens select{width:8.6em;padding-left:.75em}
+ #place{font-size:19px}
+ #note{display:none}
+ nav{gap:2em}
+}
+@media(max-width:365px){
+ :root{--pad:12px}
+ .item.film{gap:.55em;grid-template-columns:30% minmax(0,1fr) 3.14em}
+ #screen .details{gap:9px}
+}
+@media(max-height:500px) and (min-width:781px){
+ #screen{justify-content:flex-start}#screen>div{padding:10px 15px}
+ #screen .details>div{flex-basis:auto}#note,#zh{display:none}
+ #play,.lens{height:40px}#place{font-size:17px}
+}
+@media(min-width:520px) and (max-width:780px) and (max-height:500px){
+ main{grid-template-columns:35% minmax(0,1fr);grid-template-rows:1fr;min-height:0;height:100dvh}
+ aside{grid-row:1;grid-column:1}
+ header p,.item small,#screen .details>div{display:none}
+ header,nav{margin:0 10px}
+ .brand{font-size:16px}
+ .item.film{grid-template-columns:29% 1fr 2.75em;gap:6px;min-height:52px;padding:8px 6px}
+ .item strong{font-size:13px}
+ #catalogue{margin-left:3px}
+ #screen{grid-column:2;justify-content:center}
+ #screen>div{padding:9px 10px}
+ #screen .details{gap:7px}
+ #play{padding:0 8px;gap:5px;font-size:13px}
+ #heading h1{font-size:22px}
+ #screen video{max-height:calc(100dvh - 110px)}
+}
+</style>
+</head>
+<body>
+<main>
+ <aside aria-label="Chapters">
+  <header>
+   <svg viewBox="0 0 64 64" aria-hidden="true">
+    <circle cx="32" cy="32" r="32" fill="#c73726"/>
+    <path d="M17 47 34 15M33 48l16-33M13 36c9-6 28-6 38-7" stroke="white" fill="none" stroke-width="3.3" stroke-linecap="round"/>
+   </svg>
+   <div><div class="brand">Harbour <span lang="zh-Hant">香港</span></div><p>Chapters</p></div>
+  </header>
+  <nav aria-label="Choose a video">
+   <button id="film" aria-pressed="true">Film</button><button id="walk" aria-pressed="false">Walkthrough</button>
+  </nav>
+  <div id="catalogue" role="group" aria-label="Jump to a chapter"></div>
+ </aside>
+ <section id="screen" aria-labelledby="title">
+  <div id="heading">
+   <h1 id="title">One Frame Ahead</h1>
+   <a id="score" download href="One-Frame-Ahead-Score.flac" aria-label="Download the instrumental score as FLAC">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Score
+   </a>
+  </div>
+  <video id="movie" controls playsinline preload="metadata" aria-labelledby="title"></video>
+  <p id="problem" role="alert" hidden>Keep the MP4 files beside this page. You can also <a id="direct">open the video directly</a>.</p>
+  <div class="details">
+   <div>
+    <h2 id="place"><span id="name"></span><span id="zh" lang="zh-Hant"></span></h2>
+    <p id="note"></p>
+   </div>
+   <label class="lens" id="edition">
+    <select id="quality" aria-label="Film edition"><option value="source">Full quality</option><option value="lite">Compact</option></select>
+    <svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 8 8 8-8"/></svg>
+   </label>
+   <a id="play" href="Harbour-Walks.html" target="_blank" rel="noopener">Explore this scene
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h19m-8-8 8 8-8 8"/></svg>
+   </a>
+  </div>
+ </section>
+</main>
+<script>
+'use strict'
+const reels=@reels@
+const $=id=>document.getElementById(id)
+const video=$('movie'),list=$('catalogue'),quality=$('quality')
+let mode='',chapters=[],current=-1,loading=false
+function clock(t){
+ return Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0')+(t%1?'.5':'')
+}
+function highlight(i){
+ if(i===current)return
+ current=i
+ const s=chapters[i]
+ $('name').textContent=s.name
+ $('zh').textContent=s.zh
+ $('note').textContent=s.caption
+ $('play').href='Harbour-Walks.html#'+(mode==='film'?'film/':'')+s.id
+ history.replaceState(null,'','#'+mode+'/'+s.id)
+ const rows=list.children,row=rows[i]
+ for(const r of rows)r.setAttribute('aria-pressed',String(r===row))
+ const y=row.offsetTop-rows[0].offsetTop
+ if(y<list.scrollTop)list.scrollTop=y
+ if(y+row.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=y+row.offsetHeight-list.clientHeight
+}
+function sync(){
+ if(loading||video.seeking)return
+ let i=0
+ while(i+1<chapters.length&&chapters[i+1].at<=video.currentTime+.001)i++
+ highlight(i)
+}
+function resume(){
+ video.play().catch(error=>{
+  if(error.name!=='AbortError'&&error.name!=='NotAllowedError')$('problem').hidden=false
+ })
+}
+function seek(i,start){
+ const t=chapters[i].at
+ highlight(i)
+ if(!video.readyState){load(t,start);return}
+ video.currentTime=t
+ if(start)resume()
+}
+function load(t,start){
+ const reel=reels[mode],src=mode==='walk'?reel.source:reel[quality.value]
+ loading=true
+ video.pause()
+ $('direct').href=src
+ $('problem').hidden=true
+ video.poster=t===0?reel.poster:''
+ video.onloadedmetadata=()=>{
+  video.onloadedmetadata=null
+  if(t>0)video.currentTime=t
+  loading=false
+  sync()
+ }
+ video.src=src
+ if(start)resume()
+}
+function show(key,scene){
+ if(!Object.hasOwn(reels,key))key='film'
+ const reel=reels[key],index=Math.max(0,reel.chapters.findIndex(s=>s.id===scene))
+ if(key===mode){seek(index,false);return}
+ mode=key
+ current=-1
+ chapters=reel.chapters
+ $('title').textContent=reel.title
+ document.title=reel.title+' · Harbour 香港'
+ $('edition').hidden=$('score').hidden=mode==='walk'
+ for(const k of Object.keys(reels))$(k).setAttribute('aria-pressed',String(k===mode))
+ list.replaceChildren(...chapters.map((s,i)=>{
+  const row=document.createElement('button')
+  row.className='item film'
+  row.value=s.id
+  row.innerHTML='<img alt=""><span><strong></strong><small></small></span><span class="number"></span>'
+  row.querySelector('img').src=s.thumb
+  row.querySelector('strong').textContent=s.name
+  row.querySelector('small').textContent=s.caption
+  row.querySelector('.number').textContent=clock(s.at)
+  row.onclick=()=>seek(i,true)
+  return row
+ }))
+ highlight(index)
+ load(chapters[index].at,false)
+}
+function route(){show(...location.hash.slice(1).split('/'))}
+for(const k of Object.keys(reels))$(k).onclick=()=>{if(mode!==k)show(k)}
+$('play').onclick=()=>video.pause()
+quality.onchange=()=>load(video.currentTime,!video.paused)
+video.ontimeupdate=video.onseeked=sync
+video.onerror=()=>{$('problem').hidden=false}
+list.onkeydown=e=>{
+ if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return
+ e.preventDefault()
+ const i=Array.from(list.children).indexOf(e.target)
+ const next=e.key==='Home'?0:e.key==='End'?chapters.length-1:i+(e.key==='ArrowDown'?1:-1)
+ list.children[next]?.focus()
+}
+window.onhashchange=route
+route()
+</script>
+</body>
+</html>

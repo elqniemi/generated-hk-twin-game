@@ -10,6 +10,7 @@ There are no titles, subtitles or voice-over. The writing in the film belongs to
 
 | File in `dist` | Contents |
 |---|---|
+| `One-Frame-Ahead.html` | Local player for both editions, the walkthrough and links to the corresponding playable scenes. Keep it beside the media files and the extracted browser edition. |
 | `One-Frame-Ahead.mp4` | 120 seconds, 1,280 × 720, 24 frames per second, H.264 CRF 15 with film tuning, stereo AAC at 256 kb/s |
 | `One-Frame-Ahead-Lite.mp4` | The same 2,880 frames encoded from the graded RGB originals at CRF 21 with a 10 Mb/s video ceiling, stereo AAC at 192 kb/s |
 | `One-Frame-Ahead-Score.flac` | The original instrumental score, separate from the location mix |
@@ -31,7 +32,7 @@ Open **Film** in **Harbour-Walks.html** to play twelve locations in story order.
 ## How it was made
 
 - [The edit](../tools/one_frame.py) drives the native simulation. The camera follows input tracks in the same streets and vehicles as the game. The offline build raises the Ultra skyline limit to 16.8 km, with a far plane at 18 km and detailed landmarks up to 960 m. Haze, buildings and terrain still control actual visibility.
-- [The prop](../src/keepsake.hpp) carries stills from the actual escalator, clock, ferry and rail shots on small pieces of paper in the scene. The [fictional clerk](../art/film/README.md) has articulated hands, a moving head and eyes, and a generated portrait used for complexion detail. These film assets stay outside the playable download.
+- [The prop](../src/keepsake.hpp) carries stills from the actual escalator, clock, ferry and rail shots on small pieces of paper in the scene. The [fictional clerk](../art/film/README.md) has articulated hands, a moving head and eyes, and a generated portrait used for complexion detail. The till display and red scanner light move across the curved lenses of his glasses. These film assets stay outside the playable download.
 - [The exposure and focus pass](../tools/one_frame_lab.py) reads rendered colour, depth and the changing camera basis. [Passenger glass](../tools/film_window.py) projects droplets and trails onto the vehicle's different panes and tests them against foreground depth. The lab applies depth-dependent iris blur, colour curves, highlight diffusion, grain and small variations in exposure. The longer shutter and skipped exposures are confined to selected movements.
 - [The score and mix](../tools/night_score.py) synthesize the instruments at 48 kHz. A slow pulse, delayed keys and changing pad voicings move in and out of the street, rain and engine recordings made by the simulation. The score is original. Public announcements and dialogue are omitted.
 
@@ -52,6 +53,8 @@ python3 tools/one_frame.py shoot
 python3 tools/one_frame.py finish --workers 4
 python3 tools/one_frame.py compact
 python3 tests/edition_media.py
+# With the gameplay walk and the scene guide in dist
+python3 tools/screening.py
 ```
 
 The shot folders in `raw/one-frame` hold raw colour, depth, camera rays where needed, stereo sound, controls and a take manifest. The default `shoot` reuses complete takes with matching input tracks and arguments. After changing the renderer, an asset or the printed pictures, explicitly request the relevant takes again, for example `python3 tools/one_frame.py shoot notice --force`. Then run `finish` and `compact` again. Refresh the paper inserts as well if a photograph changed. The grade cache keys include the recorded take metadata and the lab code. Different graphics drivers can produce slightly different pixels.

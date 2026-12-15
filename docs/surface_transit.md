@@ -8,6 +8,8 @@ Try **Light Rail → 761P → Visit stop** to stand at Yuen Long. Press **T** to
 
 Press **Y**, then **5**. Use **Left / Right** to choose a crossing and **R** to reverse it. **E** visits the pier. Wait with **T** and board with **E** when the gangway opens. **Enter** in the planner boards a scheduled boat immediately.
 
+To walk the whole approach, open **Central gates** in the [scene guide](walks.md) or start with `--scene gate`. Walk through the contactless readers, turn left with the railing, then bear right around the covered stair. Follow the ramp downhill to the flat boarding platform. **T** waits for the next boat. Walk onto the open gangway or press **E**. The boarding prompt appears within 2.55 m of the landing and clears just under three seconds before departure so there is time to cross. At the open doorway on the lower deck you can walk back across to the pier.
+
 | Service | Central departure | Other end | Boat | Scheduled crossing |
 |---|---|---|---|---|
 | CC | Pier 5 | Cheung Chau | Sun Ferry fast catamaran | 37 min 30 s |
@@ -15,6 +17,8 @@ Press **Y**, then **5**. Use **Left / Right** to choose a crossing and **R** to 
 | STAR | Pier 7 | Tsim Sha Tsui | Double-ended Star Ferry | 9 min |
 
 You start just inside the gangway with free movement. Walk into the aisle and follow it aft to the bottom of the central stairs. Turn back towards the bow to climb to the upper deck. **X** sits beside an empty seat or stands up. **C** cycles the passenger, rail and exterior views. **T** accelerates the timetable while preserving normal foot speed and rain. The multiplier eases near each berth and reaches 12× on the Star Ferry and 48× on island sailings. The boat puts you ashore at your destination. Turn around at the gate to catch the return service.
+
+On touchscreens use **Rail**, **Wake** and **Deck** to move between views. Tap **Speed up** to advance the timetable and **1× speed** to return to normal. The joystick is available when you are standing on deck.
 
 The ferries are passenger services. The [boat notes](ferry_vessels.md) and [geography guide](ferry_geography.md) cover the modelled vessels, operator references and simulated times.
 

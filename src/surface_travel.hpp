@@ -4,7 +4,21 @@
 inline surface::Call Explore::surfaceStop()const{
  if(player.mode!=-1||player.flying||drive.active||surfaceActive()||riding()||
     gondola.aboard()||guest.seated||rooms.active()||crossing.active())return {};
- return surface::nearby(player.p,r.time,7.8f,waitingFor);
+ auto call=surface::nearby(player.p,r.time,7.8f,waitingFor);
+ // On a ferry, boarding starts on the flat landing inside the last pair
+ // of rails. The ordinary bus pickup radius extends up the sloped ramp.
+ if(call.valid()&&call.line().kind==surface::Kind::Ferry&&distance(player.p,call.platform().p)>2.55f)return {};
+ return call;
+}
+
+// Keep both directions of the crossing in the open part of the rail.
+// The final 1.05 seconds at a berth belong to the moving gate.
+inline void walkGangway(DoorStep&step,Walker&player,const Walker&from,vec3 outer,vec3 inner,
+                        float remaining,bool walking){
+ player.yaw=from.yaw;player.pitch=from.pitch;player.phase=from.phase;
+ step.startWalk(player,from.p,outer,inner,player.p);
+ float pace=walking?1.6f:3.85f;
+ step.duration=clamp(.19f+step.lengthMetres/pace,.49f,remaining-1.08f);
 }
 inline bool Explore::takeSurface(Action action){
  auto&planner=ui.services;
@@ -61,15 +75,12 @@ inline void Explore::boardSurface(surface::Call call){
  else if(planner.route!=call.route||planner.from!=call.stop)planner.select(call.route,call.stop);
  auto from=player;
  startSurfaceRide(call,planner.to,planned?waitingGoal:Destination{});
- if(surfaceRide.ship()&&surfaceRide.state.remaining>2.88f){
+ if(surfaceRide.ship()){
   auto&pier=call.line().pier(0);
   auto edge=pier.boardingPoint(surfaceRide.vessel());
   auto gate=pier.gate;
-  if(distance(from.p,gate)<2.78f){
-   auto approach=gate+unit(edge-gate)*max(0.f,dot(from.p-gate,unit(edge-gate)));
-   player.yaw=from.yaw;player.pitch=from.pitch;player.phase=from.phase;
-   crossing.startWalk(player,from.p,approach,edge,player.p);
-  }
+  auto approach=gate+unit(edge-gate)*max(0.f,dot(from.p-gate,unit(edge-gate)));
+  walkGangway(crossing,player,from,approach,edge,surfaceRide.state.remaining,walking);
  }
 }
 inline void Explore::leaveSurface(){
@@ -80,7 +91,7 @@ inline void Explore::leaveSurface(){
  }
  if(!surfaceRide.active)return;
  auto&ride=surfaceRide;auto&state=ride.state;
- if(state.stop<0||state.doors<.64f){
+ if(!ride.canDisembark()){
   if(ride.ship()){ui.notify("Disembark at "+ride.line().destination+"    ·    T   Change speed");return;}
   ride.requested=!ride.requested;
   ui.notify(ride.requested?"Exit requested at "+ride.line().stops[state.next].name:"Stop request cancelled");
@@ -95,12 +106,20 @@ inline void Explore::leaveSurface(){
   auto point=Destination::pin(stop.p,stop.name);
   if(!warp(point,false))return;
  }else{
+  DoorStep across;
   if(line.kind==surface::Kind::Ferry){
    auto&pier=line.pier(state.stop);
    // On arrival face down the public pier, not into the receding vessel.
    target.yaw=yawOf(pier.axis*(line.inbound==bool(state.stop)?-1.f:1.f));
+   auto edge=pier.boardingPoint(ride.vessel());
+   if(!ride.view&&!ride.deck.seated&&distance(player.p,edge)<1.53f&&
+      abs(dot(player.p-edge,pier.axis))<.8f){
+    // From an open threshold a short, straight walk reaches the pier.
+    // Other decks and remote seats still use the ordinary arrival transfer.
+    walkGangway(across,target,player,edge,pier.gate,state.remaining,walking);
+   }
   }
-  reset();player=target;
+  reset();player=target;crossing=across;
  }
  if(onward){
   setWaypoint(onward);

@@ -38,6 +38,9 @@ struct Passenger {
  Destination onward;
  ferry::Passenger deck;
  bool ship()const{return active&&line().kind==Kind::Ferry;}
+ bool canDisembark()const{
+  return state.stop>=0&&state.doors>.64f&&(!ship()||state.remaining>=gangwayLead);
+ }
  const ferry::Spec& vessel()const{return ferry::spec(line().crossing);}
  float rate()const{
   if(!express)return 1.f;
@@ -69,7 +72,8 @@ struct Passenger {
   heading=angle;
   if(ship()){
    deck.hull=ferry::pose(line(),state,now-advance,rain);
-   bool exit=dt>0&&!view&&deck.walk(w,vessel(),input,dt,heading,ferry::doorSide(line(),state));
+   float door=canDisembark()?ferry::doorSide(line(),state):0.f;
+   bool exit=dt>0&&!view&&deck.walk(w,vessel(),input,dt,heading,door);
    w.p=deck.hull.point(deck.feet);
    return exit;
   }
@@ -124,11 +128,11 @@ struct Passenger {
  }
  string prompt()const{
   if(ship()){
-   string text=state.stop>=0&&state.doors>.64f?"E    Disembark    ·    ":"";
+   string text=canDisembark()?"E    Disembark    ·    ":"";
    if(!view&&(deck.seated||deck.nearest(vessel())>=0))text+=deck.seated?"X    Stand    ·    ":"X    Sit    ·    ";
    return text+(express?"T    Normal speed":"T    Speed up")+"    ·    C    View";
   }
-  if(state.stop>=0&&state.doors>.64f)return "E    Leave at "+line().stops[state.stop].name+"    ·    C    View";
+  if(canDisembark())return "E    Leave at "+line().stops[state.stop].name+"    ·    C    View";
   return string("E    ")+(requested?"Cancel stop":"Get off next")+"    ·    T    "+
          (express?"Normal speed":"Speed up")+"    ·    C    View";
  }

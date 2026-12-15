@@ -1,4 +1,5 @@
 #include "exploration.hpp"
+#include "pedestrian_tiles.hpp"
 namespace {
 void require(bool ok,const string&what){if(!ok)throw std::runtime_error(what);}
 constexpr float dt=1.f/120;
@@ -121,6 +122,74 @@ void journey(Explore&g,int index){
  require(g.surfaceStop().route==l.reverse,"return pickup");
  std::cout<<"    dock to dock "<<ticks*dt+5<<" s at accelerated speed, return pickup "<<l.pier(1).name<<"\n";
 }
+
+// Begin on the same pavement as --scene gate. Use the player's acceleration,
+// braking and collision response through the turnstile and both ramp bends.
+// In particular, pressing E as soon as the prompt appears must not skip the
+// last eight metres of the approach.
+void onFoot(Explore&g){
+ auto&walk=ferry::pier::approaches()[4];auto&pier=walk.stop;
+ auto&w=g.player;auto&ride=g.surfaceRide;
+ g.city.tiles.clear();pedestrianTiles(g.city,pier.shore);pedestrianTiles(g.city,pier.gate);
+ auto start=db.floorPoint({-377.4f,0,3577.28f});start.y=ferry::pierFloor(start,start.y);
+ auto path=walk.line;path.front()=pier.gate;std::reverse(path.begin(),path.end());
+ for(bool slow:{false,true})for(bool assisted:{false,true}){
+  g.reset();g.walking=slow;g.r.time=g.rail.clock=17.f;g.r.weather=0;
+  w.place(start,-.031f);w.pitch=-.084f;
+  ferry::pier::GateMotion gate;
+  bool passed=false;
+  float peak=0,metres=0;
+  auto step=[&](float input){
+   vec3 prev=w.p;g.tick({input},dt);
+   float delta=distance(prev,w.p);peak=max(peak,delta);metres+=delta;
+   require(delta<.05f,"jump on the Pier 7 approach");
+   gate.update(walk.ticket,w.p+w.eyeH*Y,g.r.visualTime());
+   if(dist(w.p,walk.ticket.p)<.38f){
+    require(gate.open>.98f,"closed ticket gate on approach");
+    passed=true;
+   }
+  };
+  for(auto target:path){
+   int ticks=0;
+   while(dist(target,w.p)>.163f&&!(assisted&&g.surfaceStop().valid())){
+    require(++ticks<4200,"blocked Pier 7 approach");
+    w.yaw=yawOf(target-w.p);step(1);
+   }
+  }
+  require(passed&&g.surfaceStop().valid()&&distance(w.p,pier.gate)<2.57f,"early gangway prompt");
+  auto call=g.surfaceStop();
+  require(call.line().id=="ferry-star-1","wrong ship at Central");
+  if(!call.open(g.r.time))g.wait();
+  for(int j=0;j<960&&!call.open(g.r.time);j++)step(0);
+  require(call.open(g.r.time),"missed ship after walk");
+  auto cross=[&](){
+   require(g.crossing.active(),"skipped gangway");
+   for(int j=0;j<700&&g.crossing.active();j++)step(0);
+   require(!g.crossing.active(),"unfinished gangway");
+  };
+  if(assisted){
+   vec3 from=w.p;g.interact();
+   require(w.p==from,"instant move on the boarding key");
+  }else{
+   w.yaw=yawOf(pier.boardingPoint(ferry::spec(2))-pier.gate);
+   for(int j=0;j<280&&!ride.active;j++)step(1);
+  }
+  require(ride.ship(),"not on board");
+  cross();
+  require(distance(w.p,ride.deck.hull.point(ride.deck.feet))<.003f&&ride.canDisembark(),"wrong lower deck");
+  vec3 from=w.p;g.interact();
+  require(w.p==from&&!ride.active,"instant jump back to pier");
+  cross();
+  require(distance(w.p,pier.gate)<.003f,"missed Pier 7 on return");
+  // The door is still drawn open here, but the ship is about to leave.
+  g.rail.clock=g.r.time=call.line().tripAt(0,g.r.time)+call.platform().departure-1.6f;
+  require(!call.open(g.r.time),"too late to start a crossing");
+  from=w.p;g.interact();
+  require(w.p==from&&!ride.active,"late boarding jumped onto the departing vessel");
+  std::cout<<"Pier 7 "<<(slow?"walk":"jog")<<(assisted?" assisted":" walk-on")
+           <<" and back "<<metres<<" m, largest step "<<peak<<" m\n";
+ }
+}
 }
 int main(){
  clocks();
@@ -131,5 +200,6 @@ int main(){
    course(surface::routes[i]);journey(*game,i);count++;
   }
   require(count==6,"missing ferry direction");
+  onFoot(*game);
  }catch(const std::exception&e){std::cerr<<e.what()<<"\n";return 1;}
 }

@@ -6,6 +6,7 @@
 // Stop::p is the boarding platform. Route::pos(stop.s) is the vehicle centre.
 namespace surface {
 enum class Kind { Tram, LightRail, Minibus, DoubleDecker, Ferry };
+constexpr float gangwayLead=2.95f;
 // Body dimensions are shared with the camera, traffic and contact solvers.
 // Origin at rail head or tyre contact, longitudinal centre of the body.
 struct Dimensions {
@@ -119,11 +120,12 @@ struct Route {
   }
  }
  float duration()const{return stops.back().departure;}
- // Absolute time of the trip's first arrival. Include a vehicle currently
- // at this stop until its doors begin to close.
+ // Absolute time of the trip's first arrival. A gangway takes longer
+ // than a door. Keep the planner, boarding prompt and T on the same trip.
  float tripAt(int index,float time)const{
   auto&stop=stops.at(index);
-  return phase+interval*ceil((time-phase-stop.departure+1.1f)/interval);
+  float lead=kind==Kind::Ferry?gangwayLead:1.1f;
+  return phase+interval*ceil((time-phase-stop.departure+lead)/interval);
  }
  float wait(int index,float time)const{
   return max(0.f,tripAt(index,time)+stops[index].arrival-time);

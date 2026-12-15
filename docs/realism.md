@@ -55,6 +55,8 @@ The allocation test uses the module allocator. The heap measurement covers WebAs
 
 Linux and Windows use read-only file mappings. The web client reads the active compressed page from the Emscripten filesystem into reusable scratch space. It still downloads the full world. The offline HTML consumes and releases encoded blocks during parsing. The temporary host also compresses individual blocks when useful and verifies their decoded contents in the browser.
 
+The WebGL loader now submits each program with just its shader dependencies. It waits for the link result after other loading work and only reads the individual compiler logs on failure. In the Fast recovery test, Chromium received 146,699 characters of shader source, down from 245,028. The matched native departure frames stayed identical at Fast, High and Ultra. The character count measures how much source the driver receives. Compilation time depends on the device.
+
 ## Reproduce the checks
 
 Use a normal release build with tests enabled, then capture the ferry sequence. On headless Linux prefix the capture command with `xvfb-run -a`. The standalone viewer embeds all 18 original 1280 × 720 PNGs and works offline. Put it beside `Harbour.html` to enable the ride links. The photos use the presets' fixed scales, with three still samples where temporal accumulation is available. The **Ride this view** link enables automatic resolution, so a moving browser view can differ.
@@ -72,9 +74,11 @@ With Playwright Core on the Node module path and `CHROMIUM` pointing to an insta
 ```sh
 node tests/web-shaders.cjs
 node tests/web-departure.cjs dist/Star-Ferry-Comparison.html
+node tests/web-ferry-frames.cjs dist/Harbour.html raw/check-ferry
 node tests/web-walks.cjs dist/Harbour-Walks.html raw/check-walks
 node tests/web-realism.cjs dist/Harbour.html raw/check-glass glass
 node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings both
+node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings touch
 ```
 
 The development host used Mesa llvmpipe for the native captures and software WebGL in Chromium. They exercise the shader paths, camera, inputs, scene loading and image output. They cannot establish a frame rate on a particular discrete GPU or a phone's thermal limits.

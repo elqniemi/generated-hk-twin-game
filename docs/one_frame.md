@@ -55,6 +55,8 @@ python3 tools/one_frame.py compact
 python3 tests/edition_media.py
 # With the gameplay walk and the scene guide in dist
 python3 tools/screening.py
+# Optional collection after producing the comparison and browser edition
+python3 tools/package-collection.py
 ```
 
 The shot folders in `raw/one-frame` hold raw colour, depth, camera rays where needed, stereo sound, controls and a take manifest. The default `shoot` reuses complete takes with matching input tracks and arguments. After changing the renderer, an asset or the printed pictures, explicitly request the relevant takes again, for example `python3 tools/one_frame.py shoot notice --force`. Then run `finish` and `compact` again. Refresh the paper inserts as well if a photograph changed. The grade cache keys include the recorded take metadata and the lab code. Different graphics drivers can produce slightly different pixels.

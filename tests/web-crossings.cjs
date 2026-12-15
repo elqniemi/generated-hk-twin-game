@@ -76,18 +76,20 @@ async function test(){
   if(!touch||bus)await wait('hdr','on')
   if(bus){
    await wait('service','bus-2-2');await wait('focus','street')
+   console.log('Nathan Road, looking through the glass')
    await checkReadout()
    for(const id of ['stick','duck','jump'])assert.equal(await page.isVisible('#'+id),false)
    assert.equal(await page.textContent('#rideView'),'Side')
    assert.ok(await page.isVisible('#use'))
    await page.tap('#padMore');await page.tap('#padFocus');await wait('focus','glass')
+   console.log('Manual focus on rain')
    await snap('glass')
-   for(const label of ['Chase','Front','Side']){
+   for(const [label,focus] of [['Chase','glass'],['Front','off'],['Side','street']]){
     await page.tap('#rideView')
     await page.waitForFunction(label=>document.querySelector('#rideView').textContent===label,label)
-    await wait('focus',label==='Front'?'off':'glass')
+    await wait('focus',focus)
+    console.log('Next camera',label,'current focus',focus)
    }
-   await page.tap('#padMore');await page.tap('#padFocus');await wait('focus','street')
    await snap('street')
   }else if(!sailing){
    await wait('ozone','lounge')

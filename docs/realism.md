@@ -79,6 +79,7 @@ node tests/web-walks.cjs dist/Harbour-Walks.html raw/check-walks
 node tests/web-realism.cjs dist/Harbour.html raw/check-glass glass
 node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings both
 node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings touch
+node tests/web-crossings.cjs dist/Harbour.html raw/check-crossings bus
 ```
 
 The development host used Mesa llvmpipe for the native captures and software WebGL in Chromium. They exercise the shader paths, camera, inputs, scene loading and image output. They cannot establish a frame rate on a particular discrete GPU or a phone's thermal limits.

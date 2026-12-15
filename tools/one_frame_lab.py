@@ -22,6 +22,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 from film import encoder
+import film_stock
 from film_window import Glass, ease
 from one_frame import GLASS, OUT, ROOT, RATE, edit
 
@@ -215,21 +216,21 @@ class Take:
         meta=json.loads((root/'take.json').read_text())
         self.w,self.h=w,h=meta['width'],meta['height']
         self.frames=meta['indices']
-        n=len(self.frames)
-        self.raw=np.memmap(root/'take.rgba','u1','r',shape=(n,h,w,4))
-        self.z=np.memmap(root/'take.z','<f','r',shape=(n,1+w*h))
+        self.exposures=film_stock.Frames(root,meta)
         self.name=shot.name
         self.window=Glass(shot.name,(w,h),root/'take.rays') if shot.name in GLASS else None
 
     def read(self,i):
-        return cv.flip(cv.cvtColor(self.raw[i],cv.COLOR_RGBA2RGB),0).astype('f')*(1/255.)
+        rgb=cv.cvtColor(self.exposures.read(i,0),cv.COLOR_RGBA2RGB)
+        return cv.flip(rgb,0).astype('f')*(1/255.)
 
     def print_frame(self,i,start):
         idx=self.frames[i]
         t=idx/RATE
         image=self.read(i)
-        z=self.z[i,1:].reshape(self.h,self.w)[::-1]
-        inv=(1.-z)/float(self.z[i,0])+z/18000.
+        depth=self.exposures.read(i,1)
+        z=depth[1:].reshape(self.h,self.w)[::-1]
+        inv=(1.-z)/float(depth[0])+z/18000.
         f,strength=aperture(self.name,t,inv)
         if self.name in ('crossing','tail','gate','tram','rail','reverse') and i and self.frames[i-1]==idx-1:
             # Drag a few actual exposures through the gate on sudden moves.
@@ -270,14 +271,17 @@ def process(shot, elapsed, folder, out, force):
     stamp=target.with_suffix('.sha256')
     source=folder/shot.name
     key=hashlib.sha256(str((shot.count, elapsed, RATE)).encode())
-    for module in (Path(__file__),Path(__file__).with_name('film_window.py'),source/'take.json'):
+    for module in (Path(__file__),Path(__file__).with_name('film_window.py'),
+                   Path(film_stock.__file__),source/'take.json'):
         key.update(module.read_bytes())
     # Invalidate a developed take after any pick-up, including a change
     # to the shaders, meshes or printed photos with an identical track.
-    for ext in (['rgba','z','rays'] if shot.name in GLASS else ['rgba','z']):
-        path=source/('take.'+ext)
-        info=path.stat()
-        key.update(str((info.st_size,info.st_mtime_ns)).encode())
+    paths=film_stock.inputs(source)
+    if shot.name in GLASS:
+        paths+=('take.rays',)
+    for name in paths:
+        info=(source/name).stat()
+        key.update(str((name,info.st_size,info.st_mtime_ns)).encode())
     size=shot.count*W*H*3
     if not force and stamp.is_file() and target.is_file() and stamp.read_text()==key.hexdigest():
         if target.stat().st_size==size:

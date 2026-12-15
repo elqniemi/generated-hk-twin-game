@@ -4,6 +4,7 @@ Build a native executable with -DHARBOUR_FILM_MASTER=ON. Run 'plates'
 before recording the inserts, 'proof' to sample the exact track, 'shoot'
 to expose full frames. 'finish' adds the score and photographic treatment.
 All temporary takes, depth and sound are outside the game distribution.
+Use tools/film_stock.py to compress or restore the editable takes losslessly.
 """
 from argparse import ArgumentParser
 from hashlib import sha256
@@ -16,6 +17,7 @@ import time
 
 import cv2
 import numpy as np
+import film_stock
 from showcase import Scene, flight, RATE, ROOT
 
 OUT = ROOT / 'raw/one-frame'
@@ -126,11 +128,15 @@ def shoot(dest, binary, scene, proof=False, force=False):
     # Select one or several takes for pick-ups. Never silently accept a
     # partial file, or re-expose unrelated negatives when changing a lens.
     sig = sha256((track+repr((w, h, stride, RATE, args, name))).encode()).hexdigest()
-    def complete():
-        return all(path(ext).is_file() and path(ext).stat().st_size == size for ext, size in sizes.items())
-    if not force and path('json').is_file() and json.loads(path('json').read_text())['sig'] == sig and complete():
-        print('Kept', name, flush=True)
-        return
+    def complete(archived=False):
+        return all(path(ext).is_file() and path(ext).stat().st_size == size for ext, size in sizes.items()
+                   if not archived or ext not in ('rgba','z'))
+    if not force and path('json').is_file():
+        meta = json.loads(path('json').read_text())
+        if (meta['sig'] == sig and (meta['width'],meta['height'],meta['indices']) == (w,h,indices)
+                and complete(archived=True) and film_stock.complete(folder,meta)):
+            print('Kept', name, flush=True)
+            return
     path('json').unlink(missing_ok=True)
     path('track').write_text(track)
     cmd = [binary, '--size', str(w), str(h), '--quality', '3', '--no-hud', '--film',
